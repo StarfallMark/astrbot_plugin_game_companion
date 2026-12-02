@@ -6,19 +6,35 @@ import time
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .connect4 import Connect4Game
 from .draw_guess import DrawGuessGame
 from .gomoku import Difficulty, GomokuGame
+from .liars_dice import LiarsDiceGame
+from .mastermind import MastermindGame
 from .othello import OthelloGame
 from .pig_dice import PigDiceGame
 from .tictactoe import TicTacToeGame
 from .turtle_soup import TurtleSoupGame
+from .twenty_questions import TwentyQuestionsGame, TwentyQuestionsMode
 from .xiangqi import XiangqiGame
 
 RoomSource = Literal["group", "private"]
 GameType = Literal[
-    "gomoku", "xiangqi", "tictactoe", "othello", "turtle_soup", "pig_dice",
-    "draw_guess", "blackjack",
+    "gomoku",
+    "xiangqi",
+    "tictactoe",
+    "othello",
+    "connect4",
+    "liars_dice",
+    "battleship",
+    "mastermind",
+    "twenty_questions",
+    "turtle_soup",
+    "pig_dice",
+    "draw_guess",
+    "blackjack",
 ]
 RoomStatus = Literal[
     "waiting", "setup", "active", "finished", "rematch_pending", "paused", "closed"
@@ -166,6 +182,7 @@ class GameRoom:
     game_type: GameType
     difficulty: Difficulty
     turtle_soup_mode: TurtleSoupMode = "bot_host"
+    twenty_questions_mode: TwentyQuestionsMode = "bot_host"
     created_at: float = field(default_factory=time.time)
     last_activity_at: float = field(default_factory=time.time)
     player_empty_since: float | None = field(default_factory=time.time)
@@ -185,6 +202,11 @@ class GameRoom:
         | OthelloGame
         | XiangqiGame
         | TicTacToeGame
+        | Connect4Game
+        | LiarsDiceGame
+        | BattleshipGame
+        | MastermindGame
+        | TwentyQuestionsGame
         | TurtleSoupGame
         | PigDiceGame
         | DrawGuessGame
@@ -197,6 +219,11 @@ class GameRoom:
             "xiangqi": GameScore(),
             "tictactoe": GameScore(),
             "othello": GameScore(),
+            "connect4": GameScore(),
+            "liars_dice": GameScore(),
+            "battleship": GameScore(),
+            "mastermind": GameScore(),
+            "twenty_questions": GameScore(),
             "turtle_soup": GameScore(),
             "pig_dice": GameScore(),
             "draw_guess": GameScore(),
@@ -205,6 +232,10 @@ class GameRoom:
     )
     turtle_soup_stats: TurtleSoupStats = field(default_factory=TurtleSoupStats)
     turtle_soup_recent_signatures: list[str] = field(default_factory=list)
+    twenty_questions_recent_answers: list[str] = field(default_factory=list)
+    recent_unlocked_badges: dict[str, list[dict[str, object]]] = field(
+        default_factory=dict
+    )
     messages: list[dict[str, object]] = field(default_factory=list)
     next_message_id: int = 1
     chat_transcripts: dict[str, list[dict[str, str]]] = field(default_factory=dict)
@@ -427,6 +458,7 @@ class GameRoom:
                 else 0
             ),
             "turtle_soup_mode": self.turtle_soup_mode,
+            "twenty_questions_mode": self.twenty_questions_mode,
             "difficulty": self.difficulty,
             "visitors": [
                 item.public_snapshot(
@@ -445,9 +477,25 @@ class GameRoom:
                     or self.status in {"finished", "rematch_pending"}
                 )
                 if isinstance(self.game, DrawGuessGame)
+                else self.game.snapshot(
+                    viewer_is_player=bool(
+                        visitor and visitor.token in player_tokens
+                    )
+                )
+                if isinstance(
+                    self.game, (LiarsDiceGame, BattleshipGame, MastermindGame)
+                )
                 else self.game.snapshot()
                 if self.game
                 else None
+            ),
+            "newly_unlocked_badges": (
+                [
+                    dict(badge)
+                    for badge in self.recent_unlocked_badges.get(visitor.qq, ())
+                ]
+                if visitor and visitor.identity_confirmed and visitor.qq
+                else []
             ),
             "score": {
                 "human": self.human_wins,
@@ -486,6 +534,7 @@ class GameRoom:
             "admin_room": self.admin_room,
             "game_type": self.game_type,
             "turtle_soup_mode": self.turtle_soup_mode,
+            "twenty_questions_mode": self.twenty_questions_mode,
             "status": self.status,
             "created_at": self.created_at,
             "last_activity_at": self.last_activity_at,
@@ -503,6 +552,11 @@ class GameRoom:
             "pig_dice_progress": self._pig_dice_progress(),
             "draw_guess_progress": self._draw_guess_progress(),
             "blackjack_progress": self._blackjack_progress(),
+            "liars_dice_progress": self._liars_dice_progress(),
+            "battleship_progress": self._battleship_progress(),
+            "connect4_progress": self._connect4_progress(),
+            "mastermind_progress": self._mastermind_progress(),
+            "twenty_questions_progress": self._twenty_questions_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -608,4 +662,64 @@ class GameRoom:
             "finished": self.game.finished,
             "dealer_blackjack": self.game.dealer_blackjack,
             "hand_count": len(self.game.hands),
+        }
+
+    def _liars_dice_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, LiarsDiceGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "round_number": self.game.round_number,
+            "wild_active": self.game.wild_active,
+            "human_dice_count": self.game.human_dice_count,
+            "bot_dice_count": self.game.bot_dice_count,
+            "total_dice": self.game.total_dice,
+        }
+
+    def _battleship_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, BattleshipGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "human_ships_remaining": self.game.human_ships_remaining,
+            "enemy_ships_remaining": self.game.enemy_ships_remaining,
+            "shots_fired_human": len(self.game.human_shots),
+            "shots_fired_bot": len(self.game.bot_shots),
+        }
+
+    def _connect4_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, Connect4Game):
+            return None
+        return {
+            "move_count": len(self.game.history),
+            "turn": self.game.turn,
+            "finished": self.game.finished,
+        }
+
+    def _mastermind_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, MastermindGame):
+            return None
+        used = len(self.game.human_guesses)
+        return {
+            "mode": self.game.mode,
+            "phase": self.game.phase,
+            "human_attempts": used,
+            "attempts_used": used,
+            "max_attempts": self.game.max_attempts,
+            "attempts_remaining": self.game.attempts_remaining,
+        }
+
+    def _twenty_questions_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, TwentyQuestionsGame):
+            return None
+        return {
+            "mode": self.game.mode,
+            "phase": self.game.phase,
+            "processing": self.game.processing,
+            "question_count": self.game.question_count,
+            "max_questions": self.game.max_questions,
+            "hints_used": self.game.hints_used,
+            "heat": self.game.heat,
+            "solved": self.game.solved,
+            "gave_up": self.game.gave_up,
         }

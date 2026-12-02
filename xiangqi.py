@@ -131,7 +131,59 @@ class XiangqiGame:
                 for move in self.legal_moves
                 if self.turn == self.human_side and not self.finished
             ],
+            "replay_supported": True,
+            "move_history": self._replay_move_history() if self.finished else [],
         }
+
+    def _replay_move_history(self) -> list[dict[str, object]]:
+        piece_names = {
+            "R": "车",
+            "N": "马",
+            "B": "相",
+            "A": "仕",
+            "K": "帅",
+            "C": "炮",
+            "P": "兵",
+            "r": "车",
+            "n": "马",
+            "b": "象",
+            "a": "士",
+            "k": "将",
+            "c": "炮",
+            "p": "卒",
+        }
+        board = [list(row) for row in INITIAL_BOARD]
+        steps: list[dict[str, object]] = []
+        for idx, move in enumerate(self.moves, start=1):
+            from_row, from_col, to_row, to_col = self.iccs_to_coordinates(move)
+            piece = board[from_row][from_col]
+            captured = board[to_row][to_col]
+            board[to_row][to_col] = piece
+            board[from_row][from_col] = "."
+            side = RED if (idx - 1) % 2 == 0 else BLACK
+            side_label = "红方" if side == RED else "黑方"
+            piece_label = piece_names.get(piece, piece)
+            cap_suffix = (
+                f"（吃{piece_names.get(captured, captured)}）"
+                if captured != "."
+                else ""
+            )
+            steps.append(
+                {
+                    "step": idx,
+                    "from_row": from_row,
+                    "from_col": from_col,
+                    "to_row": to_row,
+                    "to_col": to_col,
+                    "side": side,
+                    "actor": "human" if side == self.human_side else "bot",
+                    "piece": piece,
+                    "captured": captured,
+                    "iccs": move,
+                    "label": f"{side_label} {piece_label} {move[:2]}→{move[2:]}{cap_suffix}",
+                }
+            )
+        return steps
 
     def board(self) -> list[list[str]]:
         board = [list(row) for row in INITIAL_BOARD]

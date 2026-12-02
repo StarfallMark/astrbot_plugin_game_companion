@@ -23,10 +23,15 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.api.web import request
 
+from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .connect4 import RED as CONNECT4_RED
+from .connect4 import Connect4Game
 from .draw_guess import DrawGuessGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
+from .liars_dice import LiarsDiceGame
+from .mastermind import MastermindGame
 from .models import GameRoom, GameType, TurtleSoupMode, Visitor
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
@@ -35,6 +40,7 @@ from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
 from .room_manager import SUPPORTED_GAMES, RoomManager
 from .server import GameRoomServer
+from .stats_store import PlayerStatsStore
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
 from .tictactoe import X as TICTACTOE_X
@@ -61,12 +67,24 @@ from .turtle_soup_ai import (
     validation_passed,
     validation_prompt,
 )
+from .twenty_questions import (
+    TwentyQuestionsGame,
+    TwentyQuestionsMode,
+    normalize_mode as normalize_20q_mode,
+    normalize_player_verdict as normalize_20q_player_verdict,
+)
+from .twenty_questions_ai import (
+    parse_question_judge as parse_20q_judge,
+    parse_reverse_turn as parse_20q_reverse_turn,
+    question_judge_prompt as twenty_questions_judge_prompt,
+    reverse_turn_prompt as twenty_questions_reverse_prompt,
+)
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.3.0"
+PLUGIN_VERSION = "0.4.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
@@ -260,6 +278,79 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "connect4",
+        "label": "四子棋",
+        "description": "6×7 重力落子棋盘，连成四子获胜，支持悔棋与终局复盘。",
+        "fields": (),
+    },
+    {
+        "game_type": "liars_dice",
+        "label": "大话骰",
+        "description": "1v1 心理博弈摇骰叫点与开盅质疑，零常规模型 Token 消耗。",
+        "fields": (
+            {
+                "key": "starting_dice",
+                "config_key": "liars_dice.starting_dice",
+                "label": "每人初始骰子",
+                "type": "int",
+                "default": 5,
+                "minimum": 3,
+                "maximum": 6,
+                "unit": "颗",
+                "hint": "质疑失败减少 1 颗，先清零者负。",
+            },
+            {
+                "key": "ones_wild",
+                "config_key": "liars_dice.ones_wild",
+                "label": "1点作万能点",
+                "type": "bool",
+                "default": True,
+                "hint": "本回合若叫过 1 点则自动转为斋局。",
+            },
+        ),
+    },
+    {
+        "game_type": "battleship",
+        "label": "海战棋",
+        "description": "8×8 双雷达海战推理，含手动/随机布阵与热力图追击 Bot。",
+        "fields": (),
+    },
+    {
+        "game_type": "mastermind",
+        "label": "珠玑妙算",
+        "description": "6 色 4 孔逻辑破译密码，支持单人破译与 1v1 互破竞速。",
+        "fields": (),
+    },
+    {
+        "game_type": "twenty_questions",
+        "label": "20问",
+        "description": "1v1 默契猜心；内置 72 题库零 Token 开局，支持双向出题。",
+        "fields": (
+            {
+                "key": "max_questions",
+                "config_key": "twenty_questions.max_questions",
+                "label": "每局最大提问数",
+                "type": "int",
+                "default": 20,
+                "minimum": 10,
+                "maximum": 30,
+                "unit": "问",
+                "hint": "超出上限未猜中将揭晓谜底。",
+            },
+            {
+                "key": "max_hints",
+                "config_key": "twenty_questions.max_hints",
+                "label": "每局最多提示",
+                "type": "int",
+                "default": 3,
+                "minimum": 0,
+                "maximum": 5,
+                "unit": "次",
+                "hint": "0 表示关闭渐进提示。",
+            },
+        ),
+    },
 )
 
 
@@ -328,6 +419,7 @@ class GameCompanionPlugin(Star):
             self.data_dir / "trusted_browsers.json",
             ttl_days=self.trusted_browser_ttl_days,
         )
+        self.stats_store = PlayerStatsStore(self.data_dir / "player_stats.json")
         if self.trusted_browser_requested and not self.trusted_browser_enabled:
             logger.warning(
                 "[GameCompanion] 受信任浏览器需要有效的 HTTPS 外部地址，当前已自动禁用"
@@ -402,6 +494,16 @@ class GameCompanionPlugin(Star):
         self.blackjack_max_players = self._cfg_int(
             "blackjack.max_players", 1, minimum=1, maximum=6
         )
+        self.liars_dice_starting_dice = self._cfg_int(
+            "liars_dice.starting_dice", 5, minimum=3, maximum=6
+        )
+        self.liars_dice_ones_wild = self._cfg_bool("liars_dice.ones_wild", True)
+        self.twenty_questions_max_questions = self._cfg_int(
+            "twenty_questions.max_questions", 20, minimum=10, maximum=30
+        )
+        self.twenty_questions_max_hints = self._cfg_int(
+            "twenty_questions.max_hints", 3, minimum=0, maximum=5
+        )
         self.multiplayer_turn_timeout = self._cfg_non_negative(
             "multiplayer.turn_timeout_seconds", 60
         )
@@ -437,6 +539,10 @@ class GameCompanionPlugin(Star):
             draw_guess_duration_seconds=self.draw_guess_duration_seconds,
             pig_dice_target_score=self.pig_dice_target_score,
             blackjack_max_players=self.blackjack_max_players,
+            liars_dice_starting_dice=self.liars_dice_starting_dice,
+            liars_dice_ones_wild=self.liars_dice_ones_wild,
+            twenty_questions_max_questions=self.twenty_questions_max_questions,
+            twenty_questions_max_hints=self.twenty_questions_max_hints,
             enabled_games=self.enabled_games,
             xiangqi_engine=self.xiangqi_engine,
             event_callback=self._on_room_event,
@@ -673,9 +779,9 @@ class GameCompanionPlugin(Star):
         切游戏、再来一局及其他局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/turtle_soup/pig_dice/draw_guess/blackjack。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/turtle_soup/pig_dice/draw_guess/blackjack。
             difficulty(string): easy/normal/hard（骰子=稳健/均衡/大胆；21点=软17停/停/补）。
-            turtle_soup_mode(string): 海龟汤玩法 bot_host（Bot出题）或 player_host（玩家出题），其余忽略。
+            turtle_soup_mode(string): 海龟汤或20问玩法 bot_host（Bot出题）或 player_host（玩家出题），其余忽略。
             admin_room(boolean): 仅群聊游戏管理员明确要求管理员房间时传 true，其余传 false。
         """
         try:
@@ -684,12 +790,16 @@ class GameCompanionPlugin(Star):
             return self._json_error(str(exc))
         difficulty = self._difficulty(kwargs.get("difficulty"))
         turtle_soup_mode = self._turtle_soup_mode(kwargs.get("turtle_soup_mode"))
+        twenty_questions_mode = self._twenty_questions_mode(
+            kwargs.get("twenty_questions_mode") or kwargs.get("turtle_soup_mode")
+        )
         try:
             room, reused, restarted = await self._create_or_reuse_room_from_event(
                 event,
                 difficulty,
                 game_type,
                 turtle_soup_mode=turtle_soup_mode,
+                twenty_questions_mode=twenty_questions_mode,
                 requested_admin_room=self._admin_room_requested(
                     str(getattr(event, "message_str", "") or ""),
                     self._value_bool(kwargs.get("admin_room")),
@@ -717,6 +827,8 @@ class GameCompanionPlugin(Star):
             result["admin_room"] = True
         if room.game_type == "turtle_soup":
             result["turtle_soup_mode"] = room.turtle_soup_mode
+        elif room.game_type == "twenty_questions":
+            result["twenty_questions_mode"] = room.twenty_questions_mode
         if reused:
             result["reused_room"] = True
         if restarted:
@@ -782,6 +894,11 @@ class GameCompanionPlugin(Star):
             "xiangqi": "使用 Pikafish 引擎",
             "tictactoe": "三连即可获胜",
             "othello": "8×8 棋盘，夹住对方棋子即可翻转；双方无合法步时棋子较多者获胜",
+            "connect4": "6×7 重力落子，四子连线即胜",
+            "liars_dice": f"1v1 心理博弈大话骰，每人 {self.manager.liars_dice_starting_dice} 颗骰子",
+            "battleship": "8×8 双雷达海战推理，先击沉对方全部 4 艘战舰获胜",
+            "mastermind": "6 色 4 孔逻辑破译密码，支持单人破译与 1v1 竞速",
+            "twenty_questions": "1v1 默契猜心，20 问内猜出对方心里想的事物",
             "turtle_soup": "通过是非提问还原汤底",
             "pig_dice": f"继续掷或收手，先到 {self.manager.pig_dice_target_score} 分获胜",
             "draw_guess": "用户在网页作画，Bot 通过视觉模型猜词",
@@ -818,6 +935,15 @@ class GameCompanionPlugin(Star):
             "直接用自然语言告诉 Bot 想玩哪个已开放游戏即可。",
         ]
         yield event.plain_result("\n".join(lines))
+
+    @game_commands.command("战绩", alias={"我的战绩", "成就", "stats"})
+    async def game_career_stats(self, event: AstrMessageEvent):
+        """查看当前 QQ 的个人战绩档案与成就徽章。"""
+        qq = str(event.get_sender_id() or "").strip()
+        display_name = str(event.get_sender_name() or "").strip()
+        yield event.plain_result(
+            self.stats_store.format_qq_summary(qq, display_name=display_name)
+        )
 
     @game_commands.command("撤销网页绑定", alias={"撤销浏览器绑定", "撤销受信任浏览器"})
     async def revoke_trusted_browsers(self, event: AstrMessageEvent):
@@ -1007,6 +1133,44 @@ class GameCompanionPlugin(Star):
                 for _num, hand in sorted(game.hands.items())
             )
             detail = f"Bot 庄家({dealer_info})，玩家手牌{hands or '无'}。"
+        elif isinstance(game, Connect4Game):
+            human = "红" if game.human_color == CONNECT4_RED else "黄"
+            bot = "红" if game.bot_color == CONNECT4_RED else "黄"
+            turn = "玩家" if game.turn == game.human_color else "Bot"
+            detail = (
+                f"玩家执{human}、Bot 执{bot}(红先)，已走{len(game.history)}手"
+                + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, LiarsDiceGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            bid_text = (
+                f"，当前叫点{game.current_bid['quantity']}个{game.current_bid['face']}"
+                if game.current_bid
+                else ""
+            )
+            detail = (
+                f"第{game.round_number}轮，玩家剩{game.human_dice_count}骰/Bot剩{game.bot_dice_count}骰"
+                f"{bid_text}" + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, BattleshipGame):
+            detail = (
+                "布阵阶段。"
+                if game.phase == "setup"
+                else f"我方剩{game.human_ships_remaining}舰/敌方剩{game.enemy_ships_remaining}舰，"
+                f"玩家已开火{len(game.human_shots)}次。"
+            )
+        elif isinstance(game, MastermindGame):
+            mode_label = "双人竞速" if game.mode == "duel" else "破译模式"
+            detail = (
+                f"{mode_label}，玩家已猜{len(game.human_guesses)}/{game.max_attempts}次"
+                + (f"，Bot已猜{len(game.bot_guesses)}次。" if game.mode == "duel" else "。")
+            )
+        elif isinstance(game, TwentyQuestionsGame):
+            mode = "Bot想词/玩家猜" if game.mode == "bot_host" else "玩家想词/Bot猜"
+            detail = (
+                f"玩法={mode}；第{game.question_count}/{game.max_questions}问，"
+                f"热度{game.heat}%，提示{game.hints_used}次。"
+            )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -1180,6 +1344,70 @@ class GameCompanionPlugin(Star):
             lines.append(f"局面：轮到{turn}，已走{len(game.moves)}手，{material}。")
             return lines
 
+        if isinstance(game, Connect4Game):
+            human = "红" if game.human_color == CONNECT4_RED else "黄"
+            bot = "红" if game.bot_color == CONNECT4_RED else "黄"
+            turn = "玩家" if game.turn == game.human_color else "Bot"
+            facts = [f"玩家执{human}/Bot执{bot}(红先)，已走{len(game.history)}手，轮到{turn}"]
+            if game.tactical_state(game.human_color) == "three":
+                facts.append("玩家有三连威胁")
+            if game.tactical_state(game.bot_color) == "three":
+                facts.append("Bot有三连威胁")
+            lines.append("局面：" + "，".join(facts) + "。")
+            return lines
+
+        if isinstance(game, LiarsDiceGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            bid_text = (
+                f"当前叫点{game.current_bid['quantity']}个{game.current_bid['face']}"
+                if game.current_bid
+                else "尚未叫点"
+            )
+            wild = "1点万能" if game.wild_active else "斋局"
+            lines.append(
+                f"局面：第{game.round_number}轮({wild})，玩家剩{game.human_dice_count}骰/"
+                f"Bot剩{game.bot_dice_count}骰，{bid_text}，轮到{turn}。禁透露暗骰点数。"
+            )
+            return lines
+
+        if isinstance(game, BattleshipGame):
+            if game.phase == "setup":
+                lines.append("局面：海战棋布阵阶段，玩家正在调整舰队位置。")
+            else:
+                lines.append(
+                    f"局面：我方剩{game.human_ships_remaining}舰/敌方剩{game.enemy_ships_remaining}舰，"
+                    f"玩家已开火{len(game.human_shots)}次。禁透露未击中战舰坐标。"
+                )
+            return lines
+
+        if isinstance(game, MastermindGame):
+            mode_label = "双人互破竞速" if game.mode == "duel" else "单人破译"
+            last_h = game.human_guesses[-1] if game.human_guesses else None
+            last_text = (
+                f"，最近一猜{last_h['exact']}A{last_h['misplaced']}B"
+                if last_h
+                else ""
+            )
+            lines.append(
+                f"局面：{mode_label}，玩家已猜{len(game.human_guesses)}/{game.max_attempts}次{last_text}。禁透露隐藏密码。"
+            )
+            return lines
+
+        if isinstance(game, TwentyQuestionsGame):
+            if game.mode == "player_host":
+                tags = "、".join(game.confirmed_tags[-5:]) or "无"
+                lines.append(
+                    f"玩家想词/Bot猜：第{game.question_count}/{game.max_questions}问，"
+                    f"热度{game.heat}%，已确认特征：{tags}。"
+                )
+            else:
+                tags = "、".join(game.confirmed_tags[-5:]) or "无"
+                lines.append(
+                    f"20问(分类:{game.category})：第{game.question_count}/{game.max_questions}问，"
+                    f"热度{game.heat}%，提示{game.hints_used}次，已确认：{tags}。禁泄露未公开谜底。"
+                )
+            return lines
+
         if isinstance(game, TurtleSoupGame):
             current_label = cls._current_player_label(room)
             if game.mode == "player_host":
@@ -1210,6 +1438,7 @@ class GameCompanionPlugin(Star):
         game_type: GameType,
         turtle_soup_mode: TurtleSoupMode = "bot_host",
         *,
+        twenty_questions_mode: TwentyQuestionsMode = "bot_host",
         requested_admin_room: bool = False,
     ) -> GameRoom:
         if not self.server_enabled:
@@ -1249,6 +1478,7 @@ class GameCompanionPlugin(Star):
             game_type=game_type,
             difficulty=difficulty,
             turtle_soup_mode=turtle_soup_mode,
+            twenty_questions_mode=twenty_questions_mode,
         )
         return room
 
@@ -1259,6 +1489,7 @@ class GameCompanionPlugin(Star):
         game_type: GameType,
         *,
         turtle_soup_mode: TurtleSoupMode = "bot_host",
+        twenty_questions_mode: TwentyQuestionsMode = "bot_host",
         requested_admin_room: bool = False,
         confirm_abandon: bool,
     ) -> tuple[GameRoom, bool, bool]:
@@ -1273,6 +1504,7 @@ class GameCompanionPlugin(Star):
                 difficulty,
                 game_type,
                 turtle_soup_mode,
+                twenty_questions_mode=twenty_questions_mode,
                 requested_admin_room=requested_admin_room,
             )
             return room, False, False
@@ -1281,6 +1513,7 @@ class GameCompanionPlugin(Star):
             difficulty,
             game_type,
             turtle_soup_mode,
+            twenty_questions_mode,
             requested_admin_room,
             confirm_abandon,
         )
@@ -1460,6 +1693,16 @@ class GameCompanionPlugin(Star):
                 tactical_prompt = {
                     "major_capture": "黑白棋刚发生较大翻子，简短自然回应。",
                 }.get(tactical)
+            elif room.game_type == "connect4" and isinstance(room.game, Connect4Game):
+                side = (
+                    room.game.human_color
+                    if payload.get("actor") == "human"
+                    else room.game.bot_color
+                )
+                tactical = room.game.tactical_state(side)
+                tactical_prompt = {
+                    "three": "四子棋出现三连威胁，简短自然回应。",
+                }.get(tactical)
             else:
                 side = None
                 tactical = room.game.tactical_state(side)
@@ -1533,16 +1776,69 @@ class GameCompanionPlugin(Star):
                     )
                 )
             return
-        if event_name in {"drawing_changed", "draw_guess_completed"}:
+        if event_name == "liars_dice_changed":
+            if room.game is None or room.game.finished:
+                return
+            reveal = payload.get("reveal") or (
+                payload.get("bot_action", {}).get("reveal")
+                if isinstance(payload.get("bot_action"), dict)
+                else None
+            )
+            if reveal and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                loser = "玩家" if reveal.get("loser") == "human" else "Bot"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"大话骰刚开盅，{loser}丢了一颗骰子。按人格简短自然回应。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "battleship_changed":
+            if room.game is None or room.game.finished:
+                return
+            h_sunk = (
+                payload.get("human_shot", {}).get("sunk_ship")
+                if isinstance(payload.get("human_shot"), dict)
+                else None
+            )
+            b_sunk = (
+                payload.get("bot_shot", {}).get("sunk_ship")
+                if isinstance(payload.get("bot_shot"), dict)
+                else None
+            )
+            if (h_sunk or b_sunk) and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                note = "玩家击沉了 Bot 战舰" if h_sunk else "Bot 击沉了玩家战舰"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"海战棋节点：{note}。按人格简短自然回应。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name in {"drawing_changed", "draw_guess_completed", "mastermind_changed"}:
             return
         if event_name == "game_finished":
+            unlocked_names = self._record_career_stats(room, payload)
             self._queue_companion_round_event(room, payload)
             self._remember_private_game_result(room, payload)
             result = self._round_result_text(room, payload, reveal_answer=True)
+            badge_hint = (
+                f"（玩家刚解锁成就：{'、'.join(unlocked_names[:3])}）"
+                if unlocked_names
+                else ""
+            )
             self._spawn(
                 self._comment(
                     room,
-                    f"{game_label}终局：{result}。简短自然回应。",
+                    f"{game_label}终局：{result}{badge_hint}。简短自然回应。",
                 )
             )
             return
@@ -1603,6 +1899,28 @@ class GameCompanionPlugin(Star):
             )
         elif isinstance(game, BlackjackGame):
             facts = f"Bot 庄家，{len(game.hands)}位闲家先要牌/停牌，随后庄家补牌结算。"
+        elif isinstance(game, Connect4Game):
+            human = "红" if game.human_color == CONNECT4_RED else "黄"
+            bot = "红" if game.bot_color == CONNECT4_RED else "黄"
+            first = "玩家" if game.human_color == CONNECT4_RED else "Bot"
+            facts = f"玩家执{human}，Bot 执{bot}；红方先手，由{first}先行。"
+        elif isinstance(game, LiarsDiceGame):
+            first = "玩家" if game.turn == "human" else "Bot"
+            facts = f"每人{game.starting_dice}颗骰子，由{first}先叫点，禁透露暗骰。"
+        elif isinstance(game, BattleshipGame):
+            facts = "8×8 海战棋开始，玩家正在布置 4 艘战舰，即将开火对决。"
+        elif isinstance(game, MastermindGame):
+            facts = (
+                "双人互破竞速模式开始，双方互猜 4 色密码。"
+                if game.mode == "duel"
+                else f"破译模式开始，玩家有{game.max_attempts}次机会猜出 4 色密码。"
+            )
+        elif isinstance(game, TwentyQuestionsGame):
+            facts = (
+                f"20问开始（Bot想词，分类{game.category}，最多{game.max_questions}问），禁泄底。"
+                if game.mode == "bot_host"
+                else f"20问开始（玩家想词、Bot来猜，最多{game.max_questions}问）。"
+            )
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -1616,11 +1934,85 @@ class GameCompanionPlugin(Star):
             "严格按此事实说一句简短开场话；不得说反双方身份、颜色、标记或先后手，勿复述规则。"
         )
 
+    def _record_career_stats(
+        self, room: GameRoom, payload: dict[str, Any]
+    ) -> list[str]:
+        """Record completed match stats strictly for bound QQ players; skip anonymous."""
+        store = getattr(self, "stats_store", None)
+        if store is None or room.game is None:
+            return []
+        visitors = self._current_player_visitors(room)
+        if not visitors:
+            return []
+        room.recent_unlocked_badges.clear()
+        unlocked_names: list[str] = []
+        raw_result = str(payload.get("result") or "")
+        for visitor in visitors:
+            if not visitor.identity_confirmed or not visitor.qq:
+                continue
+            flags: set[str] = set()
+            if isinstance(room.game, BlackjackGame):
+                hand = room.game.hands.get(visitor.number)
+                hand_res = str(room.game.results.get(visitor.number) or "")
+                if hand_res in {"win", "blackjack_win"}:
+                    outcome = "win"
+                elif hand_res == "push":
+                    outcome = "draw"
+                else:
+                    outcome = "loss"
+                if hand_res == "blackjack_win" or (hand is not None and hand.blackjack):
+                    flags.add("natural_blackjack")
+            elif isinstance(room.game, DrawGuessGame):
+                outcome = "win" if room.game.solved else "loss"
+            elif raw_result == "draw":
+                outcome = "draw"
+            elif raw_result == "human_win":
+                outcome = "win"
+            else:
+                outcome = "loss"
+            try:
+                newly_unlocked = store.record_match(
+                    visitor.qq,
+                    visitor.display_name,
+                    room.game_type,
+                    outcome,
+                    special_flags=flags or None,
+                )
+            except Exception as exc:
+                logger.debug(
+                    "[GameCompanion] 写入玩家 %s 战绩失败: %s", visitor.qq, exc
+                )
+                continue
+            if newly_unlocked:
+                room.recent_unlocked_badges[visitor.qq] = newly_unlocked
+                for badge in newly_unlocked:
+                    name = str(badge.get("name") or "")
+                    if name and name not in unlocked_names:
+                        unlocked_names.append(name)
+        return unlocked_names
+
     @staticmethod
     def _round_result_text(
         room: GameRoom, payload: dict[str, Any], *, reveal_answer: bool
     ) -> str:
         game = room.game
+        if isinstance(game, TwentyQuestionsGame):
+            if game.mode == "player_host":
+                if game.bot_solved:
+                    return f"Bot 在第 {game.question_count} 问猜中了玩家想的事物"
+                return "玩家放弃本局" if game.gave_up else "玩家成功守住了心里的谜底"
+            answer_suffix = (
+                f"（谜底：{game.concept.answer}）"
+                if reveal_answer and game.concept is not None
+                else ""
+            )
+            if game.solved:
+                return f"玩家在第 {game.question_count} 问猜中了谜底{answer_suffix}"
+            return (
+                f"玩家选择揭晓谜底{answer_suffix}"
+                if game.gave_up
+                else f"达到 {game.max_questions} 问上限，未猜中{answer_suffix}"
+            )
         if isinstance(game, TurtleSoupGame):
             if game.mode == "player_host":
                 return "Bot 成功猜中玩家的汤底" if game.bot_solved else "玩家结束了出题"
@@ -1671,6 +2063,10 @@ class GameCompanionPlugin(Star):
                 f"本局玩家执{human}、Bot 执{bot}；终局黑 {game.black_count} 子、"
                 f"白 {game.white_count} 子；"
             )
+        elif isinstance(game, Connect4Game):
+            human = "红" if game.human_color == CONNECT4_RED else "黄"
+            bot = "红" if game.bot_color == CONNECT4_RED else "黄"
+            side = f"本局玩家执{human}、Bot 执{bot}；"
         elif isinstance(game, BlackjackGame):
             side = f"本局 Bot 担任庄家、{len(game.hands)} 位闲家各自对庄；"
         return (
@@ -1731,7 +2127,12 @@ class GameCompanionPlugin(Star):
                 await self.manager.begin_room_chat(room, visitor_token, text)
             )
             action, options = self._room_chat_action(room, cleaned)
-            if not is_player and action in {"soup_question", "soup_respond"}:
+            if not is_player and action in {
+                "soup_question",
+                "soup_respond",
+                "20q_ask",
+                "20q_verdict",
+            }:
                 action = ""
             elif action in {"soup_question", "soup_answer", "soup_respond"}:
                 action = await self._refine_turtle_chat_action(
@@ -1760,6 +2161,9 @@ class GameCompanionPlugin(Star):
                         await self.manager.switch_turtle_soup_mode(
                             room, soup_mode, force=True
                         )
+                    tq_mode = options.get("twenty_questions_mode")
+                    if target == "twenty_questions" and tq_mode:
+                        room.twenty_questions_mode = tq_mode
                     reply = (
                         f"已经切换到{self._game_label(target)}，房间和玩家席都保留着。"
                         if switched
@@ -1772,6 +2176,40 @@ class GameCompanionPlugin(Star):
                     )
                     label = "我出题、玩家猜" if mode == "bot_host" else "玩家出题、我来猜"
                     reply = f"海龟汤已切换为{label}。" if switched else f"现在已经是{label}。"
+                elif action == "switch_20q_mode":
+                    mode = options["twenty_questions_mode"]
+                    await self.manager.switch_twenty_questions_mode(
+                        room, visitor.token, mode
+                    )
+                    label = "我来想词、你来猜" if mode == "bot_host" else "你来想词、我来猜"
+                    reply = f"20 问已切换为{label}。"
+                elif action == "20q_hint":
+                    hint = await self.manager.request_twenty_questions_hint(
+                        room, visitor.token
+                    )
+                    return {"action": action, "reply": f"提示：{hint}", "hint": hint}
+                elif action == "20q_ask":
+                    result = await self.submit_twenty_questions_ask(
+                        room, cleaned, visitor_token=visitor.token
+                    )
+                    reply = str(result.get("reply") or "")
+                    room.record_chat_memory(visitor, "bot", reply)
+                    return {"action": action, "reply": reply}
+                elif action == "20q_verdict":
+                    result = await self.submit_twenty_questions_verdict(
+                        room,
+                        str(options.get("verdict") or cleaned),
+                        note=str(options.get("note") or ""),
+                        visitor_token=visitor.token,
+                    )
+                    bot_turn = result.get("bot_turn")
+                    reply = (
+                        str(bot_turn.get("text") or "")
+                        if isinstance(bot_turn, dict)
+                        else "收到！"
+                    )
+                    room.record_chat_memory(visitor, "bot", reply)
+                    return {"action": action, "reply": reply}
                 elif action == "rematch":
                     await self.manager.request_rematch(
                         room,
@@ -1794,7 +2232,7 @@ class GameCompanionPlugin(Star):
                     await self.manager.resign(room, visitor_token=visitor.token)
                     reply = (
                         "好，这一题就先揭晓到这里。"
-                        if room.game_type == "turtle_soup"
+                        if room.game_type in {"turtle_soup", "twenty_questions"}
                         else "收到，这一手记为输。"
                         if room.game_type == "blackjack"
                         else "收到，本局按你认输结束。"
@@ -1869,6 +2307,119 @@ class GameCompanionPlugin(Star):
             "correct": item["correct"],
             "number": item["number"],
         }
+
+    async def submit_twenty_questions_ask(
+        self, room: GameRoom, text: str, *, visitor_token: str
+    ) -> dict[str, Any]:
+        """Handle one bot_host 20Q ask/guess with 0-token exact-match fast path."""
+        game, cleaned, fast_entry = await self.manager.begin_twenty_questions_ask(
+            room, visitor_token, text
+        )
+        if fast_entry is not None:
+            return {
+                "fast_path": True,
+                "verdict": "solved",
+                "solved": True,
+                "heat": 100,
+                "reply": str(fast_entry.get("reply") or ""),
+                "entry": fast_entry,
+            }
+        try:
+            if game.concept is None:
+                raise RuntimeError("题目尚未准备完成")
+            persona_hint = (await self._persona_prompt(room))[:120]
+            system_prompt, prompt = twenty_questions_judge_prompt(
+                game, cleaned, persona_hint=persona_hint
+            )
+            raw = await self._call_room_model(
+                room, system_prompt=system_prompt, prompt=prompt, timeout=30
+            )
+            parsed = parse_20q_judge(
+                raw,
+                secret_answer=game.concept.answer,
+                secret_aliases=game.concept.aliases,
+                default_heat=game.heat,
+            )
+            entry = await self.manager.resolve_twenty_questions_ask(
+                room,
+                game,
+                cleaned,
+                verdict=parsed["verdict"],
+                heat=parsed["heat"],
+                tag=parsed["tag"],
+                reply=parsed["reply"],
+                solved=parsed["verdict"] == "solved",
+            )
+            return {
+                "fast_path": False,
+                "verdict": entry["verdict"],
+                "solved": bool(game.solved),
+                "heat": entry["heat"],
+                "tag": entry["tag"],
+                "reply": entry["reply"],
+                "entry": entry,
+            }
+        except Exception as exc:
+            await self.manager.cancel_twenty_questions_processing(
+                room, game, str(exc)
+            )
+            if isinstance(exc, (ValueError, RuntimeError, PermissionError, OSError)):
+                raise
+            raise RuntimeError("Bot 暂时无法判断这个问题，请稍后重试") from exc
+
+    async def submit_twenty_questions_verdict(
+        self,
+        room: GameRoom,
+        verdict: str,
+        *,
+        note: str = "",
+        visitor_token: str,
+    ) -> dict[str, Any]:
+        """Handle one player_host 1-tap verdict (0 intent-refiner LLM calls)."""
+        game, verdict_entry, needs_bot_turn = (
+            await self.manager.record_twenty_questions_verdict(
+                room, visitor_token, verdict, note=note
+            )
+        )
+        if not needs_bot_turn:
+            return {
+                "entry": verdict_entry,
+                "bot_turn": None,
+                "finished": True,
+            }
+        try:
+            persona_hint = (await self._persona_prompt(room))[:120]
+            system_prompt, prompt = twenty_questions_reverse_prompt(
+                game, persona_hint=persona_hint
+            )
+            try:
+                raw = await self._call_room_model(
+                    room, system_prompt=system_prompt, prompt=prompt, timeout=30
+                )
+            except RuntimeError:
+                raw = ""
+            parsed = parse_20q_reverse_turn(
+                raw, fallback_turn=game.question_count + 1
+            )
+            bot_entry = await self.manager.resolve_twenty_questions_bot_turn(
+                room,
+                game,
+                kind=parsed["kind"],
+                text=parsed["text"],
+                heat=parsed["heat"],
+            )
+            return {
+                "entry": verdict_entry,
+                "bot_turn": bot_entry,
+                "finished": False,
+            }
+        except Exception as exc:
+            await self.manager.cancel_twenty_questions_processing(
+                room, game, str(exc)
+            )
+            if isinstance(exc, (ValueError, RuntimeError, PermissionError, OSError)):
+                raise
+            raise RuntimeError("Bot 暂时无法继续提问，请稍后重试") from exc
 
     async def _guess_drawing(
         self, room: GameRoom, game: DrawGuessGame, image_data_url: str
@@ -2010,6 +2561,11 @@ class GameCompanionPlugin(Star):
 
         aliases: tuple[tuple[GameType, tuple[str, ...]], ...] = (
             ("turtle_soup", ("海龟汤",)),
+            ("twenty_questions", ("20问", "二十问", "默契猜心", "猜心")),
+            ("connect4", ("四子棋", "重力四子棋", "四连棋")),
+            ("liars_dice", ("大话骰", "吹牛骰", "说谎骰")),
+            ("battleship", ("海战棋", "战舰棋", "海战")),
+            ("mastermind", ("珠玑妙算", "猜颜色", "密码破译")),
             ("tictactoe", ("井字棋", "圈叉棋")),
             ("othello", ("黑白棋", "奥赛罗", "奥赛罗棋", "黑白子")),
             ("xiangqi", ("中国象棋", "象棋")),
@@ -2048,6 +2604,17 @@ class GameCompanionPlugin(Star):
                         options["turtle_soup_mode"] = "player_host"
                     elif any(word in normalized for word in ("你出题", "我来猜", "bot出题")):
                         options["turtle_soup_mode"] = "bot_host"
+                elif game_type == "twenty_questions":
+                    if any(
+                        word in normalized
+                        for word in ("我出题", "我想词", "你来猜", "bot猜")
+                    ):
+                        options["twenty_questions_mode"] = "player_host"
+                    elif any(
+                        word in normalized
+                        for word in ("你出题", "你想词", "我来猜", "bot出题")
+                    ):
+                        options["twenty_questions_mode"] = "bot_host"
                 return "switch_game", options
 
         if room.game_type == "turtle_soup" and any(
@@ -2059,6 +2626,19 @@ class GameCompanionPlugin(Star):
                 else "bot_host"
             )
             return "switch_soup_mode", {"turtle_soup_mode": mode}
+        if room.game_type == "twenty_questions" and any(
+            word in normalized
+            for word in ("切换玩法", "换玩法", "换模式", "我出题", "我想词", "你出题", "你想词")
+        ):
+            tq_mode: TwentyQuestionsMode = (
+                "player_host"
+                if any(
+                    word in normalized
+                    for word in ("我出题", "我想词", "你来猜", "bot猜")
+                )
+                else "bot_host"
+            )
+            return "switch_20q_mode", {"twenty_questions_mode": tq_mode}
         if any(word in normalized for word in ("再来一局", "再来一题", "再玩一局", "重新开一局", "下一局")):
             return "rematch", {}
         if any(word in normalized for word in ("悔棋", "撤回上一步", "撤销上一步")):
@@ -2069,6 +2649,42 @@ class GameCompanionPlugin(Star):
             return "resume", {}
         if any(word in normalized for word in ("投降", "认输", "揭晓答案", "公布答案", "看汤底", "放弃本局", "放弃这题")):
             return "resign", {}
+
+        if room.game_type == "twenty_questions" and isinstance(
+            room.game, TwentyQuestionsGame
+        ):
+            if any(word in normalized for word in ("给个提示", "来个提示", "申请提示", "提示一下")):
+                return "20q_hint", {}
+            if room.status != "active" or room.game.finished:
+                return "", {}
+            if room.game.mode == "player_host":
+                try:
+                    verdict = normalize_20q_player_verdict(normalized)
+                    return "20q_verdict", {"verdict": verdict, "note": ""}
+                except ValueError:
+                    return "", {}
+            # bot_host: exact answer match OR question/guess syntax -> route straight
+            # without any extra intent-refiner LLM call.
+            if room.game.matches_answer(text):
+                return "20q_ask", {}
+            if any(
+                marker in str(text)
+                for marker in (
+                    "?",
+                    "？",
+                    "吗",
+                    "是不是",
+                    "有没有",
+                    "能不能",
+                    "会不会",
+                    "我猜",
+                    "答案是",
+                    "谜底是",
+                    "是",
+                )
+            ):
+                return "20q_ask", {}
+            return "", {}
 
         if room.game_type != "turtle_soup" or not isinstance(room.game, TurtleSoupGame):
             return "", {}
@@ -2251,6 +2867,10 @@ class GameCompanionPlugin(Star):
         extra_rule = ""
         if room.game_type == "turtle_soup":
             extra_rule = "海龟汤中禁泄露未公开汤底或隐藏事实。"
+        elif room.game_type == "twenty_questions":
+            extra_rule = "20问中禁泄露未公开谜底或提示。"
+        elif room.game_type in {"liars_dice", "battleship", "mastermind"}:
+            extra_rule = "禁泄露暗骰、未击中战舰坐标或未公开密码。"
         elif isinstance(room.game, DrawGuessGame):
             extra_rule = "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         room_rule = (
@@ -2660,6 +3280,10 @@ class GameCompanionPlugin(Star):
             )
         elif room.game_type == "turtle_soup":
             role_constraint = "海龟汤中禁猜测或泄露未公开汤底。"
+        elif room.game_type == "twenty_questions":
+            role_constraint = "20问中禁泄露未公开谜底。"
+        elif room.game_type in {"liars_dice", "battleship", "mastermind"}:
+            role_constraint = "禁透露暗骰、未击中战舰或未公开密码。"
         event_rule = (
             f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
             f"只回应当前事件，勿输出规则说明或格式标签。{role_constraint}"
@@ -3417,6 +4041,14 @@ class GameCompanionPlugin(Star):
             parts.append("入席后由 Bot 准备题目")
         elif room.game_type == "pig_dice":
             parts.append("入席即开局，先手随机")
+        elif room.game_type == "liars_dice":
+            parts.append("入席即摇骰开局，先手随机")
+        elif room.game_type == "battleship":
+            parts.append("入席后布阵并开火")
+        elif room.game_type == "mastermind":
+            parts.append("入席后即可破译密码")
+        elif room.game_type == "twenty_questions":
+            parts.append("入席即开始 20 问猜心")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -3753,6 +4385,16 @@ class GameCompanionPlugin(Star):
         self.blackjack_max_players = self._cfg_int(
             "blackjack.max_players", 1, minimum=1, maximum=6
         )
+        self.liars_dice_starting_dice = self._cfg_int(
+            "liars_dice.starting_dice", 5, minimum=3, maximum=6
+        )
+        self.liars_dice_ones_wild = self._cfg_bool("liars_dice.ones_wild", True)
+        self.twenty_questions_max_questions = self._cfg_int(
+            "twenty_questions.max_questions", 20, minimum=10, maximum=30
+        )
+        self.twenty_questions_max_hints = self._cfg_int(
+            "twenty_questions.max_hints", 3, minimum=0, maximum=5
+        )
         self.manager.turtle_soup_max_hints = self.turtle_soup_max_hints
         self.manager.turtle_soup_content_level = self.turtle_soup_content_level
         self.manager.turtle_soup_max_players = self.turtle_soup_max_players
@@ -3763,6 +4405,12 @@ class GameCompanionPlugin(Star):
         self.manager.draw_guess_max_guesses = self.draw_guess_max_guesses
         self.manager.pig_dice_target_score = self.pig_dice_target_score
         self.manager.blackjack_max_players = self.blackjack_max_players
+        self.manager.liars_dice_starting_dice = self.liars_dice_starting_dice
+        self.manager.liars_dice_ones_wild = self.liars_dice_ones_wild
+        self.manager.twenty_questions_max_questions = (
+            self.twenty_questions_max_questions
+        )
+        self.manager.twenty_questions_max_hints = self.twenty_questions_max_hints
         self.xiangqi_engine.allow_download = self._cfg_bool(
             "xiangqi.allow_engine_download", True
         )
@@ -3904,6 +4552,13 @@ class GameCompanionPlugin(Star):
         )
 
     @staticmethod
+    def _twenty_questions_mode(value: Any) -> TwentyQuestionsMode:
+        try:
+            return normalize_20q_mode(value)
+        except ValueError:
+            return "bot_host"
+
+    @staticmethod
     def _game_type(value: Any) -> GameType:
         normalized = str(value or "gomoku").strip().lower()
         aliases = {
@@ -3923,6 +4578,37 @@ class GameCompanionPlugin(Star):
             "奥赛罗": "othello",
             "奥赛罗棋": "othello",
             "黑白子": "othello",
+            "connect4": "connect4",
+            "connect-4": "connect4",
+            "connect_4": "connect4",
+            "四子棋": "connect4",
+            "重力四子棋": "connect4",
+            "四连棋": "connect4",
+            "liars_dice": "liars_dice",
+            "liars-dice": "liars_dice",
+            "liar_dice": "liars_dice",
+            "大话骰": "liars_dice",
+            "吹牛骰": "liars_dice",
+            "说谎骰": "liars_dice",
+            "battleship": "battleship",
+            "battle-ship": "battleship",
+            "海战棋": "battleship",
+            "战舰棋": "battleship",
+            "海战": "battleship",
+            "mastermind": "mastermind",
+            "master-mind": "mastermind",
+            "珠玑妙算": "mastermind",
+            "猜颜色": "mastermind",
+            "密码破译": "mastermind",
+            "twenty_questions": "twenty_questions",
+            "twenty-questions": "twenty_questions",
+            "20questions": "twenty_questions",
+            "20q": "twenty_questions",
+            "20问": "twenty_questions",
+            "20 问": "twenty_questions",
+            "二十问": "twenty_questions",
+            "默契猜心": "twenty_questions",
+            "猜心": "twenty_questions",
             "turtle_soup": "turtle_soup",
             "turtle-soup": "turtle_soup",
             "海龟汤": "turtle_soup",
@@ -3945,7 +4631,9 @@ class GameCompanionPlugin(Star):
             "黑杰克": "blackjack",
         }
         if normalized not in aliases:
-            raise ValueError("目前只支持五子棋、中国象棋、井字棋、黑白棋、海龟汤、贪心骰子、你画我猜和二十一点")
+            raise ValueError(
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、海龟汤、贪心骰子、你画我猜和二十一点"
+            )
         return aliases[normalized]  # type: ignore[return-value]
 
     @staticmethod
@@ -3955,6 +4643,11 @@ class GameCompanionPlugin(Star):
             "xiangqi": "中国象棋",
             "tictactoe": "井字棋",
             "othello": "黑白棋",
+            "connect4": "四子棋",
+            "liars_dice": "大话骰",
+            "battleship": "海战棋",
+            "mastermind": "珠玑妙算",
+            "twenty_questions": "20问",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",

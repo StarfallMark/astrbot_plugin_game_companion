@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#0b1116" />
   <title>游戏伴侣</title>
   <link rel="stylesheet" href="../../assets/app.css" />
+  <link rel="stylesheet" href="../../assets/v4.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -21,6 +22,15 @@
     <div class="milestone-copy">
       <strong id="milestoneTitle"></strong>
       <span id="milestoneSubtitle"></span>
+    </div>
+  </div>
+
+  <div id="achievementBanner" class="achievement-banner" hidden aria-live="polite">
+    <span id="achievementEmblem" class="achievement-emblem" aria-hidden="true"><i data-lucide="award"></i></span>
+    <div class="achievement-copy">
+      <span class="achievement-kicker">解锁新成就</span>
+      <strong id="achievementTitle"></strong>
+      <span id="achievementDesc"></span>
     </div>
   </div>
 
@@ -50,6 +60,9 @@
           </button>
         </div>
         <div class="topbar-tools">
+          <button id="profileButton" class="tool-pill-btn" type="button" title="查看个人战绩与成就徽章墙" aria-label="个人战绩与成就">
+            <i data-lucide="trophy"></i><span>战绩</span>
+          </button>
           <button id="perfToggle" class="tool-icon-btn" type="button" title="切换精简模式（关闭光效与重动画）" aria-label="切换精简模式（关闭光效与重动画）" aria-pressed="false">
             <i id="perfToggleIcon" data-lucide="sparkles"></i>
           </button>
@@ -114,6 +127,25 @@
                   <strong id="overlayTitle"></strong>
                   <span id="overlayText"></span>
                 </div>
+              </div>
+            </div>
+
+            <div id="replayBar" class="replay-bar" hidden aria-label="终局棋谱复盘">
+              <div class="replay-head">
+                <span class="replay-badge"><i data-lucide="history"></i><span>终局复盘</span></span>
+                <span id="replayCaption" class="replay-caption">第 0 / 0 手 · 开局盘面</span>
+              </div>
+              <div class="replay-controls">
+                <div class="replay-btn-group">
+                  <button id="replayFirst" class="replay-btn" type="button" title="回到开局" aria-label="回到开局"><i data-lucide="skip-back"></i></button>
+                  <button id="replayPrev" class="replay-btn" type="button" title="上一步" aria-label="上一步"><i data-lucide="chevron-left"></i></button>
+                  <button id="replayPlay" class="replay-btn replay-play-btn" type="button" title="自动回放" aria-label="自动回放">
+                    <i id="replayPlayIcon" data-lucide="play"></i><span id="replayPlayLabel">回放</span>
+                  </button>
+                  <button id="replayNext" class="replay-btn" type="button" title="下一步" aria-label="下一步"><i data-lucide="chevron-right"></i></button>
+                  <button id="replayLast" class="replay-btn" type="button" title="跳至终局" aria-label="跳至终局"><i data-lucide="skip-forward"></i></button>
+                </div>
+                <input id="replaySlider" class="replay-slider" type="range" min="0" max="0" value="0" aria-label="复盘步数进度" />
               </div>
             </div>
           </div>
@@ -419,6 +451,308 @@
             </footer>
           </section>
 
+          <!-- Game 9: 大话骰 (Liar's Dice 1v1) -->
+          <section id="liarsDiceStage" class="liars-stage" hidden aria-label="大话骰">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">大话骰 · 虚实心理博弈</span>
+                <h2>摇盅叫点，或一举开盅质疑</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="liarsRoundPill" class="difficulty">第 1 轮</span>
+                <span id="liarsWildPill" class="v4-accent-pill is-gold">1 点万能</span>
+              </div>
+            </header>
+
+            <div class="liars-table">
+              <div class="liars-zone liars-bot-zone">
+                <div class="liars-zone-head">
+                  <span class="liars-actor-badge bot"><i data-lucide="sparkles"></i><span>Bot 骰盅</span></span>
+                  <div id="liarsBotPips" class="liars-count-pips" aria-label="Bot 剩余骰子"></div>
+                </div>
+                <div class="liars-cup-arena">
+                  <div id="liarsBotCup" class="liars-cup">
+                    <div class="liars-cup-shell" aria-hidden="true">
+                      <span class="cup-emblem">✦</span>
+                      <span class="cup-label">密封摇盅</span>
+                    </div>
+                    <div id="liarsBotDice" class="liars-dice-row" aria-label="Bot 骰子"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="liarsCenterReadout" class="liars-center-banner">
+                <span class="label">桌面当前叫点</span>
+                <div id="liarsCurrentBid" class="liars-bid-display">尚未叫点，请先手起叫</div>
+                <span id="liarsTotalInfo" class="liars-total-info">场上共 10 颗骰子</span>
+              </div>
+
+              <div id="liarsRevealCard" class="liars-reveal-card" hidden aria-live="polite">
+                <strong id="liarsRevealTitle">开盅结果</strong>
+                <p id="liarsRevealDetail"></p>
+              </div>
+
+              <div class="liars-zone liars-human-zone">
+                <div class="liars-zone-head">
+                  <span class="liars-actor-badge human"><i data-lucide="user"></i><span>你的私密手骰</span></span>
+                  <div id="liarsHumanPips" class="liars-count-pips" aria-label="玩家剩余骰子"></div>
+                </div>
+                <div id="liarsHumanDice" class="liars-dice-row" aria-label="你的骰子"></div>
+              </div>
+            </div>
+
+            <div id="liarsHistory" class="v4-history-strip" aria-live="polite"></div>
+
+            <footer class="liars-controls">
+              <div id="liarsBidControls" class="liars-bid-panel">
+                <div class="liars-stepper" role="group" aria-label="选择叫点数量">
+                  <button id="liarsQtyMinus" class="secondary-action liars-step-btn" type="button" aria-label="减少数量">−</button>
+                  <div class="liars-qty-readout">
+                    <strong id="liarsBidQty">2</strong>
+                    <span>个</span>
+                  </div>
+                  <button id="liarsQtyPlus" class="secondary-action liars-step-btn" type="button" aria-label="增加数量">+</button>
+                </div>
+                <div id="liarsFacePicker" class="liars-face-picker" role="group" aria-label="选择骰面点数">
+                  <button type="button" class="face-pick-btn" data-liars-face="1">1</button>
+                  <button type="button" class="face-pick-btn" data-liars-face="2">2</button>
+                  <button type="button" class="face-pick-btn" data-liars-face="3">3</button>
+                  <button type="button" class="face-pick-btn" data-liars-face="4">4</button>
+                  <button type="button" class="face-pick-btn" data-liars-face="5">5</button>
+                  <button type="button" class="face-pick-btn" data-liars-face="6">6</button>
+                </div>
+              </div>
+              <div class="liars-action-row">
+                <button id="liarsBidAction" class="primary-action" type="button">
+                  <i data-lucide="dice-5"></i><span id="liarsBidBtnLabel">叫点</span>
+                </button>
+                <button id="liarsChallengeAction" class="secondary-action danger-cta" type="button">
+                  <i data-lucide="flame"></i><span>开盅质疑！</span>
+                </button>
+                <button id="liarsNextRoundAction" class="primary-action" type="button" hidden>
+                  <i data-lucide="rotate-ccw"></i><span>进入下一轮</span>
+                </button>
+              </div>
+            </footer>
+          </section>
+
+          <!-- Game 10: 海战棋 (Battleship 1v1 — Emerald Sonar Radar) -->
+          <section id="battleshipStage" class="battleship-stage" hidden aria-label="海战棋">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">海战棋 · 翠影声呐雷达</span>
+                <h2>布阵寻踪，击沉敌方全舰</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="bsEnemyRemaining" class="v4-accent-pill is-danger">敌舰 4/4</span>
+                <span id="bsHumanRemaining" class="v4-accent-pill is-jade">我舰 4/4</span>
+              </div>
+            </header>
+
+            <div id="bsSetupBar" class="bs-setup-bar" hidden>
+              <div class="bs-ship-selector" id="bsShipSelector" role="group" aria-label="选择要摆放的舰船"></div>
+              <div class="bs-setup-tools">
+                <button id="bsRotateAction" class="secondary-action" type="button">
+                  <i data-lucide="rotate-cw"></i><span id="bsRotateLabel">方向：横向</span>
+                </button>
+                <button id="bsRandomizeAction" class="secondary-action" type="button">
+                  <i data-lucide="shuffle"></i><span>随机布阵</span>
+                </button>
+                <button id="bsConfirmAction" class="primary-action" type="button">
+                  <i data-lucide="crosshair"></i><span>舰队就绪 · 开战</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="bsStatusBanner" class="bs-status-banner" aria-live="polite">
+              正在准备舰队雷达…
+            </div>
+
+            <div class="bs-radars">
+              <div class="bs-radar-panel enemy-panel">
+                <div class="bs-radar-head">
+                  <strong>敌方海域（点击开火）</strong>
+                  <span id="bsEnemyStats" class="bs-radar-sub">已发射 0 发</span>
+                </div>
+                <div class="bs-radar-frame">
+                  <div class="bs-sonar-sweep" aria-hidden="true"></div>
+                  <div id="bsEnemyGrid" class="bs-grid enemy-grid" role="grid" aria-label="敌方 8×8 攻击雷达"></div>
+                </div>
+                <div id="bsSunkList" class="bs-fleet-chips"></div>
+              </div>
+
+              <div class="bs-radar-panel human-panel">
+                <div class="bs-radar-head">
+                  <strong id="bsHumanGridTitle">我方舰队海域</strong>
+                  <span id="bsHumanStats" class="bs-radar-sub">敌军已发射 0 发</span>
+                </div>
+                <div class="bs-radar-frame">
+                  <div id="bsHumanGrid" class="bs-grid human-grid" role="grid" aria-label="我方 8×8 舰队雷达"></div>
+                </div>
+                <div id="bsHumanFleetList" class="bs-fleet-chips"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Game 11: 珠玑妙算 (Mastermind 1v1 — Luxury Jewel Vault) -->
+          <section id="mastermindStage" class="mastermind-stage" hidden aria-label="珠玑妙算">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">珠玑妙算 · 密码宝库</span>
+                <h2>推理四色宝石序列</h2>
+              </div>
+              <div class="v4-header-badges">
+                <div id="mmModeSwitch" class="v4-seg-switch" role="group" aria-label="选择游戏模式">
+                  <button type="button" data-mm-mode="crack" class="is-active">破译模式</button>
+                  <button type="button" data-mm-mode="duel">双人互破</button>
+                </div>
+                <span id="mmAttemptsPill" class="difficulty">剩余 10 次</span>
+              </div>
+            </header>
+
+            <div class="mm-vault-bar">
+              <div class="mm-secret-group">
+                <span class="label" id="mmVaultLabel">Bot 密锁密码</span>
+                <div id="mmSecretSlots" class="mm-secret-slots" aria-label="目标密码"></div>
+              </div>
+              <span id="mmRuleNote" class="mm-rule-note">● 全对 · ○ 仅颜色对</span>
+            </div>
+
+            <div id="mmDuelSetup" class="mm-duel-setup" hidden>
+              <p class="mm-duel-tip">双人互破：先为自己设定一组 4 色密码（或随机生成），然后与 Bot 竞速破译！</p>
+              <div id="mmSecretBuilder" class="mm-guess-slots"></div>
+              <div class="mm-duel-setup-actions">
+                <button id="mmRandSecretAction" class="secondary-action" type="button">
+                  <i data-lucide="shuffle"></i><span>随机密码</span>
+                </button>
+                <button id="mmLockSecretAction" class="primary-action" type="button">
+                  <i data-lucide="lock"></i><span>锁定密码 · 开战</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="mm-boards-wrap" id="mmBoardsWrap">
+              <div class="mm-board-col">
+                <div class="mm-col-head">
+                  <strong>你的破译记录</strong>
+                  <span id="mmHumanCount" class="label">0 次尝试</span>
+                </div>
+                <div id="mmHumanRows" class="mm-rows" aria-live="polite"></div>
+              </div>
+              <div class="mm-board-col" id="mmBotCol" hidden>
+                <div class="mm-col-head">
+                  <strong>Bot 破译进度</strong>
+                  <span id="mmBotCount" class="label">0 次尝试</span>
+                </div>
+                <div id="mmBotRows" class="mm-rows" aria-live="polite"></div>
+              </div>
+            </div>
+
+            <footer class="mm-composer" id="mmComposer">
+              <div class="mm-composer-top">
+                <div id="mmCurrentSlots" class="mm-guess-slots" aria-label="当前输入的密码"></div>
+                <div class="mm-palette" id="mmPalette" role="group" aria-label="选择宝石颜色"></div>
+              </div>
+              <div class="mm-composer-actions">
+                <button id="mmBackspaceAction" class="secondary-action" type="button" title="退格" aria-label="退格">
+                  <i data-lucide="delete"></i><span>退格</span>
+                </button>
+                <button id="mmClearAction" class="secondary-action" type="button" title="清空" aria-label="清空">
+                  <i data-lucide="eraser"></i><span>清空</span>
+                </button>
+                <button id="mmSubmitAction" class="primary-action" type="button">
+                  <i data-lucide="key-round"></i><span>提交猜测</span>
+                </button>
+              </div>
+            </footer>
+          </section>
+
+          <!-- Game 12: 20 问 · 默契猜心 (Twenty Questions 1v1) -->
+          <section id="twentyQStage" class="tq-stage" hidden aria-label="20 问 · 默契猜心">
+            <header class="v4-stage-header">
+              <div>
+                <div class="soup-kicker-row">
+                  <span class="label">20 问 · 默契猜心</span>
+                  <span id="tqCategoryTag" class="soup-mode-tag">日常灵感</span>
+                </div>
+                <h2 id="tqHeading">猜猜 Bot 心里在想什么</h2>
+              </div>
+              <div class="v4-header-badges">
+                <div id="tqModeSwitch" class="v4-seg-switch" role="group" aria-label="选择出题方">
+                  <button type="button" data-tq-mode="bot_host" class="is-active">Bot 想词</button>
+                  <button type="button" data-tq-mode="player_host">我来想词</button>
+                </div>
+                <span id="tqTurnPill" class="difficulty">第 0 / 20 问</span>
+              </div>
+            </header>
+
+            <div class="tq-telemetry">
+              <div class="tq-heat-card">
+                <div class="tq-heat-head">
+                  <span class="tq-heat-title"><i data-lucide="flame"></i><span>默契热度温度计</span></span>
+                  <div class="tq-heat-values">
+                    <span id="tqHeatMood" class="tq-heat-mood">等待开局</span>
+                    <strong id="tqHeatValue">0%</strong>
+                  </div>
+                </div>
+                <div class="tq-heat-track" aria-hidden="true">
+                  <span id="tqHeatFill" class="tq-heat-fill"></span>
+                </div>
+              </div>
+
+              <div id="tqClueCard" class="tq-clue-card">
+                <span class="label" id="tqClueLabel">开场线索</span>
+                <p id="tqStarterClue">开始一局后，Bot 会在心里想好一个词并给你第一条暖心线索。</p>
+                <div id="tqHintsList" class="tq-hints-list" hidden></div>
+              </div>
+            </div>
+
+            <div class="tq-tags-wall">
+              <div class="tq-tag-group">
+                <span class="label">已确认特征</span>
+                <div id="tqConfirmedTags" class="tq-tags-row"></div>
+              </div>
+              <div class="tq-tag-group">
+                <span class="label">已排除特征</span>
+                <div id="tqExcludedTags" class="tq-tags-row"></div>
+              </div>
+            </div>
+
+            <div id="tqHistory" class="tq-history" aria-live="polite"></div>
+
+            <div id="tqAnswerReveal" class="soup-solution" hidden>
+              <div class="soup-solution-head">
+                <i data-lucide="sparkles"></i>
+                <span class="label">谜底揭晓</span>
+              </div>
+              <p id="tqAnswerText"></p>
+            </div>
+
+            <footer class="tq-footer">
+              <form id="tqAskForm" class="tq-ask-form">
+                <input id="tqAskInput" type="text" maxlength="140" placeholder="输入一个是非问题，或直接猜答案…" />
+                <button id="tqAskSubmit" class="primary-action tq-ask-btn" type="submit">
+                  <i data-lucide="send"></i><span>提问 / 猜词</span>
+                </button>
+              </form>
+              <div id="tqBotHostTools" class="tq-sub-actions">
+                <button id="tqHintAction" class="secondary-action" type="button">
+                  <i data-lucide="lightbulb"></i><span id="tqHintLabel">获取提示 (0/3)</span>
+                </button>
+                <button id="tqGiveUpAction" class="secondary-action danger-ghost" type="button">
+                  <i data-lucide="flag"></i><span>放弃并揭晓</span>
+                </button>
+              </div>
+              <div id="tqVerdictBar" class="tq-verdict-bar" hidden>
+                <button type="button" class="tq-verdict-btn v-yes" data-tq-verdict="yes">是</button>
+                <button type="button" class="tq-verdict-btn v-no" data-tq-verdict="no">否</button>
+                <button type="button" class="tq-verdict-btn v-close" data-tq-verdict="close">接近</button>
+                <button type="button" class="tq-verdict-btn v-irrelevant" data-tq-verdict="irrelevant">无关</button>
+                <button type="button" class="tq-verdict-btn v-correct" data-tq-verdict="correct">猜中了！</button>
+              </div>
+            </footer>
+          </section>
+
           <aside class="game-panel">
             <section id="turnPanel" class="turn-panel">
               <div class="turn-stone" id="turnStone"></div>
@@ -469,6 +803,9 @@
 
               <button id="seatAction" class="primary-action" type="button" disabled>
                 <i data-lucide="log-in"></i><span>加入对局</span>
+              </button>
+              <button id="matchCardTrigger" class="secondary-action match-card-cta" type="button" hidden>
+                <i data-lucide="image"></i><span>生成高光战报卡</span>
               </button>
               <p id="seatNote" class="seat-note"></p>
             </section>
@@ -531,8 +868,50 @@
     </section>
   </main>
 
+  <dialog id="matchCardDialog" class="gc-modal match-card-modal" aria-label="高光战报卡预览">
+    <div class="gc-modal-box">
+      <header class="gc-modal-header">
+        <div>
+          <span class="label">一键分享 · 高清战报</span>
+          <h2>高光战报卡</h2>
+        </div>
+        <button id="matchCardClose" class="tool-icon-btn" type="button" title="关闭" aria-label="关闭战报预览">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+      <div class="match-card-preview-wrap">
+        <img id="matchCardPreview" class="match-card-preview" alt="本局高光战报卡预览" />
+      </div>
+      <footer class="gc-modal-footer">
+        <button id="matchCardCopy" class="secondary-action" type="button">
+          <i data-lucide="copy"></i><span>复制图片</span>
+        </button>
+        <button id="matchCardDownload" class="primary-action" type="button">
+          <i data-lucide="download"></i><span>保存 PNG</span>
+        </button>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog id="profileDialog" class="gc-modal profile-modal" aria-label="个人战绩与成就徽章墙">
+    <div class="gc-modal-box">
+      <header class="gc-modal-header">
+        <div>
+          <span class="label">个人档案 · 生涯统计</span>
+          <h2 id="profileModalTitle">战绩与成就</h2>
+        </div>
+        <button id="profileClose" class="tool-icon-btn" type="button" title="关闭" aria-label="关闭战绩档案">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+      <div id="profileBody" class="profile-body"></div>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" hidden role="status"></div>
   <script src="../../assets/lucide.min.js"></script>
+  <script src="../../assets/games_v4.js"></script>
+  <script src="../../assets/features_v4.js"></script>
   <script src="../../assets/app.js"></script>
 </body>
 </html>

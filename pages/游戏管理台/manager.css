@@ -35,6 +35,16 @@
   --gc-rose-soft: rgba(244, 114, 182, 0.15);
   --gc-vermilion: #f27c68;
   --gc-vermilion-soft: rgba(224, 98, 76, 0.16);
+  --gc-amber-coral: #fb923c;
+  --gc-amber-coral-soft: rgba(251, 146, 60, 0.16);
+  --gc-copper: #f59e0b;
+  --gc-copper-soft: rgba(245, 158, 11, 0.16);
+  --gc-sonar: #2dd4bf;
+  --gc-sonar-soft: rgba(45, 212, 191, 0.15);
+  --gc-sapphire: #818cf8;
+  --gc-sapphire-soft: rgba(129, 140, 248, 0.16);
+  --gc-orchid: #e879f9;
+  --gc-orchid-soft: rgba(232, 121, 249, 0.15);
 
   --gc-shadow-card: 0 18px 42px rgba(2, 8, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --gc-shadow-dialog: 0 28px 68px rgba(1, 6, 10, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -96,6 +106,16 @@
   --gc-rose-soft: rgba(190, 24, 93, 0.11);
   --gc-vermilion: #c24130;
   --gc-vermilion-soft: rgba(194, 65, 48, 0.12);
+  --gc-amber-coral: #c2410c;
+  --gc-amber-coral-soft: rgba(194, 65, 12, 0.12);
+  --gc-copper: #b45309;
+  --gc-copper-soft: rgba(180, 83, 9, 0.12);
+  --gc-sonar: #0f766e;
+  --gc-sonar-soft: rgba(15, 118, 110, 0.12);
+  --gc-sapphire: #4338ca;
+  --gc-sapphire-soft: rgba(67, 56, 202, 0.12);
+  --gc-orchid: #a21caf;
+  --gc-orchid-soft: rgba(162, 28, 175, 0.11);
 
   --gc-shadow-card: 0 14px 34px rgba(18, 42, 32, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --gc-shadow-dialog: 0 24px 60px rgba(18, 42, 32, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.92);
@@ -1531,6 +1551,36 @@ h2 {
   color: var(--gc-gold);
 }
 
+.game-badge.game-liars_dice {
+  background: var(--gc-copper-soft);
+  border-color: rgba(245, 158, 11, 0.30);
+  color: var(--gc-copper);
+}
+
+.game-badge.game-battleship {
+  background: var(--gc-sonar-soft);
+  border-color: rgba(45, 212, 191, 0.30);
+  color: var(--gc-sonar);
+}
+
+.game-badge.game-connect4 {
+  background: var(--gc-amber-coral-soft);
+  border-color: rgba(251, 146, 60, 0.30);
+  color: var(--gc-amber-coral);
+}
+
+.game-badge.game-mastermind {
+  background: var(--gc-sapphire-soft);
+  border-color: rgba(129, 140, 248, 0.30);
+  color: var(--gc-sapphire);
+}
+
+.game-badge.game-twenty_questions {
+  background: var(--gc-orchid-soft);
+  border-color: rgba(232, 121, 249, 0.28);
+  color: var(--gc-orchid);
+}
+
 .room-title-stack {
   min-width: 0;
   flex: 1;
@@ -2223,10 +2273,26 @@ dialog select option,
   flex-shrink: 0;
 }
 
+.settings-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.settings-search-box {
+  width: 240px;
+}
+
 .game-settings-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.game-settings-grid.single-card {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .game-setting-card {
@@ -2285,11 +2351,30 @@ dialog select option,
   min-width: 0;
 }
 
+.game-setting-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .game-setting-card h3 {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
   color: var(--gc-text);
+}
+
+.game-category-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-pill);
+  background: var(--gc-surface-soft);
+  color: var(--gc-muted);
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .game-setting-card header p {
@@ -2777,6 +2862,11 @@ dialog footer {
 .is-card-enter.stagger-6 { animation-delay: 160ms; }
 .is-card-enter.stagger-7 { animation-delay: 192ms; }
 .is-card-enter.stagger-8 { animation-delay: 224ms; }
+.is-card-enter.stagger-9 { animation-delay: 244ms; }
+.is-card-enter.stagger-10 { animation-delay: 264ms; }
+.is-card-enter.stagger-11 { animation-delay: 280ms; }
+.is-card-enter.stagger-12 { animation-delay: 296ms; }
+.is-card-enter.stagger-13 { animation-delay: 312ms; }
 
 .empty-state.is-entering {
   animation: gc-panel-enter 300ms var(--gc-ease);
@@ -3008,6 +3098,14 @@ dialog footer {
     width: 100%;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .settings-filter-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-search-box {
+    width: 100%;
   }
 
   .filter-pill {

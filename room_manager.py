@@ -8,9 +8,15 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 
+from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .connect4 import RED as CONNECT4_RED
+from .connect4 import YELLOW as CONNECT4_YELLOW
+from .connect4 import Connect4Game
 from .draw_guess import DrawGuessGame
 from .gomoku import BLACK, WHITE, Difficulty, GomokuGame
+from .liars_dice import LiarsDiceGame
+from .mastermind import MastermindGame
 from .models import (
     GameRoom,
     GameType,
@@ -37,6 +43,13 @@ from .turtle_soup import (
     TurtleSoupGame,
     clean_player_text,
 )
+from .twenty_questions import (
+    TwentyQuestionsGame,
+    TwentyQuestionsMode,
+    clean_text as clean_20q_text,
+    default_opening_question,
+    normalize_mode as normalize_20q_mode,
+)
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
@@ -48,6 +61,11 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     "xiangqi",
     "tictactoe",
     "othello",
+    "connect4",
+    "liars_dice",
+    "battleship",
+    "mastermind",
+    "twenty_questions",
     "turtle_soup",
     "pig_dice",
     "draw_guess",
@@ -82,6 +100,10 @@ class RoomManager:
         draw_guess_duration_seconds: int = 120,
         pig_dice_target_score: int = 50,
         blackjack_max_players: int = 1,
+        liars_dice_starting_dice: int = 5,
+        liars_dice_ones_wild: bool = True,
+        twenty_questions_max_questions: int = 20,
+        twenty_questions_max_hints: int = 3,
         enabled_games: Mapping[GameType, bool] | None = None,
         xiangqi_engine: PikafishService | None = None,
         event_callback: RoomCallback | None = None,
@@ -102,6 +124,14 @@ class RoomManager:
         )
         self.pig_dice_target_score = max(20, min(int(pig_dice_target_score), 200))
         self.blackjack_max_players = max(1, min(int(blackjack_max_players), 6))
+        self.liars_dice_starting_dice = max(3, min(int(liars_dice_starting_dice), 6))
+        self.liars_dice_ones_wild = bool(liars_dice_ones_wild)
+        self.twenty_questions_max_questions = max(
+            10, min(int(twenty_questions_max_questions), 30)
+        )
+        self.twenty_questions_max_hints = max(
+            0, min(int(twenty_questions_max_hints), 5)
+        )
         configured_games = enabled_games or {}
         self.enabled_games: dict[GameType, bool] = {
             game_type: bool(configured_games.get(game_type, True))
@@ -127,6 +157,7 @@ class RoomManager:
         game_type: GameType = "gomoku",
         difficulty: Difficulty,
         turtle_soup_mode: TurtleSoupMode = "bot_host",
+        twenty_questions_mode: TwentyQuestionsMode = "bot_host",
     ) -> GameRoom:
         """Create a room atomically under the source-wide quota."""
         self.require_game_enabled(game_type)
@@ -155,6 +186,7 @@ class RoomManager:
                 game_type=game_type,
                 difficulty=difficulty,
                 turtle_soup_mode=turtle_soup_mode,
+                twenty_questions_mode=twenty_questions_mode,
             )
             self._configure_multiplayer(room)
             self.rooms[room_id] = room
@@ -676,6 +708,66 @@ class RoomManager:
                     human_color=human_color, difficulty=room.difficulty
                 )
                 side_label = "黑" if human_color == OTHELLO_BLACK else "白"
+            elif room.game_type == "connect4":
+                normalized_side = str(side or "human_red").strip().lower()
+                if normalized_side == "human_black":
+                    normalized_side = "human_red"
+                elif normalized_side == "bot_black":
+                    normalized_side = "bot_red"
+                if normalized_side not in {"human_red", "bot_red", "random"}:
+                    normalized_side = "human_red"
+                if normalized_side == "random":
+                    normalized_side = secrets.choice(("human_red", "bot_red"))
+                human_color = (
+                    CONNECT4_RED
+                    if normalized_side == "human_red"
+                    else CONNECT4_YELLOW
+                )
+                room.game = Connect4Game(
+                    human_color=human_color, difficulty=room.difficulty
+                )
+                side_label = "红" if human_color == CONNECT4_RED else "黄"
+            elif room.game_type == "liars_dice":
+                room.game = LiarsDiceGame(
+                    difficulty=room.difficulty,
+                    starting_dice=self.liars_dice_starting_dice,
+                    ones_wild=self.liars_dice_ones_wild,
+                    first_actor="random",
+                )
+                side_label = ""
+            elif room.game_type == "battleship":
+                room.game = BattleshipGame(difficulty=room.difficulty)
+                side_label = ""
+            elif room.game_type == "mastermind":
+                normalized_mode = str(side or "crack").strip().lower()
+                mm_mode = "duel" if normalized_mode == "duel" else "crack"
+                room.game = MastermindGame(
+                    difficulty=room.difficulty, mode=mm_mode
+                )
+                side_label = ""
+            elif room.game_type == "twenty_questions":
+                raw_side = str(side or "").strip().lower()
+                tq_mode: TwentyQuestionsMode = (
+                    "player_host"
+                    if raw_side == "player_host"
+                    else "bot_host"
+                    if raw_side == "bot_host"
+                    else room.twenty_questions_mode
+                )
+                room.twenty_questions_mode = tq_mode
+                room.game = TwentyQuestionsGame(
+                    mode=tq_mode,
+                    max_questions=self.twenty_questions_max_questions,
+                    max_hints=self.twenty_questions_max_hints,
+                    difficulty=room.difficulty,
+                    exclude_answers=tuple(room.twenty_questions_recent_answers),
+                )
+                if tq_mode == "bot_host" and room.game.concept is not None:
+                    room.twenty_questions_recent_answers.append(
+                        room.game.concept.answer
+                    )
+                    del room.twenty_questions_recent_answers[:-20]
+                side_label = ""
             elif room.game_type == "pig_dice":
                 room.game = PigDiceGame(
                     difficulty=room.difficulty,
@@ -708,6 +800,7 @@ class RoomManager:
                     mode=room.turtle_soup_mode,
                 )
                 side_label = ""
+            room.recent_unlocked_badges.clear()
             room.status = "active"
             room.touch()
             if isinstance(room.game, TurtleSoupGame):
@@ -723,6 +816,39 @@ class RoomManager:
                     "system",
                     f"新一局贪心骰子开始，由{first}先掷，目标 {room.game.target_score} 分。",
                 )
+            elif isinstance(room.game, LiarsDiceGame):
+                first = "玩家" if room.game.turn == "human" else "Bot"
+                wild_note = "1点默认万能" if room.game.ones_wild else "纯点数斋局"
+                room.add_message(
+                    "system",
+                    f"新一局大话骰开始，每人 {room.game.starting_dice} 颗骰子（{wild_note}），由{first}先叫。",
+                )
+            elif isinstance(room.game, BattleshipGame):
+                room.add_message(
+                    "system",
+                    "新一局海战棋开始，请调整舰队阵型后点击「舰队就绪 · 开战」。",
+                )
+            elif isinstance(room.game, MastermindGame):
+                room.add_message(
+                    "system",
+                    "新一局珠玑妙算（双人互破竞速）开始，请先设定你的 4 色密码。"
+                    if room.game.mode == "duel"
+                    else f"新一局珠玑妙算开始，请在 {room.game.max_attempts} 次内破译 Bot 的 4 色密码。",
+                )
+            elif isinstance(room.game, TwentyQuestionsGame):
+                if room.game.mode == "bot_host":
+                    room.add_message(
+                        "system",
+                        f"新一局 20 问开始（分类：{room.game.category}），开场线索：{room.game.starter_clue}",
+                    )
+                else:
+                    opening = default_opening_question()
+                    room.game.record_bot_turn("question", opening, heat=10)
+                    room.add_message(
+                        "system",
+                        "新一局 20 问（你来想词、我来猜）开始，想好一样东西后用下方按钮回答我吧。",
+                    )
+                    room.add_message("bot", opening, message_type="game")
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -780,7 +906,19 @@ class RoomManager:
                 raise PermissionError("当前浏览器不在玩家席")
             if room.status != "active" or room.game is None:
                 raise ValueError("当前没有正在进行的对局")
-            if isinstance(room.game, (TurtleSoupGame, PigDiceGame, DrawGuessGame)):
+            if isinstance(
+                room.game,
+                (
+                    TurtleSoupGame,
+                    PigDiceGame,
+                    DrawGuessGame,
+                    BlackjackGame,
+                    LiarsDiceGame,
+                    BattleshipGame,
+                    MastermindGame,
+                    TwentyQuestionsGame,
+                ),
+            ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
             if isinstance(room.game, XiangqiGame):
                 await room.game.place_human(
@@ -821,6 +959,15 @@ class RoomManager:
                     room.add_message(
                         "system", f"{passed}方没有合法落子，本回合跳过。"
                     )
+            elif isinstance(room.game, Connect4Game):
+                landed_row, landed_col = room.game.drop_disc(
+                    int(column), room.game.human_color
+                )
+                board_event.update(
+                    row=landed_row,
+                    column=landed_col,
+                    color=room.game.human_color,
+                )
             else:
                 raise ValueError("当前游戏不支持棋盘落子")
             room.touch()
@@ -861,6 +1008,389 @@ class RoomManager:
             await self._finish_game(room)
         elif bot_turn:
             await self._bot_turn(room)
+
+    @staticmethod
+    def _liars_dice_apply_bot_locked(
+        room: GameRoom, game: LiarsDiceGame
+    ) -> dict[str, Any] | None:
+        if game.finished or game.phase != "bidding" or game.turn != "bot":
+            return None
+        decision = game.choose_bot_action()
+        if decision.get("action") == "challenge":
+            reveal = game.challenge("bot")
+            loser_label = "玩家" if reveal.get("loser") == "human" else "Bot"
+            room.add_message(
+                "system",
+                f"Bot 质疑开盅！桌面共有 {reveal.get('actual_count')} 个匹配点数，{loser_label}减少 1 颗骰子。",
+            )
+            return {"action": "challenge", "reveal": reveal}
+        qty = int(decision["quantity"])
+        face = int(decision["face"])
+        bid = game.bid("bot", qty, face)
+        zhai = "（斋局）" if not game.wild_active and game.ones_wild else ""
+        room.add_message("system", f"Bot 叫了 {qty} 个 {face}{zhai}。")
+        return {"action": "bid", "bid": bid}
+
+    async def player_liars_dice_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        quantity: int | None = None,
+        face: int | None = None,
+    ) -> dict[str, Any]:
+        """Apply one player bid/challenge/next_round in Liar's Dice and run Bot reply."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"bid", "challenge", "next_round"}:
+            raise ValueError("大话骰操作只能是 bid、challenge 或 next_round")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, LiarsDiceGame):
+                raise ValueError("当前没有正在进行的大话骰")
+            game = room.game
+            result: dict[str, Any] = {"action": normalized}
+            if normalized == "bid":
+                if quantity is None or face is None:
+                    raise ValueError("叫点数需要提供 quantity 和 face")
+                result["bid"] = game.bid("human", int(quantity), int(face))
+                bot_res = self._liars_dice_apply_bot_locked(room, game)
+                if bot_res is not None:
+                    result["bot_action"] = bot_res
+            elif normalized == "challenge":
+                reveal = game.challenge("human")
+                result["reveal"] = reveal
+                loser_label = "玩家" if reveal.get("loser") == "human" else "Bot"
+                room.add_message(
+                    "system",
+                    f"玩家开盅质疑！桌面共有 {reveal.get('actual_count')} 个匹配点数，{loser_label}减少 1 颗骰子。",
+                )
+            else:
+                result["round"] = game.next_round()
+                bot_res = self._liars_dice_apply_bot_locked(room, game)
+                if bot_res is not None:
+                    result["bot_action"] = bot_res
+            room.touch()
+            finished = game.finished
+        await self._emit("liars_dice_changed", room, result)
+        if finished:
+            await self._finish_game(room)
+        return result
+
+    async def player_battleship_setup(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        ship_id: str = "",
+        row: int | None = None,
+        col: int | None = None,
+        orientation: str = "h",
+    ) -> None:
+        """Adjust or confirm the human player's Battleship fleet during setup."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"randomize", "place", "confirm"}:
+            raise ValueError("布阵操作只能是 randomize、place 或 confirm")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, BattleshipGame):
+                raise ValueError("当前没有正在进行的海战棋")
+            game = room.game
+            if normalized == "randomize":
+                game.randomize_human_fleet()
+            elif normalized == "place":
+                if row is None or col is None or not ship_id:
+                    raise ValueError("放置舰船需要提供 ship_id、row 和 col")
+                game.place_human_ship(
+                    str(ship_id), int(row), int(col), str(orientation or "h")
+                )
+            else:
+                game.confirm_setup()
+                room.add_message(
+                    "system", "舰队布阵就绪，海战开始！点击敌方海域开火吧。"
+                )
+            room.touch()
+        await self._emit("battleship_changed", room, {"action": normalized})
+
+    async def player_battleship_fire(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        *,
+        row: int,
+        col: int,
+    ) -> dict[str, Any]:
+        """Fire one player shot in Battleship and execute Bot's counter-shot."""
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, BattleshipGame):
+                raise ValueError("当前没有正在进行的海战棋")
+            game = room.game
+            human_shot = game.fire("human", int(row), int(col))
+            if human_shot.get("sunk_ship"):
+                ship_name = str(human_shot["sunk_ship"].get("name") or "战舰")
+                room.add_message("system", f"命中并击沉了 Bot 的{ship_name}！")
+            bot_shot: dict[str, Any] | None = None
+            if not game.finished and game.turn == "bot":
+                bot_row, bot_col = await asyncio.to_thread(game.choose_bot_shot)
+                bot_shot = game.fire("bot", bot_row, bot_col)
+                if bot_shot.get("sunk_ship"):
+                    ship_name = str(bot_shot["sunk_ship"].get("name") or "战舰")
+                    room.add_message("system", f"Bot 击沉了我方{ship_name}！")
+            room.touch()
+            finished = game.finished
+        payload: dict[str, Any] = {
+            "human_shot": human_shot,
+            "bot_shot": bot_shot,
+        }
+        await self._emit("battleship_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    async def player_mastermind_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        guess: Any = None,
+        code: Any = None,
+        mode: str = "",
+    ) -> dict[str, Any]:
+        """Handle Mastermind mode switch, duel secret setup, or 4-color guess."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"guess", "set_secret", "randomize_secret", "set_mode"}:
+            raise ValueError(
+                "珠玑妙算操作只能是 guess、set_secret、randomize_secret 或 set_mode"
+            )
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, MastermindGame):
+                raise ValueError("当前没有正在进行的珠玑妙算")
+            game = room.game
+            payload: dict[str, Any] = {"action": normalized}
+            if normalized == "set_mode":
+                target_mode = str(mode or "").strip().lower()
+                payload["result"] = game.set_mode(target_mode)  # type: ignore[arg-type]
+                room.add_message(
+                    "system",
+                    "珠玑妙算已切换为双人互破竞速模式，请设定你的 4 色密码。"
+                    if target_mode == "duel"
+                    else "珠玑妙算已切换为单人破译模式。",
+                )
+            elif normalized == "set_secret":
+                if not isinstance(code, list):
+                    raise ValueError("密码必须是长度为 4 的颜色索引数组")
+                game.set_human_secret(code)
+                room.add_message("system", "你的秘密组合已锁定，双人互破竞速开始！")
+            elif normalized == "randomize_secret":
+                game.set_human_secret(None)
+                room.add_message("system", "已随机生成你的秘密组合，竞速开始！")
+            else:
+                if not isinstance(guess, list):
+                    raise ValueError("猜测必须是长度为 4 的颜色索引数组")
+                human_res = game.submit_human_guess(guess)
+                payload["human_guess"] = human_res
+                if not game.finished and game.mode == "duel":
+                    bot_res = await asyncio.to_thread(game.step_bot_guess)
+                    payload["bot_guess"] = bot_res
+            room.touch()
+            finished = game.finished
+        await self._emit("mastermind_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    async def begin_twenty_questions_ask(
+        self, room: GameRoom, visitor_token: str, text: str
+    ) -> tuple[TwentyQuestionsGame, str, dict[str, Any] | None]:
+        """Validate a 20Q ask/guess; resolve exact answers immediately at 0 tokens."""
+        cleaned = clean_20q_text(text, limit=200)
+        fast_entry: dict[str, Any] | None = None
+        finished = False
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("只有玩家席可以推进 20 问")
+            if room.status != "active" or not isinstance(
+                room.game, TwentyQuestionsGame
+            ):
+                raise ValueError("当前没有正在进行的 20 问")
+            game = room.game
+            if game.mode != "bot_host":
+                raise ValueError("当前是玩家想词模式，请使用下方判定按钮回答 Bot")
+            if game.finished:
+                raise ValueError("本局 20 问已经结束")
+            if game.processing:
+                raise ValueError("Bot 正在思考上一条提问")
+            fast_entry = game.submit_fast_guess(cleaned)
+            if fast_entry is not None:
+                room.add_message("bot", str(fast_entry["reply"]), message_type="game")
+                room.touch()
+                finished = game.finished
+            else:
+                game.begin_processing()
+                room.touch()
+        if finished:
+            await self._finish_game(room)
+        return game, cleaned, fast_entry
+
+    async def resolve_twenty_questions_ask(
+        self,
+        room: GameRoom,
+        game: TwentyQuestionsGame,
+        question: str,
+        *,
+        verdict: str,
+        heat: int | None,
+        tag: str = "",
+        reply: str = "",
+        solved: bool = False,
+    ) -> dict[str, Any]:
+        async with room.lock:
+            if room.game is not game or room.status != "active":
+                raise RuntimeError("房间状态已变化，请刷新查看")
+            entry = game.record_question_turn(
+                question,
+                verdict=verdict,
+                heat=heat,
+                tag=tag,
+                reply=reply,
+                solved=solved,
+            )
+            room.add_message("bot", str(entry["reply"]), message_type="game")
+            room.touch()
+            finished = game.finished
+        if finished:
+            await self._finish_game(room)
+        return entry
+
+    async def cancel_twenty_questions_processing(
+        self, room: GameRoom, game: TwentyQuestionsGame, reason: str = ""
+    ) -> None:
+        async with room.lock:
+            if room.game is game:
+                game.cancel_processing(reason)
+
+    async def request_twenty_questions_hint(
+        self, room: GameRoom, visitor_token: str
+    ) -> str:
+        """Reveal one progressive curated hint at 0 LLM tokens."""
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("只有玩家席可以申请提示")
+            if room.status != "active" or not isinstance(
+                room.game, TwentyQuestionsGame
+            ):
+                raise ValueError("当前没有正在进行的 20 问")
+            hint = room.game.request_hint()
+            room.add_message("bot", f"提示：{hint}", message_type="game")
+            room.touch()
+            return hint
+
+    async def record_twenty_questions_verdict(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        verdict: str,
+        *,
+        note: str = "",
+    ) -> tuple[TwentyQuestionsGame, dict[str, Any], bool]:
+        """Record a player_host verdict tap and reserve Bot's next question slot."""
+        finished = False
+        needs_bot_turn = False
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("只有玩家席可以回答 Bot 的提问")
+            if room.status != "active" or not isinstance(
+                room.game, TwentyQuestionsGame
+            ):
+                raise ValueError("当前没有正在进行的 20 问")
+            game = room.game
+            if game.mode != "player_host":
+                raise ValueError("当前不是玩家想词、Bot 来猜模式")
+            if game.processing:
+                raise ValueError("Bot 正在思考下一个问题")
+            entry = game.record_player_verdict(verdict, note=note)
+            room.touch()
+            finished = game.finished
+            if not finished:
+                game.begin_processing()
+                needs_bot_turn = True
+        if finished:
+            await self._finish_game(room)
+        return game, entry, needs_bot_turn
+
+    async def resolve_twenty_questions_bot_turn(
+        self,
+        room: GameRoom,
+        game: TwentyQuestionsGame,
+        *,
+        kind: Literal["question", "guess"],
+        text: str,
+        heat: int | None = None,
+    ) -> dict[str, Any]:
+        async with room.lock:
+            if room.game is not game or room.status != "active":
+                raise RuntimeError("房间状态已变化")
+            entry = game.record_bot_turn(kind, text, heat=heat)
+            room.add_message("bot", str(entry["text"]), message_type="game")
+            room.touch()
+            return entry
+
+    async def switch_twenty_questions_mode(
+        self, room: GameRoom, visitor_token: str, mode: str
+    ) -> None:
+        """Switch 20 Questions between bot_host and player_host cleanly."""
+        target = normalize_20q_mode(mode)
+        async with room.lock:
+            if visitor_token:
+                visitor = self._visitor(room, visitor_token)
+                if visitor.token != room.player_token:
+                    raise PermissionError("只有玩家席可以切换 20 问模式")
+            if room.game_type != "twenty_questions":
+                raise ValueError("当前房间不是 20 问")
+            room.twenty_questions_mode = target
+            room.recent_unlocked_badges.clear()
+            room.game = TwentyQuestionsGame(
+                mode=target,
+                max_questions=self.twenty_questions_max_questions,
+                max_hints=self.twenty_questions_max_hints,
+                difficulty=room.difficulty,
+                exclude_answers=tuple(room.twenty_questions_recent_answers),
+            )
+            room.status = "active"
+            if target == "bot_host" and room.game.concept is not None:
+                room.twenty_questions_recent_answers.append(
+                    room.game.concept.answer
+                )
+                del room.twenty_questions_recent_answers[:-20]
+                room.add_message(
+                    "system",
+                    f"20 问已切换为 Bot 想词（分类：{room.game.category}），开场线索：{room.game.starter_clue}",
+                )
+            else:
+                opening = default_opening_question()
+                room.game.record_bot_turn("question", opening, heat=10)
+                room.add_message(
+                    "system",
+                    "20 问已切换为你来想词、我来猜！在心里想好一样东西并用下方按钮回答我吧。",
+                )
+                room.add_message("bot", opening, message_type="game")
+            room.touch()
+        await self._emit("game_switched", room, {"twenty_questions_mode": target})
 
     async def player_blackjack_action(
         self, room: GameRoom, visitor_token: str, action: str
@@ -1175,6 +1705,43 @@ class RoomManager:
                     human_color=human_color, difficulty=difficulty
                 )
                 side_label = "黑" if human_color == OTHELLO_BLACK else "白"
+            elif isinstance(room.game, Connect4Game):
+                human_color = room.game.human_color
+                room.game = Connect4Game(
+                    human_color=human_color, difficulty=difficulty
+                )
+                side_label = "红" if human_color == CONNECT4_RED else "黄"
+            elif isinstance(room.game, LiarsDiceGame):
+                room.game = LiarsDiceGame(
+                    difficulty=difficulty,
+                    starting_dice=self.liars_dice_starting_dice,
+                    ones_wild=self.liars_dice_ones_wild,
+                    first_actor="random",
+                )
+                side_label = ""
+            elif isinstance(room.game, BattleshipGame):
+                room.game = BattleshipGame(difficulty=difficulty)
+                side_label = ""
+            elif isinstance(room.game, MastermindGame):
+                room.game = MastermindGame(
+                    difficulty=difficulty, mode=room.game.mode
+                )
+                side_label = ""
+            elif isinstance(room.game, TwentyQuestionsGame):
+                tq_mode = room.twenty_questions_mode
+                room.game = TwentyQuestionsGame(
+                    mode=tq_mode,
+                    max_questions=self.twenty_questions_max_questions,
+                    max_hints=self.twenty_questions_max_hints,
+                    difficulty=difficulty,
+                    exclude_answers=tuple(room.twenty_questions_recent_answers),
+                )
+                if tq_mode == "bot_host" and room.game.concept is not None:
+                    room.twenty_questions_recent_answers.append(
+                        room.game.concept.answer
+                    )
+                    del room.twenty_questions_recent_answers[:-20]
+                side_label = ""
             elif isinstance(room.game, PigDiceGame):
                 room.game = PigDiceGame(
                     difficulty=difficulty,
@@ -1201,6 +1768,7 @@ class RoomManager:
                 side_label = ""
             else:
                 raise ValueError("当前游戏状态无法重新开始")
+            room.recent_unlocked_badges.clear()
             room.status = "active"
             room.touch()
             if isinstance(room.game, TurtleSoupGame):
@@ -1215,6 +1783,38 @@ class RoomManager:
                     "system",
                     f"新一局贪心骰子开始，由{first}先掷，目标 {room.game.target_score} 分。",
                 )
+            elif isinstance(room.game, LiarsDiceGame):
+                first = "玩家" if room.game.turn == "human" else "Bot"
+                room.add_message(
+                    "system",
+                    f"新一局大话骰开始，每人 {room.game.starting_dice} 颗骰子，由{first}先叫。",
+                )
+            elif isinstance(room.game, BattleshipGame):
+                room.add_message(
+                    "system",
+                    "新一局海战棋开始，请调整舰队阵型后点击「舰队就绪 · 开战」。",
+                )
+            elif isinstance(room.game, MastermindGame):
+                room.add_message(
+                    "system",
+                    "新一局珠玑妙算（双人互破竞速）开始，请先设定你的 4 色密码。"
+                    if room.game.mode == "duel"
+                    else f"新一局珠玑妙算开始，请在 {room.game.max_attempts} 次内破译密码。",
+                )
+            elif isinstance(room.game, TwentyQuestionsGame):
+                if room.game.mode == "bot_host":
+                    room.add_message(
+                        "system",
+                        f"新一局 20 问开始（分类：{room.game.category}），开场线索：{room.game.starter_clue}",
+                    )
+                else:
+                    opening = default_opening_question()
+                    room.game.record_bot_turn("question", opening, heat=10)
+                    room.add_message(
+                        "system",
+                        "新一局 20 问（你来想词、我来猜）开始，想好一样东西后回答我吧。",
+                    )
+                    room.add_message("bot", opening, message_type="game")
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -1253,7 +1853,10 @@ class RoomManager:
         async with room.lock:
             if room.status != "active" or room.game is None:
                 raise ValueError("当前没有可以悔棋的对局")
-            if isinstance(room.game, (TurtleSoupGame, PigDiceGame, DrawGuessGame)):
+            if not isinstance(
+                room.game,
+                (GomokuGame, XiangqiGame, TicTacToeGame, OthelloGame, Connect4Game),
+            ):
                 raise ValueError("当前游戏不支持悔棋")
             if isinstance(room.game, XiangqiGame):
                 removed = await room.game.undo_round(self._require_xiangqi_engine())
@@ -1294,6 +1897,8 @@ class RoomManager:
                     blackjack_continues = True
             elif isinstance(room.game, TurtleSoupGame):
                 room.game.give_up()
+            elif isinstance(room.game, TwentyQuestionsGame):
+                room.game.give_up()
             elif isinstance(room.game, XiangqiGame):
                 room.game.winner = room.game.bot_side
             elif isinstance(room.game, GomokuGame):
@@ -1302,7 +1907,15 @@ class RoomManager:
                 room.game.winner = room.game.bot_mark
             elif isinstance(room.game, OthelloGame):
                 room.game.winner = room.game.bot_color
+            elif isinstance(room.game, Connect4Game):
+                room.game.winner = room.game.bot_color
             elif isinstance(room.game, PigDiceGame):
+                room.game.resign_human()
+            elif isinstance(room.game, LiarsDiceGame):
+                room.game.resign_human()
+            elif isinstance(room.game, BattleshipGame):
+                room.game.resign_human()
+            elif isinstance(room.game, MastermindGame):
                 room.game.resign_human()
             elif isinstance(room.game, DrawGuessGame):
                 room.game.timeout()
@@ -1425,9 +2038,7 @@ class RoomManager:
                 and room.game.phase == "dealer_turn"
                 and not room.game.finished
             )
-            bot_turn = not isinstance(
-                room.game, (TurtleSoupGame, DrawGuessGame)
-            ) and self._game_is_bot_turn(room.game)
+            bot_turn = self._is_bot_turn(room)
         if blackjack_dealer:
             await self._blackjack_dealer_turn(room)
             return
@@ -1454,6 +2065,7 @@ class RoomManager:
                 raise ValueError("当前对局尚未结束，需要明确放弃本局后才能切换游戏")
             previous = room.game_type
             room.game_type = game_type
+            room.recent_unlocked_badges.clear()
             self._configure_multiplayer(room)
             room.game = None
             room.status = "setup" if room.player_token else "waiting"
@@ -1917,12 +2529,39 @@ class RoomManager:
             if isinstance(room.game, PigDiceGame):
                 await self._pig_dice_bot_turn(room)
                 return
+            if isinstance(room.game, LiarsDiceGame):
+                async with room.lock:
+                    if (
+                        room.status != "active"
+                        or not isinstance(room.game, LiarsDiceGame)
+                        or room.game.finished
+                        or room.game.phase != "bidding"
+                        or room.game.turn != "bot"
+                    ):
+                        return
+                    bot_res = self._liars_dice_apply_bot_locked(room, room.game)
+                    finished = room.game.finished
+                if bot_res is not None:
+                    await self._emit("liars_dice_changed", room, bot_res)
+                if finished:
+                    await self._finish_game(room)
+                return
             board_event: dict[str, object] = {"actor": "bot"}
             async with room.lock:
                 if room.status != "active" or room.game is None or room.game.finished:
                     return
                 game = room.game
-                if isinstance(game, (TurtleSoupGame, DrawGuessGame)):
+                if isinstance(
+                    game,
+                    (
+                        TurtleSoupGame,
+                        DrawGuessGame,
+                        BlackjackGame,
+                        BattleshipGame,
+                        MastermindGame,
+                        TwentyQuestionsGame,
+                    ),
+                ):
                     return
                 if isinstance(game, XiangqiGame):
                     try:
@@ -1958,6 +2597,10 @@ class RoomManager:
                         room.add_message(
                             "system", f"{passed}方没有合法落子，本回合跳过。"
                         )
+                elif isinstance(game, Connect4Game):
+                    col = await asyncio.to_thread(game.choose_bot_move)
+                    row, col = game.drop_disc(col, game.bot_color)
+                    board_event.update(row=row, column=col, color=game.bot_color)
                 else:
                     move = game.choose_bot_move()
                     game.place(move[0], move[1], game.bot_mark)
@@ -2443,7 +3086,15 @@ class RoomManager:
         return bool(
             room.game
             and not isinstance(
-                room.game, (TurtleSoupGame, DrawGuessGame, BlackjackGame)
+                room.game,
+                (
+                    TurtleSoupGame,
+                    DrawGuessGame,
+                    BlackjackGame,
+                    BattleshipGame,
+                    MastermindGame,
+                    TwentyQuestionsGame,
+                ),
             )
             and self._game_is_bot_turn(room.game)
         )
@@ -2454,18 +3105,20 @@ class RoomManager:
         | OthelloGame
         | XiangqiGame
         | TicTacToeGame
+        | Connect4Game
         | PigDiceGame
+        | LiarsDiceGame
         | BlackjackGame,
     ) -> bool:
         if isinstance(game, BlackjackGame):
             return False
+        if isinstance(game, LiarsDiceGame):
+            return not game.finished and game.phase == "bidding" and game.turn == "bot"
         if isinstance(game, PigDiceGame):
             return game.turn == "bot"
         if isinstance(game, XiangqiGame):
             return game.turn == game.bot_side
-        if isinstance(game, GomokuGame):
-            return game.turn == game.bot_color
-        if isinstance(game, OthelloGame):
+        if isinstance(game, (GomokuGame, OthelloGame, Connect4Game)):
             return game.turn == game.bot_color
         return game.turn == game.bot_mark
 
@@ -2476,22 +3129,33 @@ class RoomManager:
             | OthelloGame
             | XiangqiGame
             | TicTacToeGame
+            | Connect4Game
+            | LiarsDiceGame
+            | BattleshipGame
+            | MastermindGame
+            | TwentyQuestionsGame
             | TurtleSoupGame
             | PigDiceGame
             | DrawGuessGame
         ),
     ) -> bool:
-        if isinstance(game, PigDiceGame):
-            return game.winner == "human"
-        if isinstance(game, TurtleSoupGame):
+        if isinstance(
+            game,
+            (
+                PigDiceGame,
+                TurtleSoupGame,
+                LiarsDiceGame,
+                BattleshipGame,
+                MastermindGame,
+                TwentyQuestionsGame,
+            ),
+        ):
             return game.winner == "human"
         if isinstance(game, DrawGuessGame):
             return game.solved
         if isinstance(game, XiangqiGame):
             return game.winner == game.human_side
-        if isinstance(game, GomokuGame):
-            return game.winner == game.human_color
-        if isinstance(game, OthelloGame):
+        if isinstance(game, (GomokuGame, OthelloGame, Connect4Game)):
             return game.winner == game.human_color
         return game.winner == game.human_mark
 
@@ -2502,6 +3166,11 @@ class RoomManager:
             "xiangqi": "中国象棋",
             "tictactoe": "井字棋",
             "othello": "黑白棋",
+            "connect4": "四子棋",
+            "liars_dice": "大话骰",
+            "battleship": "海战棋",
+            "mastermind": "珠玑妙算",
+            "twenty_questions": "20问",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",

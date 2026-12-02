@@ -1,0 +1,714 @@
+from __future__ import annotations
+
+import json
+import logging
+import os
+import secrets
+import threading
+import time
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal
+
+try:
+    from astrbot.api import logger
+except ImportError:  # pragma: no cover - standalone fallback
+    logger = logging.getLogger(__name__)
+
+MatchOutcome = Literal["win", "loss", "draw"]
+BadgeTier = Literal["bronze", "silver", "gold", "mythic"]
+
+ALL_GAME_TYPES: tuple[str, ...] = (
+    "gomoku",
+    "xiangqi",
+    "tictactoe",
+    "othello",
+    "connect4",
+    "liars_dice",
+    "battleship",
+    "mastermind",
+    "pig_dice",
+    "blackjack",
+    "turtle_soup",
+    "twenty_questions",
+    "draw_guess",
+)
+
+GAME_LABELS: dict[str, str] = {
+    "gomoku": "五子棋",
+    "xiangqi": "中国象棋",
+    "tictactoe": "井字棋",
+    "othello": "黑白棋",
+    "connect4": "四子棋",
+    "liars_dice": "大话骰",
+    "battleship": "海战棋",
+    "mastermind": "珠玑妙算",
+    "pig_dice": "贪心骰子",
+    "blackjack": "二十一点",
+    "turtle_soup": "海龟汤",
+    "twenty_questions": "20问",
+    "draw_guess": "你画我猜",
+}
+
+_VALID_OUTCOMES = frozenset({"win", "loss", "draw"})
+
+
+@dataclass(frozen=True, slots=True)
+class BadgeDefinition:
+    """One achievement badge definition with a bundled Lucide icon name."""
+
+    id: str
+    name: str
+    desc: str
+    icon: str
+    tier: BadgeTier
+    check: Callable[[dict[str, Any], set[str]], bool]
+
+
+def _game_wins(record: dict[str, Any], game_type: str) -> int:
+    per_game = record.get("per_game")
+    if not isinstance(per_game, dict):
+        return 0
+    entry = per_game.get(game_type)
+    if not isinstance(entry, dict):
+        return 0
+    return int(entry.get("wins") or 0)
+
+
+def _distinct_games(record: dict[str, Any]) -> int:
+    per_game = record.get("per_game")
+    if not isinstance(per_game, dict):
+        return 0
+    return sum(
+        1
+        for game_type in ALL_GAME_TYPES
+        if isinstance(per_game.get(game_type), dict)
+        and int(per_game[game_type].get("played") or 0) > 0
+    )
+
+
+BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
+    # Universal milestones (6)
+    BadgeDefinition(
+        id="first_win",
+        name="初露锋芒",
+        desc="首次在任意对局中战胜 Bot",
+        icon="trophy",
+        tier="bronze",
+        check=lambda rec, _flags: int(rec.get("total_wins") or 0) >= 1,
+    ),
+    BadgeDefinition(
+        id="streak_3",
+        name="三连胜",
+        desc="达成连续 3 局胜利",
+        icon="flame",
+        tier="silver",
+        check=lambda rec, _flags: int(rec.get("best_win_streak") or 0) >= 3,
+    ),
+    BadgeDefinition(
+        id="streak_5",
+        name="五连霸",
+        desc="达成连续 5 局胜利",
+        icon="crown",
+        tier="gold",
+        check=lambda rec, _flags: int(rec.get("best_win_streak") or 0) >= 5,
+    ),
+    BadgeDefinition(
+        id="veteran_20",
+        name="常客伴游",
+        desc="累计完成 20 局伴游对局",
+        icon="award",
+        tier="silver",
+        check=lambda rec, _flags: int(rec.get("total_games") or 0) >= 20,
+    ),
+    BadgeDefinition(
+        id="polymath_5",
+        name="全能玩家",
+        desc="体验至少 5 种不同游戏",
+        icon="compass",
+        tier="gold",
+        check=lambda rec, _flags: _distinct_games(rec) >= 5,
+    ),
+    BadgeDefinition(
+        id="grandmaster_10",
+        name="全游制霸",
+        desc="体验至少 10 种不同游戏",
+        icon="sparkles",
+        tier="mythic",
+        check=lambda rec, _flags: _distinct_games(rec) >= 10,
+    ),
+    # Signature per-game badges (10)
+    BadgeDefinition(
+        id="gomoku_master",
+        name="五子连珠",
+        desc="在五子棋中赢得胜利",
+        icon="circle-dot",
+        tier="bronze",
+        check=lambda rec, _flags: _game_wins(rec, "gomoku") >= 1,
+    ),
+    BadgeDefinition(
+        id="xiangqi_general",
+        name="楚河绝杀",
+        desc="在中国象棋中战胜 Bot",
+        icon="swords",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "xiangqi") >= 1,
+    ),
+    BadgeDefinition(
+        id="othello_flip",
+        name="反客为主",
+        desc="在黑白棋中赢得胜利",
+        icon="contrast",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "othello") >= 1,
+    ),
+    BadgeDefinition(
+        id="connect4_drop",
+        name="四连重力",
+        desc="在四子棋中四子连线获胜",
+        icon="grid-2x2",
+        tier="bronze",
+        check=lambda rec, _flags: _game_wins(rec, "connect4") >= 1,
+    ),
+    BadgeDefinition(
+        id="liars_bluff",
+        name="识破虚实",
+        desc="在大话骰中赢得胜利",
+        icon="dices",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "liars_dice") >= 1,
+    ),
+    BadgeDefinition(
+        id="battleship_admiral",
+        name="深海统帅",
+        desc="在海战棋中击沉敌方全舰队",
+        icon="anchor",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "battleship") >= 1,
+    ),
+    BadgeDefinition(
+        id="mastermind_cracker",
+        name="密码破译者",
+        desc="在珠玑妙算中成功破译密码",
+        icon="key-round",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "mastermind") >= 1,
+    ),
+    BadgeDefinition(
+        id="blackjack_21",
+        name="皇家黑杰克",
+        desc="在二十一点中获胜或拿到天生黑杰克",
+        icon="spade",
+        tier="gold",
+        check=lambda rec, flags: (
+            _game_wins(rec, "blackjack") >= 1
+            or bool(flags & {"blackjack_21", "natural_blackjack", "blackjack_win"})
+        ),
+    ),
+    BadgeDefinition(
+        id="detective_soup",
+        name="迷雾神探",
+        desc="成功还原一道海龟汤汤底",
+        icon="search",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "turtle_soup") >= 1,
+    ),
+    BadgeDefinition(
+        id="telepathy_20q",
+        name="心有灵犀",
+        desc="在 20 问中成功猜中心事或守住谜底",
+        icon="heart-handshake",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "twenty_questions") >= 1,
+    ),
+)
+
+_BADGE_IDS = frozenset(item.id for item in BADGE_DEFINITIONS)
+
+
+def normalize_qq(qq: Any) -> str:
+    """Return an ASCII digit QQ string, or empty string for anonymous/invalid inputs."""
+    normalized = str(qq or "").strip()
+    if not normalized or not normalized.isascii() or not normalized.isdigit():
+        return ""
+    if len(normalized) > 32:
+        return ""
+    return normalized
+
+
+def _normalize_flags(
+    special_flags: Iterable[str] | Mapping[str, Any] | None,
+) -> set[str]:
+    if special_flags is None:
+        return set()
+    if isinstance(special_flags, Mapping):
+        return {
+            str(key).strip().lower()
+            for key, value in special_flags.items()
+            if value and str(key).strip()
+        }
+    if isinstance(special_flags, str):
+        cleaned = special_flags.strip().lower()
+        return {cleaned} if cleaned else set()
+    return {
+        str(item).strip().lower()
+        for item in special_flags
+        if str(item or "").strip()
+    }
+
+
+def _empty_game_stats() -> dict[str, Any]:
+    return {
+        "played": 0,
+        "wins": 0,
+        "losses": 0,
+        "draws": 0,
+        "current_streak": 0,
+        "best_streak": 0,
+        "last_result": "",
+        "last_played_at": 0.0,
+    }
+
+
+def _empty_player_record(display_name: str = "") -> dict[str, Any]:
+    return {
+        "display_name": str(display_name or "").strip()[:40],
+        "total_games": 0,
+        "total_wins": 0,
+        "total_losses": 0,
+        "total_draws": 0,
+        "current_win_streak": 0,
+        "best_win_streak": 0,
+        "last_played_at": 0.0,
+        "per_game": {},
+        "badges": {},
+    }
+
+
+class PlayerStatsStore:
+    """Atomic, VPS-friendly JSON store for bound-QQ career stats and achievements."""
+
+    VERSION = 1
+    DEFAULT_FILENAME = "player_stats.json"
+
+    def __init__(self, path: Path | str, *, max_players: int = 2000) -> None:
+        raw_path = Path(path)
+        self.path = (
+            raw_path
+            if raw_path.suffix.lower() == ".json"
+            else raw_path / self.DEFAULT_FILENAME
+        )
+        self.max_players = max(50, int(max_players))
+        self._lock = threading.RLock()
+        self._players: dict[str, dict[str, Any]] = self._load()
+
+    @property
+    def player_count(self) -> int:
+        with self._lock:
+            return len(self._players)
+
+    def record_match(
+        self,
+        qq: Any,
+        display_name: str,
+        game_type: str,
+        outcome: str,
+        *,
+        special_flags: Iterable[str] | Mapping[str, Any] | None = None,
+        now: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Record one completed match for a bound QQ and return newly unlocked badges.
+
+        Anonymous or non-digit QQ identifiers are strictly ignored as a no-op.
+        """
+        normalized_qq = normalize_qq(qq)
+        if not normalized_qq:
+            return []
+
+        normalized_game = str(game_type or "").strip().lower()
+        if normalized_game not in GAME_LABELS:
+            raise ValueError(f"不支持的游戏类型：{game_type}")
+
+        normalized_outcome = str(outcome or "").strip().lower()
+        if normalized_outcome not in _VALID_OUTCOMES:
+            raise ValueError(f"无效的对局结果：{outcome}")
+
+        current = time.time() if now is None else float(now)
+        cleaned_name = str(display_name or "").strip()[:40]
+        flags = _normalize_flags(special_flags)
+
+        with self._lock:
+            record = self._players.get(normalized_qq)
+            if record is None:
+                record = _empty_player_record(cleaned_name)
+                self._players[normalized_qq] = record
+            elif cleaned_name:
+                record["display_name"] = cleaned_name
+
+            record["total_games"] = int(record.get("total_games") or 0) + 1
+            record["last_played_at"] = current
+            if normalized_outcome == "win":
+                record["total_wins"] = int(record.get("total_wins") or 0) + 1
+                record["current_win_streak"] = (
+                    int(record.get("current_win_streak") or 0) + 1
+                )
+                record["best_win_streak"] = max(
+                    int(record.get("best_win_streak") or 0),
+                    record["current_win_streak"],
+                )
+            elif normalized_outcome == "loss":
+                record["total_losses"] = int(record.get("total_losses") or 0) + 1
+                record["current_win_streak"] = 0
+            else:
+                record["total_draws"] = int(record.get("total_draws") or 0) + 1
+                record["current_win_streak"] = 0
+
+            per_game = record.setdefault("per_game", {})
+            game_entry = per_game.get(normalized_game)
+            if not isinstance(game_entry, dict):
+                game_entry = _empty_game_stats()
+                per_game[normalized_game] = game_entry
+
+            game_entry["played"] = int(game_entry.get("played") or 0) + 1
+            game_entry["last_result"] = normalized_outcome
+            game_entry["last_played_at"] = current
+            if normalized_outcome == "win":
+                game_entry["wins"] = int(game_entry.get("wins") or 0) + 1
+                game_entry["current_streak"] = (
+                    int(game_entry.get("current_streak") or 0) + 1
+                )
+                game_entry["best_streak"] = max(
+                    int(game_entry.get("best_streak") or 0),
+                    game_entry["current_streak"],
+                )
+            elif normalized_outcome == "loss":
+                game_entry["losses"] = int(game_entry.get("losses") or 0) + 1
+                game_entry["current_streak"] = 0
+            else:
+                game_entry["draws"] = int(game_entry.get("draws") or 0) + 1
+                game_entry["current_streak"] = 0
+
+            unlocked_map = record.setdefault("badges", {})
+            newly_unlocked: list[dict[str, Any]] = []
+            for badge in BADGE_DEFINITIONS:
+                if badge.id in unlocked_map:
+                    continue
+                if badge.check(record, flags):
+                    unlocked_map[badge.id] = current
+                    newly_unlocked.append(
+                        {
+                            "id": badge.id,
+                            "name": badge.name,
+                            "desc": badge.desc,
+                            "icon": badge.icon,
+                            "tier": badge.tier,
+                            "unlocked": True,
+                            "unlocked_at": current,
+                        }
+                    )
+
+            self._evict_overflow()
+            self._save()
+            return newly_unlocked
+
+    def get_profile(self, qq: Any, *, display_name: str = "") -> dict[str, Any]:
+        """Return a JSON-ready career profile without exposing raw QQ numbers."""
+        normalized_qq = normalize_qq(qq)
+        if not normalized_qq:
+            return self._build_profile(_empty_player_record(), bound=False)
+
+        with self._lock:
+            record = self._players.get(normalized_qq)
+            if record is None:
+                return self._build_profile(
+                    _empty_player_record(display_name),
+                    bound=True,
+                )
+            return self._build_profile(
+                record,
+                bound=True,
+                fallback_name=display_name,
+            )
+
+    def format_qq_summary(self, qq: Any, *, display_name: str = "") -> str:
+        """Render a concise plain-text Chinese career summary for `/game 战绩`."""
+        normalized_qq = normalize_qq(qq)
+        if not normalized_qq:
+            return "暂未识别到已绑定的 QQ 身份，无法查询个人战绩。"
+
+        profile = self.get_profile(normalized_qq, display_name=display_name)
+        name = profile["display_name"] or str(display_name or "").strip() or "玩家"
+        total_games = int(profile["total_games"])
+        total_badges = int(profile["total_badge_count"])
+        unlocked_count = int(profile["unlocked_badge_count"])
+
+        if total_games <= 0:
+            return (
+                f"🎮 个人游戏档案（{name}）\n"
+                "还没有记录到已完成的对局呢，快和 Bot 开一局新游戏吧！\n"
+                f"🏅 成就进度：0 / {total_badges}"
+            )
+
+        lines: list[str] = [
+            f"🎮 个人游戏档案（{name}）",
+            (
+                f"总计：{total_games} 局｜"
+                f"{profile['total_wins']} 胜 {profile['total_losses']} 负 {profile['total_draws']} 平｜"
+                f"胜率 {profile['win_rate']:.1f}%"
+            ),
+            (
+                f"连胜：当前 {profile['current_win_streak']} 连胜｜"
+                f"最高 {profile['best_win_streak']} 连胜｜"
+                f"已玩 {profile['distinct_games_played']} / {len(ALL_GAME_TYPES)} 种游戏"
+            ),
+        ]
+
+        played_games = sorted(
+            (
+                entry
+                for entry in profile["per_game"].values()
+                if int(entry["played"]) > 0
+            ),
+            key=lambda item: (int(item["played"]), int(item["wins"])),
+            reverse=True,
+        )
+        if played_games:
+            lines.append("常玩战绩：")
+            for entry in played_games[:5]:
+                detail = f"{entry['wins']} 胜 {entry['losses']} 负"
+                if int(entry["draws"]) > 0:
+                    detail += f" {entry['draws']} 平"
+                lines.append(
+                    f"· {entry['label']}：{entry['played']} 局（{detail}）"
+                )
+
+        unlocked_names = [
+            str(item["name"])
+            for item in profile["badges"]
+            if item["unlocked"]
+        ]
+        if unlocked_names:
+            preview = "、".join(unlocked_names[:8])
+            suffix = (
+                f" 等 {len(unlocked_names)} 枚"
+                if len(unlocked_names) > 8
+                else ""
+            )
+            lines.append(
+                f"🏅 成就徽章（{unlocked_count} / {total_badges}）：{preview}{suffix}"
+            )
+        else:
+            lines.append(f"🏅 成就徽章：0 / {total_badges}（继续加油解锁第一枚！）")
+
+        return "\n".join(lines)
+
+    def _build_profile(
+        self,
+        record: dict[str, Any],
+        *,
+        bound: bool,
+        fallback_name: str = "",
+    ) -> dict[str, Any]:
+        total_games = int(record.get("total_games") or 0)
+        total_wins = int(record.get("total_wins") or 0)
+        total_losses = int(record.get("total_losses") or 0)
+        total_draws = int(record.get("total_draws") or 0)
+        win_rate = (
+            min(100.0, max(0.0, round((total_wins / total_games) * 100.0, 1)))
+            if total_games > 0
+            else 0.0
+        )
+
+        raw_per_game = record.get("per_game")
+        per_game_map = raw_per_game if isinstance(raw_per_game, dict) else {}
+        per_game_out: dict[str, dict[str, Any]] = {}
+        distinct_played = 0
+        for game_type in ALL_GAME_TYPES:
+            src = per_game_map.get(game_type)
+            entry = src if isinstance(src, dict) else {}
+            played = int(entry.get("played") or 0)
+            if played > 0:
+                distinct_played += 1
+            per_game_out[game_type] = {
+                "game_type": game_type,
+                "label": GAME_LABELS[game_type],
+                "played": played,
+                "wins": int(entry.get("wins") or 0),
+                "losses": int(entry.get("losses") or 0),
+                "draws": int(entry.get("draws") or 0),
+                "best_streak": int(entry.get("best_streak") or 0),
+                "last_result": str(entry.get("last_result") or ""),
+                "last_played_at": float(entry.get("last_played_at") or 0.0),
+            }
+
+        raw_badges = record.get("badges")
+        unlocked_map = raw_badges if isinstance(raw_badges, dict) else {}
+        badges_out: list[dict[str, Any]] = []
+        unlocked_count = 0
+        for badge in BADGE_DEFINITIONS:
+            is_unlocked = badge.id in unlocked_map
+            if is_unlocked:
+                unlocked_count += 1
+            badges_out.append(
+                {
+                    "id": badge.id,
+                    "name": badge.name,
+                    "desc": badge.desc,
+                    "icon": badge.icon,
+                    "tier": badge.tier,
+                    "unlocked": is_unlocked,
+                    "unlocked_at": (
+                        float(unlocked_map[badge.id]) if is_unlocked else 0.0
+                    ),
+                }
+            )
+
+        name = str(record.get("display_name") or "").strip() or str(
+            fallback_name or ""
+        ).strip()[:40]
+        return {
+            "bound": bound,
+            "display_name": name,
+            "total_games": total_games,
+            "total_wins": total_wins,
+            "total_losses": total_losses,
+            "total_draws": total_draws,
+            "win_rate": win_rate,
+            "current_win_streak": int(record.get("current_win_streak") or 0),
+            "best_win_streak": int(record.get("best_win_streak") or 0),
+            "distinct_games_played": distinct_played,
+            "last_played_at": float(record.get("last_played_at") or 0.0),
+            "per_game": per_game_out,
+            "badges": badges_out,
+            "unlocked_badge_count": unlocked_count,
+            "total_badge_count": len(BADGE_DEFINITIONS),
+        }
+
+    def _evict_overflow(self) -> None:
+        if len(self._players) <= self.max_players:
+            return
+        ordered = sorted(
+            self._players.items(),
+            key=lambda item: float(item[1].get("last_played_at") or 0.0),
+            reverse=True,
+        )
+        for key, _value in ordered[self.max_players :]:
+            self._players.pop(key, None)
+
+    def _load(self) -> dict[str, dict[str, Any]]:
+        if not self.path.is_file():
+            return {}
+        try:
+            payload = json.loads(self.path.read_text(encoding="utf-8"))
+            raw_players = (
+                payload.get("players", {}) if isinstance(payload, dict) else {}
+            )
+            if not isinstance(raw_players, dict):
+                raise ValueError("players 字段不是对象")
+            sanitized: dict[str, dict[str, Any]] = {}
+            for raw_qq, raw_rec in raw_players.items():
+                qq = normalize_qq(raw_qq)
+                if not qq or not isinstance(raw_rec, dict):
+                    continue
+                sanitized[qq] = self._sanitize_record(raw_rec)
+            return sanitized
+        except (OSError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            logger.warning("[GameCompanion] 读取个人战绩数据失败，已回退空档案: %s", exc)
+            return {}
+
+    def _sanitize_record(self, raw: Mapping[str, Any]) -> dict[str, Any]:
+        record = _empty_player_record(str(raw.get("display_name") or ""))
+        record["total_wins"] = max(0, _safe_int(raw.get("total_wins")))
+        record["total_losses"] = max(0, _safe_int(raw.get("total_losses")))
+        record["total_draws"] = max(0, _safe_int(raw.get("total_draws")))
+        record["total_games"] = max(
+            max(0, _safe_int(raw.get("total_games"))),
+            record["total_wins"] + record["total_losses"] + record["total_draws"],
+        )
+        record["current_win_streak"] = max(0, _safe_int(raw.get("current_win_streak")))
+        record["best_win_streak"] = max(
+            record["current_win_streak"],
+            max(0, _safe_int(raw.get("best_win_streak"))),
+        )
+        record["last_played_at"] = max(0.0, _safe_float(raw.get("last_played_at")))
+
+        raw_per_game = raw.get("per_game")
+        if isinstance(raw_per_game, dict):
+            per_game: dict[str, dict[str, Any]] = {}
+            for game_type, raw_game in raw_per_game.items():
+                if game_type not in GAME_LABELS or not isinstance(raw_game, dict):
+                    continue
+                entry = _empty_game_stats()
+                entry["wins"] = max(0, _safe_int(raw_game.get("wins")))
+                entry["losses"] = max(0, _safe_int(raw_game.get("losses")))
+                entry["draws"] = max(0, _safe_int(raw_game.get("draws")))
+                entry["played"] = max(
+                    max(0, _safe_int(raw_game.get("played"))),
+                    entry["wins"] + entry["losses"] + entry["draws"],
+                )
+                entry["current_streak"] = max(
+                    0, _safe_int(raw_game.get("current_streak"))
+                )
+                entry["best_streak"] = max(
+                    entry["current_streak"],
+                    max(0, _safe_int(raw_game.get("best_streak"))),
+                )
+                last_result = str(raw_game.get("last_result") or "").strip().lower()
+                entry["last_result"] = (
+                    last_result if last_result in _VALID_OUTCOMES else ""
+                )
+                entry["last_played_at"] = max(
+                    0.0, _safe_float(raw_game.get("last_played_at"))
+                )
+                per_game[game_type] = entry
+            record["per_game"] = per_game
+
+        raw_badges = raw.get("badges")
+        if isinstance(raw_badges, dict):
+            badges: dict[str, float] = {}
+            for badge_id, unlocked_at in raw_badges.items():
+                if badge_id in _BADGE_IDS:
+                    badges[str(badge_id)] = max(0.0, _safe_float(unlocked_at))
+            record["badges"] = badges
+
+        return record
+
+    def _save(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.path.with_name(
+            f".{self.path.name}.{secrets.token_hex(4)}.tmp"
+        )
+        payload = {
+            "version": self.VERSION,
+            "players": self._players,
+        }
+        try:
+            temporary.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            try:
+                os.chmod(temporary, 0o600)
+            except OSError:
+                pass
+            os.replace(temporary, self.path)
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _safe_int(value: Any) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _safe_float(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return 0.0

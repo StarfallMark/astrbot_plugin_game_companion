@@ -34,6 +34,11 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "xiangqi",
         "tictactoe",
         "othello",
+        "connect4",
+        "liars_dice",
+        "battleship",
+        "mastermind",
+        "twenty_questions",
         "turtle_soup",
         "pig_dice",
         "draw_guess",
@@ -48,6 +53,12 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
     }
     assert blackjack_fields["max_players"]["value"] == 1
     assert blackjack_fields["max_players"]["maximum"] == 6
+    liars_fields = {item["key"]: item for item in games["liars_dice"]["fields"]}
+    assert liars_fields["starting_dice"]["value"] == 5
+    assert liars_fields["ones_wild"]["value"] is True
+    tq_fields = {item["key"]: item for item in games["twenty_questions"]["fields"]}
+    assert tq_fields["max_questions"]["value"] == 20
+    assert tq_fields["max_hints"]["value"] == 3
 
 
 @pytest.mark.asyncio
@@ -66,6 +77,16 @@ async def test_validated_settings_persist_and_apply_without_reloading_plugin() -
                     "vision_provider_id": "vision-provider",
                 },
                 "blackjack": {"enabled": True, "max_players": 3},
+                "liars_dice": {
+                    "enabled": True,
+                    "starting_dice": 4,
+                    "ones_wild": False,
+                },
+                "twenty_questions": {
+                    "enabled": True,
+                    "max_questions": 15,
+                    "max_hints": 2,
+                },
             }
         }
     )
@@ -82,6 +103,10 @@ async def test_validated_settings_persist_and_apply_without_reloading_plugin() -
     assert plugin.manager.draw_guess_max_guesses == 7
     assert plugin.draw_guess_vision_provider_id == "vision-provider"
     assert plugin.manager.blackjack_max_players == 3
+    assert plugin.manager.liars_dice_starting_dice == 4
+    assert plugin.manager.liars_dice_ones_wild is False
+    assert plugin.manager.twenty_questions_max_questions == 15
+    assert plugin.manager.twenty_questions_max_hints == 2
 
 
 @pytest.mark.asyncio
@@ -142,6 +167,8 @@ async def test_accepted_blackjack_rematch_starts_a_new_round_in_the_same_room(
         {"games": {"pig_dice": {"target_score": 19}}},
         {"games": {"draw_guess": {"max_guesses": 11}}},
         {"games": {"turtle_soup": {"content_level": "invalid"}}},
+        {"games": {"liars_dice": {"starting_dice": 2}}},
+        {"games": {"twenty_questions": {"max_questions": 31}}},
         {"games": {"gomoku": {"enabled": "yes"}}},
         {"games": {"unknown": {"enabled": True}}},
     ],

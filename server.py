@@ -17,7 +17,8 @@ from .room_manager import RoomManager
 class GameRoomServer:
     """Serve the mobile game UI without sharing AstrBot's dashboard port."""
 
-    ASSETS = {"index.html", "app.css", "app.js", "lucide.min.js"}
+    REQUIRED_ASSETS = {"index.html", "app.css", "app.js", "lucide.min.js"}
+    ASSETS = REQUIRED_ASSETS | {"games_v4.js", "features_v4.js", "v4.css"}
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"
 
@@ -54,7 +55,9 @@ class GameRoomServer:
         """Start on the configured port or one of the next ten ports."""
         if self.running:
             return
-        missing = [name for name in self.ASSETS if not (self.web_root / name).is_file()]
+        missing = [
+            name for name in self.REQUIRED_ASSETS if not (self.web_root / name).is_file()
+        ]
         if missing:
             raise RuntimeError("游戏页面静态资源不完整：" + "、".join(sorted(missing)))
         app = self._build_app()
@@ -103,6 +106,42 @@ class GameRoomServer:
         app.router.add_post(
             "/api/room/{access_token}/blackjack/action", self._blackjack_action
         )
+        app.router.add_post(
+            "/api/room/{access_token}/liars_dice/action", self._liars_dice_action
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/battleship/setup", self._battleship_setup
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/battleship/fire", self._battleship_fire
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/connect4/move", self._connect4_move
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/mastermind/action", self._mastermind_action
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/twenty_questions/ask",
+            self._twenty_questions_ask,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/twenty_questions/hint",
+            self._twenty_questions_hint,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/twenty_questions/verdict",
+            self._twenty_questions_verdict,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/twenty_questions/mode",
+            self._twenty_questions_mode,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/twenty_questions/give_up",
+            self._twenty_questions_give_up,
+        )
+        app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
             "/api/room/{access_token}/draw/strokes", self._draw_strokes
         )
@@ -327,6 +366,175 @@ class GameRoomServer:
             room, visitor_token, str(payload.get("action") or "")
         )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _liars_dice_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        quantity = payload.get("quantity")
+        face = payload.get("face")
+        result = await self.manager.player_liars_dice_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            quantity=int(quantity) if quantity is not None else None,
+            face=int(face) if face is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _battleship_setup(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        row = payload.get("row")
+        col = payload.get("col")
+        await self.manager.player_battleship_setup(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            ship_id=str(payload.get("ship_id") or ""),
+            row=int(row) if row is not None else None,
+            col=int(col) if col is not None else None,
+            orientation=str(payload.get("orientation") or "h"),
+        )
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _battleship_fire(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.player_battleship_fire(
+            room,
+            visitor_token,
+            row=int(payload.get("row", -1)),
+            col=int(payload.get("col", -1)),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _connect4_move(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self.manager.player_move(
+            room,
+            visitor_token,
+            column=int(payload.get("column", -1)),
+        )
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _mastermind_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.player_mastermind_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            guess=payload.get("guess"),
+            code=payload.get("code"),
+            mode=str(payload.get("mode") or ""),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _twenty_questions_ask(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.plugin.submit_twenty_questions_ask(
+            room,
+            str(payload.get("text") or ""),
+            visitor_token=visitor_token,
+        )
+        return self._response(
+            {**result, "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _twenty_questions_hint(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        hint = await self.manager.request_twenty_questions_hint(room, visitor_token)
+        return self._response(
+            {"hint": hint, "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _twenty_questions_verdict(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.plugin.submit_twenty_questions_verdict(
+            room,
+            str(payload.get("verdict") or ""),
+            note=str(payload.get("note") or ""),
+            visitor_token=visitor_token,
+        )
+        return self._response(
+            {**result, "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _twenty_questions_mode(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        mode = str(payload.get("mode") or "").strip().lower()
+        await self.manager.switch_twenty_questions_mode(
+            room, visitor_token, mode
+        )
+        return self._response(
+            {"mode": mode, "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _twenty_questions_give_up(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self.manager.resign(room, visitor_token=visitor_token)
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _profile(self, request: web.Request) -> web.Response:
+        room = self._room(request)
+        visitor_token = str(request.query.get("visitor_token") or "")
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        if not visitor.identity_confirmed or not visitor.qq:
+            return self._response(
+                {
+                    "bound": False,
+                    "profile": None,
+                    "message": "绑定 QQ 身份后即可查看个人战绩与成就徽章",
+                }
+            )
+        store = getattr(self.plugin, "stats_store", None)
+        if store is None:
+            return self._response(
+                {
+                    "bound": True,
+                    "profile": None,
+                    "message": "战绩存储服务暂不可用",
+                }
+            )
+        raw_profile = store.get_profile(visitor.qq)
+        profile = (
+            {k: v for k, v in raw_profile.items() if k != "qq"}
+            if isinstance(raw_profile, dict)
+            else None
+        )
+        return self._response({"bound": True, "profile": profile})
 
     async def _draw_strokes(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -691,7 +899,7 @@ class GameRoomServer:
         }
         if content_type.startswith("text/html"):
             headers["Content-Security-Policy"] = (
-                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
                 "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
             )
         return headers

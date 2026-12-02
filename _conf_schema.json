@@ -376,6 +376,90 @@
       }
     }
   },
+  "liars_dice": {
+    "description": "大话骰",
+    "type": "object",
+    "hint": "1v1 心理博弈摇骰猜点数，零常规 LLM Token 消耗。",
+    "items": {
+      "enabled": {
+        "description": "启用大话骰",
+        "type": "bool",
+        "default": true
+      },
+      "starting_dice": {
+        "description": "每人初始骰子数",
+        "type": "int",
+        "default": 5,
+        "hint": "范围 3-6；每次质疑失败减少 1 颗骰子，先清零者负。"
+      },
+      "ones_wild": {
+        "description": "1点作万能点",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后 1 点默认可替代任意点数，本回合一旦叫过 1 点则自动转为斋局。"
+      }
+    }
+  },
+  "battleship": {
+    "description": "海战棋",
+    "type": "object",
+    "hint": "8×8 双雷达海战推理，含自动/手动布阵与智能追击 Bot。",
+    "items": {
+      "enabled": {
+        "description": "启用海战棋",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "connect4": {
+    "description": "四子棋",
+    "type": "object",
+    "hint": "6×7 竖直重力棋盘，支持 4 连胜出与终局复盘。",
+    "items": {
+      "enabled": {
+        "description": "启用四子棋",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "mastermind": {
+    "description": "珠玑妙算",
+    "type": "object",
+    "hint": "6 色 4 孔逻辑破译密码，支持单人破译与 1v1 互破竞速模式。",
+    "items": {
+      "enabled": {
+        "description": "启用珠玑妙算",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "twenty_questions": {
+    "description": "20问",
+    "type": "object",
+    "hint": "1v1 默契猜心；内置 64+ 题库零 Token 开局，精确猜中免模型直通。",
+    "items": {
+      "enabled": {
+        "description": "启用 20 问",
+        "type": "bool",
+        "default": true
+      },
+      "max_questions": {
+        "description": "每局最大提问数",
+        "type": "int",
+        "default": 20,
+        "hint": "范围 10-30；超过上限未猜中则揭晓答案。"
+      },
+      "max_hints": {
+        "description": "每局最多提示次数",
+        "type": "int",
+        "default": 3,
+        "hint": "范围 0-5；0 表示禁用渐进提示。"
+      }
+    }
+  },
   "memory": {
     "description": "陪伴记忆",
     "type": "object",

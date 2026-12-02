@@ -17,6 +17,10 @@
   const diceStage = document.getElementById("diceStage");
   const blackjackStage = document.getElementById("blackjackStage");
   const drawStage = document.getElementById("drawStage");
+  const liarsDiceStage = document.getElementById("liarsDiceStage");
+  const battleshipStage = document.getElementById("battleshipStage");
+  const mastermindStage = document.getElementById("mastermindStage");
+  const twentyQStage = document.getElementById("twentyQStage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
   const fxCanvas = document.getElementById("fxCanvas");
@@ -24,6 +28,9 @@
   const chatInput = document.getElementById("chatInput");
   const context = board.getContext("2d");
   const toast = document.getElementById("toast");
+
+  let v4Games = null;
+  let v4Features = null;
 
   let visitorToken = accessToken
     ? window.localStorage.getItem(storageKey) || mobileVisitorToken
@@ -274,6 +281,7 @@
     tttMarkAnim = null;
     othelloFlipAnims = [];
     winBeamAnim = null;
+    v4Games?.stopDropAnim?.();
   }
 
   function triggerStageEnter(element) {
@@ -666,7 +674,7 @@
     if (outcomeKey === lastOutcomeKey) return;
     lastOutcomeKey = outcomeKey;
 
-    if (type === "gomoku" || type === "xiangqi" || type === "tictactoe" || type === "othello") {
+    if (type === "gomoku" || type === "xiangqi" || type === "tictactoe" || type === "othello" || type === "connect4") {
       const humanSide = type === "xiangqi"
         ? game.human_side
         : type === "tictactoe"
@@ -686,12 +694,13 @@
           xiangqi: "絕殺制胜 · 获胜！",
           tictactoe: "三连成势 · 获胜！",
           othello: "反客为主 · 获胜！",
+          connect4: "四子连珠 · 获胜！",
         };
         SoundFX.win();
         showMilestoneBanner({
           kind: "victory",
           title: winTitles[type] || "对局获胜！",
-          subtitle: "精彩的一局，和 Bot 复盘或再来一局吧",
+          subtitle: "精彩的一局，下方可复盘或生成战报卡",
           icon: "trophy",
           celebrate: true,
         });
@@ -701,6 +710,111 @@
           title: "Bot 拿下这一局",
           subtitle: "胜败乃兵家常事，点击右侧再战一局",
           icon: "swords",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "liars_dice") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "虚实莫测 · 心理完胜！",
+          subtitle: "成功清空 Bot 的全部骰子",
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "Bot 看穿了你的布局",
+          subtitle: "下局不妨虚虚实实再来较量",
+          icon: "dices",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "battleship") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "全歼敌舰 · 制海完胜！",
+          subtitle: `共发射 ${game.shots_fired_human || 0} 炮击沉敌方全部战舰`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "舰队沉没 · Bot 夺得制海权",
+          subtitle: "调整阵型，再战深海",
+          icon: "radar",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "mastermind") {
+      if (game.draw) {
+        showMilestoneBanner({
+          kind: "draw",
+          title: "棋逢对手 · 同回合破译平局",
+          subtitle: "势均力敌的逻辑交锋",
+          icon: "award",
+          celebrate: false,
+        });
+      } else if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "宝库开启 · 完美破译！",
+          subtitle: "精准还原全部宝石密码",
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "密码守卫 · Bot 胜出",
+          subtitle: "谜底密码已揭晓，再来一局试试",
+          icon: "gem",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "twenty_questions") {
+      if (game.solved) {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "心有灵犀 · 猜中谜底！",
+          subtitle: `共用 ${game.question_count || 0} 问解锁「${game.answer || "答案"}」`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.bot_solved) {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "Bot 精准猜中你的词！",
+          subtitle: `共用了 ${game.question_count || 0} 问完成读心`,
+          icon: "sparkles",
+          celebrate: true,
+        });
+      } else {
+        showMilestoneBanner({
+          kind: "draw",
+          title: "本轮结束 · 谜底揭晓",
+          subtitle: game.answer ? `谜底：「${game.answer}」` : "点击右侧再来一题",
+          icon: "message-circle-question",
           celebrate: false,
         });
       }
@@ -838,6 +952,8 @@
       tttMarkAnim = null;
       othelloFlipAnims = [];
       winBeamAnim = null;
+      v4Games?.resetTransient?.();
+      v4Features?.stopReplayPlay?.();
     }
 
     const now = performance.now();
@@ -906,6 +1022,9 @@
             startBoardAnimation();
           }
         }
+      } else if (type === "connect4" && Array.isArray(lastMove)) {
+        SoundFX.wood();
+        v4Games?.onConnect4Transition?.(oldRoom, nextRoom);
       }
     }
 
@@ -974,6 +1093,7 @@
         if (now - winBeamAnim.start < winBeamAnim.duration) active = true;
         else winBeamAnim = null;
       }
+      if (v4Games?.stepConnect4Animation?.(now)) active = true;
       drawBoard(now);
       if (active) {
         animFrameId = window.requestAnimationFrame(step);
@@ -1056,6 +1176,8 @@
       drawStrokes = [];
       drawDirty = false;
       drawRevision = -1;
+      v4Games?.resetTransient?.();
+      v4Features?.stopReplayPlay?.();
       syncGameUi();
     }
     syncDrawState();
@@ -1135,6 +1257,11 @@
       pig_dice: "贪心骰子",
       draw_guess: "你画我猜",
       blackjack: "二十一点",
+      liars_dice: "大话骰",
+      battleship: "海战棋",
+      connect4: "四子棋",
+      mastermind: "珠玑妙算",
+      twenty_questions: "20 问",
     }[room?.game_type] || "棋类游戏";
   }
 
@@ -1148,15 +1275,24 @@
       pig_dice: "孤注一掷 · 见好就收",
       draw_guess: "灵犀妙笔 · 看图猜词",
       blackjack: "二十一点 · 皇家牌桌",
+      liars_dice: "摇盅博弈 · 虚实难测",
+      battleship: "翠影声呐 · 碧海猎舰",
+      connect4: "纵横落子 · 重力四连",
+      mastermind: "宝石密码 · 逻辑破译",
+      twenty_questions: "默契猜心 · 渐入佳境",
     }[room?.game_type] || "雅室手谈 · 伴游对弈";
   }
 
   function logicalBoardWidth() {
-    return room?.game_type === "xiangqi" ? 720 : 760;
+    if (room?.game_type === "xiangqi") return 720;
+    if (room?.game_type === "connect4") return 770;
+    return 760;
   }
 
   function logicalBoardHeight() {
-    return room?.game_type === "xiangqi" ? 800 : 760;
+    if (room?.game_type === "xiangqi") return 800;
+    if (room?.game_type === "connect4") return 660;
+    return 760;
   }
 
   function resizeBoardCanvas() {
@@ -1177,11 +1313,19 @@
     const xiangqi = room.game_type === "xiangqi";
     const tictactoe = room.game_type === "tictactoe";
     const othello = room.game_type === "othello";
+    const connect4 = room.game_type === "connect4";
     const turtleSoup = room.game_type === "turtle_soup";
     const pigDice = room.game_type === "pig_dice";
     const drawGuess = room.game_type === "draw_guess";
     const blackjack = room.game_type === "blackjack";
-    const isBoardGame = !(turtleSoup || pigDice || blackjack || drawGuess);
+    const liarsDice = room.game_type === "liars_dice";
+    const battleship = room.game_type === "battleship";
+    const mastermind = room.game_type === "mastermind";
+    const twentyQ = room.game_type === "twenty_questions";
+    const isBoardGame = !(
+      turtleSoup || pigDice || blackjack || drawGuess
+      || liarsDice || battleship || mastermind || twentyQ
+    );
 
     document.title = `游戏伴侣 · ${gameLabel()}`;
     document.getElementById("gameTitle").textContent = gameLabel();
@@ -1196,10 +1340,20 @@
       ? "spade"
       : drawGuess
       ? "paintbrush"
+      : liarsDice
+      ? "dices"
+      : battleship
+      ? "radar"
+      : connect4
+      ? "grip"
+      : mastermind
+      ? "gem"
+      : twentyQ
+      ? "message-circle-question"
       : xiangqi || othello
       ? "circle-dot"
       : tictactoe
-      ? "badge-x"
+      ? "grid-2x2"
       : "grid-3x3";
     if (iconName !== lastBrandIconName) {
       lastBrandIconName = iconName;
@@ -1212,6 +1366,10 @@
     diceStage.hidden = !pigDice;
     blackjackStage.hidden = !blackjack;
     drawStage.hidden = !drawGuess;
+    if (liarsDiceStage) liarsDiceStage.hidden = !liarsDice;
+    if (battleshipStage) battleshipStage.hidden = !battleship;
+    if (mastermindStage) mastermindStage.hidden = !mastermind;
+    if (twentyQStage) twentyQStage.hidden = !twentyQ;
     if (!xiangqi) hideXiangqiSeal();
     const activeStageEl = isBoardGame
       ? boardColumn
@@ -1221,14 +1379,24 @@
       ? diceStage
       : blackjack
       ? blackjackStage
-      : drawStage;
+      : drawGuess
+      ? drawStage
+      : liarsDice
+      ? liarsDiceStage
+      : battleship
+      ? battleshipStage
+      : mastermind
+      ? mastermindStage
+      : twentyQStage;
     triggerStageEnter(activeStageEl);
 
     boardColumn.classList.toggle("xiangqi-col", xiangqi);
     boardColumn.classList.toggle("tictactoe-col", tictactoe);
+    boardColumn.classList.toggle("connect4-col", connect4);
     boardStage.classList.toggle("xiangqi", xiangqi);
     boardStage.classList.toggle("tictactoe", tictactoe);
     boardStage.classList.toggle("othello", othello);
+    boardStage.classList.toggle("connect4", connect4);
     resizeBoardCanvas();
 
     board.setAttribute(
@@ -1239,8 +1407,18 @@
         ? "贪心骰子操作区"
         : blackjack
         ? "二十一点牌桌"
+        : liarsDice
+        ? "大话骰博弈区"
+        : battleship
+        ? "海战棋雷达图"
+        : mastermind
+        ? "珠玑妙算密码盘"
+        : twentyQ
+        ? "20 问互动区"
         : xiangqi
         ? "九乘十中国象棋棋盘"
+        : connect4
+        ? "七乘六四子棋棋盘"
         : drawGuess
         ? "你画我猜作画区"
         : (tictactoe ? "三乘三井字棋棋盘" : othello ? "八乘八黑白棋棋盘" : "十五乘十五五子棋棋盘"),
@@ -1254,6 +1432,8 @@
       values = [["human_x", "我执 X"], ["human_o", "我执 O"], ["random", "随机"]];
     } else if (othello) {
       values = [["human_black", "我执黑"], ["bot_black", "我执白"], ["random", "随机"]];
+    } else if (connect4) {
+      values = [["human_red", "我执红（先）"], ["bot_red", "Bot先手"], ["random", "随机"]];
     }
     selectedSide = values[0][0];
     buttons.forEach((button, index) => {
@@ -1299,6 +1479,8 @@
       : `匿名观众（${room.visitor_number || "?"}号）`;
     chatInput.placeholder = room.game_type === "turtle_soup"
       ? "提问、给线索，或和 Bot 聊天"
+      : room.game_type === "twenty_questions"
+      ? "提问、猜词，或和 Bot 聊天"
       : "和 Bot 说点什么";
     document.getElementById("chatSend").disabled = chatBusy;
 
@@ -1315,6 +1497,8 @@
           ? "Bot 正在端详你的画作"
           : room.game_type === "turtle_soup" && room.game?.processing
           ? "Bot 正在核对线索"
+          : room.game_type === "twenty_questions" && room.game?.processing
+          ? "Bot 正在思考线索"
           : "Bot 正在组织回复";
       }
     }
@@ -1324,6 +1508,10 @@
 
     const pigDice = room.game_type === "pig_dice";
     const drawGuess = room.game_type === "draw_guess";
+    const twentyQ = room.game_type === "twenty_questions";
+    const liarsDice = room.game_type === "liars_dice";
+    const battleship = room.game_type === "battleship";
+    const mastermind = room.game_type === "mastermind";
     document.getElementById("difficulty").textContent = pigDice
       ? ({ easy: "稳健", normal: "均衡", hard: "大胆" }[room.difficulty] || "均衡")
       : difficultyLabel(room.difficulty);
@@ -1332,10 +1520,33 @@
     document.getElementById("drawScore").textContent = room.score?.draws ?? 0;
     const turtleSoup = room.game_type === "turtle_soup";
     const playerHostedSoup = turtleSoup && room.turtle_soup_mode === "player_host";
-    document.getElementById("humanScoreLabel").textContent = drawGuess ? "猜中" : turtleSoup ? (playerHostedSoup ? "玩家" : "解开") : "玩家";
-    document.getElementById("drawScoreLabel").textContent = drawGuess ? "总轮数" : turtleSoup ? "总题数" : (pigDice ? "总局数" : "平局");
-    document.getElementById("botScoreLabel").textContent = drawGuess ? "未猜中" : turtleSoup ? (playerHostedSoup ? "Bot 猜中" : "放弃") : "Bot";
-    if (turtleSoup || pigDice || drawGuess) document.getElementById("drawScore").textContent = room.score?.games ?? 0;
+    const playerHostedTq = twentyQ && room.game?.mode === "player_host";
+    document.getElementById("humanScoreLabel").textContent = drawGuess
+      ? "猜中"
+      : turtleSoup
+      ? (playerHostedSoup ? "玩家" : "解开")
+      : twentyQ
+      ? (playerHostedTq ? "玩家" : "猜中")
+      : mastermind
+      ? "破译"
+      : "玩家";
+    document.getElementById("drawScoreLabel").textContent = drawGuess
+      ? "总轮数"
+      : (turtleSoup || twentyQ)
+      ? "总题数"
+      : (pigDice || liarsDice || battleship)
+      ? "总局数"
+      : "平局";
+    document.getElementById("botScoreLabel").textContent = drawGuess
+      ? "未猜中"
+      : turtleSoup
+      ? (playerHostedSoup ? "Bot 猜中" : "放弃")
+      : twentyQ
+      ? (playerHostedTq ? "Bot 猜中" : "放弃")
+      : "Bot";
+    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship) {
+      document.getElementById("drawScore").textContent = room.score?.games ?? 0;
+    }
 
     renderSeat();
     renderPeople();
@@ -1344,6 +1555,13 @@
     renderPigDice();
     renderBlackjack();
     renderDrawGuess();
+    v4Games?.renderLiarsDice();
+    v4Games?.renderBattleship();
+    v4Games?.renderMastermind();
+    v4Games?.renderTwentyQuestions();
+    v4Features?.syncReplayUi();
+    v4Features?.syncMatchCardTrigger();
+    v4Features?.checkNewBadges(room);
     renderBoardHud();
     drawBoard();
     renderTurn();
@@ -1365,7 +1583,9 @@
 
     badge.textContent = room.is_player ? "玩家席" : "观众席";
     badge.className = `seat-badge ${room.is_player ? "player" : ""}`;
-    sideChoice.hidden = ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type) || !(["waiting", "setup", "finished"].includes(room.status));
+    sideChoice.hidden = ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)
+      || ["liars_dice", "battleship", "mastermind", "twenty_questions"].includes(room.game_type)
+      || !(["waiting", "setup", "finished"].includes(room.status));
     action.hidden = false;
     action.disabled = busy;
     const identityRequired = !room.admin_room && !room.player_confirmed;
@@ -1415,11 +1635,23 @@
         ? '<i data-lucide="paintbrush"></i><span>开始作画</span>'
         : room.game_type === "blackjack"
         ? '<i data-lucide="spade"></i><span>开始发牌</span>'
+        : room.game_type === "liars_dice"
+        ? '<i data-lucide="dices"></i><span>开始摇盅</span>'
+        : room.game_type === "battleship"
+        ? '<i data-lucide="radar"></i><span>部署舰队</span>'
+        : room.game_type === "connect4"
+        ? '<i data-lucide="grip"></i><span>开始落子</span>'
+        : room.game_type === "mastermind"
+        ? '<i data-lucide="gem"></i><span>开启宝库</span>'
+        : room.game_type === "twenty_questions"
+        ? '<i data-lucide="message-circle-question"></i><span>开始 20 问</span>'
         : '<i data-lucide="play"></i><span>开始新一局</span>';
       note.textContent = room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
       nextMarkup = room.game_type === "turtle_soup"
         ? `<i data-lucide="rotate-ccw"></i><span>${room.turtle_soup_mode === "player_host" ? "申请再出一题" : "申请再来一道"}</span>`
+        : room.game_type === "twenty_questions"
+        ? '<i data-lucide="rotate-ccw"></i><span>申请再来一题</span>'
         : '<i data-lucide="rotate-ccw"></i><span>申请再来一局</span>';
       note.textContent = "Bot 会结合当前人格决定是否接受。";
     } else if (room.status === "rematch_pending") {
@@ -2719,6 +2951,67 @@
         : room.is_current_player ? "轮到你行动" : "等待闲家行动";
       return;
     }
+    if (room.game_type === "liars_dice") {
+      stone.classList.add("o");
+      stone.textContent = "⚄";
+      const g = room.game;
+      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "玩家获胜" : "Bot 获胜")
+        : g.phase === "reveal"
+        ? "开盅验骰"
+        : g.turn === "human" ? "轮到你叫骰" : "Bot 叫骰中";
+      return;
+    }
+    if (room.game_type === "battleship") {
+      stone.classList.add("o");
+      stone.textContent = "◎";
+      const g = room.game;
+      if (g && !g.finished && (g.phase === "setup" || g.turn === "human") && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "全歼敌舰" : "Bot 制海胜出")
+        : g.phase === "setup"
+        ? "部署我方舰队"
+        : g.turn === "human" ? "轮到你开火" : "敌方炮击中";
+      return;
+    }
+    if (room.game_type === "mastermind") {
+      stone.classList.add("o");
+      stone.textContent = "◆";
+      const g = room.game;
+      if (g && !g.finished && room.is_player) panel.classList.add("is-human-turn");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.draw ? "势均力敌 · 平局" : g.winner === "human" ? "破译成功" : "Bot 胜出")
+        : g.phase === "setup"
+        ? "设定你的密码"
+        : `第 ${(g.human_guesses || []).length + 1} / ${g.max_attempts || 10} 次破译`;
+      return;
+    }
+    if (room.game_type === "twenty_questions") {
+      stone.classList.add("o");
+      stone.textContent = "?";
+      const g = room.game;
+      if (g?.processing) panel.classList.add("is-thinking");
+      else if (g && !g.finished && room.is_player && room.status === "active") panel.classList.add("is-human-turn");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.processing
+        ? "Bot 思考中"
+        : g.finished
+        ? (g.solved ? "猜中谜底" : g.bot_solved ? "Bot 已猜中" : "谜底揭晓")
+        : g.mode === "player_host"
+        ? `请给 Bot 反馈（第 ${g.question_count || 0} 问）`
+        : `轮到你提问（第 ${g.question_count || 0} / ${g.max_questions || 20} 问）`;
+      return;
+    }
     if (!room.game) {
       label.textContent = statusLabel(room.status);
       return;
@@ -2726,6 +3019,7 @@
     const xiangqi = room.game_type === "xiangqi";
     const tictactoe = room.game_type === "tictactoe";
     const othello = room.game_type === "othello";
+    const connect4 = room.game_type === "connect4";
     const humanSide = xiangqi
       ? room.game.human_side
       : (tictactoe ? room.game.human_mark : room.game.human_color);
@@ -2747,6 +3041,8 @@
     } else if (tictactoe) {
       stone.classList.add(room.game.turn === 1 ? "x" : "o");
       stone.textContent = room.game.turn === 1 ? "X" : "O";
+    } else if (connect4) {
+      stone.classList.add(room.game.turn === 1 ? "red" : "yellow");
     } else if (othello) {
       stone.classList.add(room.game.turn === 1 ? "black" : "white");
       const black = Number(room.game.black_count || 0);
@@ -2765,11 +3061,15 @@
   }
 
   function renderBoardHud() {
-    if (!room || ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)) return;
+    if (!room || [
+      "turtle_soup", "pig_dice", "draw_guess", "blackjack",
+      "liars_dice", "battleship", "mastermind", "twenty_questions",
+    ].includes(room.game_type)) return;
     const primary = document.getElementById("boardHudPrimary");
     const secondary = document.getElementById("boardHudSecondary");
     const othelloBal = document.getElementById("othelloBalance");
     const game = room.game;
+    const replay = v4Features?.getReplayOverride?.();
 
     primary.className = "hud-pill hud-primary";
     othelloBal.hidden = room.game_type !== "othello";
@@ -2781,6 +3081,17 @@
     }
 
     const moveCount = Number(game.move_count || 0);
+    if (room.game_type === "connect4") {
+      if (game.winner || game.draw) {
+        primary.classList.add("is-win");
+        primary.textContent = game.draw ? "满盘平局" : (game.winner === game.human_color ? "四子连珠 · 获胜！" : "Bot 四连胜出");
+        secondary.textContent = replay ? `复盘中 · 第 ${replay.index} / ${replay.total} 手` : `共 ${moveCount} 手`;
+      } else {
+        primary.textContent = game.human_color === 1 ? "你执红子（先手）" : "你执黄子（后手）";
+        secondary.textContent = `第 ${moveCount} 手 · 点击任意未满列落子`;
+      }
+      return;
+    }
     if (room.game_type === "othello") {
       const black = Number(game.black_count ?? 2);
       const white = Number(game.white_count ?? 2);
@@ -2793,7 +3104,7 @@
       if (game.winner || game.draw) {
         primary.classList.add("is-win");
         primary.textContent = game.draw ? "势均力敌 · 平局" : (game.winner === game.human_color ? "恭喜获胜！" : "Bot 胜出");
-        secondary.textContent = `终局 ${black} : ${white}`;
+        secondary.textContent = replay ? `复盘中 · 第 ${replay.index} / ${replay.total} 手` : `终局 ${black} : ${white}`;
       } else if (game.last_passed) {
         primary.classList.add("is-alert");
         primary.textContent = "对方无子可落 · 连续落子";
@@ -2816,7 +3127,7 @@
       if (game.winner || game.draw) {
         primary.classList.add("is-win");
         primary.textContent = game.draw ? "和棋收官" : (game.winner === game.human_side ? "絕殺获胜！" : "Bot 胜出");
-        secondary.textContent = `共 ${moveCount} 回合`;
+        secondary.textContent = replay ? `复盘中 · 第 ${replay.index} / ${replay.total} 手` : `共 ${moveCount} 回合`;
       } else if (inCheck) {
         primary.classList.add("is-alert");
         primary.textContent = game.turn === "red" ? "將軍！红方应将" : "將軍！黑方应将";
@@ -2839,7 +3150,7 @@
       if (game.winner || game.draw) {
         primary.classList.add("is-win");
         primary.textContent = game.draw ? "握手言和" : (game.winner === game.human_mark ? "三连获胜！" : "Bot 胜出");
-        secondary.textContent = `共 ${moveCount} 步`;
+        secondary.textContent = replay ? `复盘中 · 第 ${replay.index} / ${replay.total} 步` : `共 ${moveCount} 步`;
       } else {
         primary.textContent = game.human_mark === 1 ? "你执 X（先手）" : "你执 O（后手）";
         secondary.textContent = `第 ${moveCount} 步`;
@@ -2851,7 +3162,7 @@
     if (game.winner || game.draw) {
       primary.classList.add("is-win");
       primary.textContent = game.draw ? "满盘平局" : (game.winner === game.human_color ? "五子连珠 · 获胜！" : "Bot 五连胜出");
-      secondary.textContent = `共 ${moveCount} 手`;
+      secondary.textContent = replay ? `复盘中 · 第 ${replay.index} / ${replay.total} 手` : `共 ${moveCount} 手`;
     } else {
       primary.textContent = game.human_color === 1 ? "你执黑子" : "你执白子";
       secondary.textContent = `第 ${moveCount} 手`;
@@ -2949,12 +3260,18 @@
      Board Dispatcher & Winning Line Helpers
      ======================================================================== */
   function drawBoard(now = performance.now()) {
-    if (!room || ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room?.game_type)) return;
+    if (!room || [
+      "turtle_soup", "pig_dice", "draw_guess", "blackjack",
+      "liars_dice", "battleship", "mastermind", "twenty_questions",
+    ].includes(room?.game_type)) return;
     animNow = now;
     resizeBoardCanvas();
     if (room?.game_type === "xiangqi") drawXiangqi();
     else if (room?.game_type === "tictactoe") drawTicTacToe();
     else if (room?.game_type === "othello") drawOthello();
+    else if (room?.game_type === "connect4") {
+      v4Games?.drawConnect4(context, logicalBoardWidth(), logicalBoardHeight(), pendingMove, animNow || performance.now());
+    }
     else drawGomoku();
   }
 
@@ -3046,14 +3363,17 @@
     });
     context.restore();
 
-    const cells = (room?.game?.board || []).map((row) => row.slice());
-    if (pendingMove?.kind === "othello") {
+    const replay = v4Features?.getReplayOverride?.();
+    const cells = replay
+      ? replay.board
+      : (room?.game?.board || []).map((row) => row.slice());
+    if (!replay && pendingMove?.kind === "othello") {
       const flips = othelloFlips(cells, pendingMove.row, pendingMove.column, pendingMove.color);
       cells[pendingMove.row][pendingMove.column] = pendingMove.color;
       flips.forEach(([row, column]) => { cells[row][column] = pendingMove.color; });
     }
 
-    const canHover = !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
+    const canHover = !replay && !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
     const legal = Array.isArray(room?.game?.legal_moves) ? room.game.legal_moves : [];
     const hoverFlips = (
       canHover && boardHover?.kind === "othello" && Array.isArray(boardHover.flips)
@@ -3062,7 +3382,7 @@
 
     // Draw discs (with 3D horizontal coin-flip animation if flipping)
     const animMap = new Map();
-    othelloFlipAnims.forEach((anim) => animMap.set(`${anim.row},${anim.col}`, anim));
+    if (!replay) othelloFlipAnims.forEach((anim) => animMap.set(`${anim.row},${anim.col}`, anim));
 
     cells.forEach((row, rowIndex) => row.forEach((color, columnIndex) => {
       if (!color) return;
@@ -3142,7 +3462,9 @@
     }
 
     // Last move luminous gold beacon
-    const lastMove = pendingMove?.kind === "othello"
+    const lastMove = replay
+      ? replay.lastMove
+      : pendingMove?.kind === "othello"
       ? [pendingMove.row, pendingMove.column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove)) {
@@ -3263,14 +3585,20 @@
     context.fillStyle = bg;
     context.fillRect(0, 0, size, size);
 
-    const cells = (room?.game?.board || []).map((row) => row.slice());
+    const replay = v4Features?.getReplayOverride?.();
+    const cells = replay
+      ? replay.board
+      : (room?.game?.board || []).map((row) => row.slice());
     if (
-      pendingMove?.kind === "tictactoe"
+      !replay
+      && pendingMove?.kind === "tictactoe"
       && !cells?.[pendingMove.row]?.[pendingMove.column]
     ) {
       cells[pendingMove.row][pendingMove.column] = pendingMove.mark;
     }
-    const lastMove = pendingMove?.kind === "tictactoe"
+    const lastMove = replay
+      ? replay.lastMove
+      : pendingMove?.kind === "tictactoe"
       ? [pendingMove.row, pendingMove.column]
       : room?.game?.last_move;
 
@@ -3314,7 +3642,7 @@
     context.restore();
 
     // Hover preview mark
-    const canHover = !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_mark && room.is_player;
+    const canHover = !replay && !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_mark && room.is_player;
     if (canHover && boardHover?.kind === "tictactoe" && !cells?.[boardHover.row]?.[boardHover.col]) {
       drawTicTacToeMark(boardHover.row, boardHover.col, room.game.human_mark, inset, cell, 1, 0.32);
     }
@@ -3323,14 +3651,14 @@
     cells.forEach((row, rowIndex) => row.forEach((mark, columnIndex) => {
       if (!mark) return;
       let progress = 1;
-      if (tttMarkAnim && tttMarkAnim.row === rowIndex && tttMarkAnim.col === columnIndex) {
+      if (!replay && tttMarkAnim && tttMarkAnim.row === rowIndex && tttMarkAnim.col === columnIndex) {
         progress = Math.max(0.05, Math.min(1, (now - tttMarkAnim.start) / tttMarkAnim.duration));
       }
       drawTicTacToeMark(rowIndex, columnIndex, mark, inset, cell, progress, 1);
     }));
 
     // Glowing winning beam across 3-in-a-row
-    const winLine = findTicTacToeWinLine(cells, room?.game?.winner);
+    const winLine = (!replay || replay.isFinal) ? findTicTacToeWinLine(cells, room?.game?.winner) : null;
     if (winLine) {
       const [[r1, c1], [r2, c2]] = winLine;
       const x1 = inset + (c1 + 0.5) * cell;
@@ -3469,10 +3797,11 @@
     });
     context.restore();
 
-    const cells = room?.game?.board || [];
+    const replay = v4Features?.getReplayOverride?.();
+    const cells = replay ? replay.board : (room?.game?.board || []);
 
     // Hover ghost stone preview
-    const canHover = !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
+    const canHover = !replay && !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
     if (canHover && boardHover?.kind === "gomoku" && !cells?.[boardHover.row]?.[boardHover.col]) {
       const hx = margin + boardHover.col * gap;
       const hy = margin + boardHover.row * gap;
@@ -3490,12 +3819,12 @@
     cells.forEach((row, rowIndex) => row.forEach((color, columnIndex) => {
       if (color) drawGomokuStone(rowIndex, columnIndex, color, margin, gap, 1);
     }));
-    if (pendingMove?.kind === "gomoku" && !room?.game?.board?.[pendingMove.row]?.[pendingMove.column]) {
+    if (!replay && pendingMove?.kind === "gomoku" && !room?.game?.board?.[pendingMove.row]?.[pendingMove.column]) {
       drawGomokuStone(pendingMove.row, pendingMove.column, pendingMove.color, margin, gap, 0.92);
     }
 
     // Placement ripple wave
-    if (gomokuRipple) {
+    if (!replay && gomokuRipple) {
       const t = Math.max(0, Math.min(1, (now - gomokuRipple.start) / gomokuRipple.duration));
       const rx = margin + gomokuRipple.col * gap;
       const ry = margin + gomokuRipple.row * gap;
@@ -3509,7 +3838,9 @@
     }
 
     // Glowing last-move jewel marker
-    const lastMove = pendingMove?.kind === "gomoku"
+    const lastMove = replay
+      ? replay.lastMove
+      : pendingMove?.kind === "gomoku"
       ? [pendingMove.row, pendingMove.column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove)) {
@@ -3531,7 +3862,7 @@
     }
 
     // Golden winning 5-in-a-row beam
-    const winLine = findGomokuWinLine(cells, room?.game?.winner);
+    const winLine = (!replay || replay.isFinal) ? findGomokuWinLine(cells, room?.game?.winner) : null;
     if (winLine) {
       const [[r1, c1], [r2, c2]] = winLine;
       const x1 = margin + c1 * gap;
@@ -3739,14 +4070,19 @@
     context.fillText(xiangqiFlipped() ? "楚  河" : "漢  界", width * 0.72, height / 2);
     context.restore();
 
-    const cells = (room?.game?.board || []).map((row) => row.slice());
-    if (pendingMove?.kind === "xiangqi") {
+    const replay = v4Features?.getReplayOverride?.();
+    const cells = replay
+      ? replay.board
+      : (room?.game?.board || []).map((row) => row.slice());
+    if (!replay && pendingMove?.kind === "xiangqi") {
       cells[pendingMove.to_row][pendingMove.to_column] = cells[pendingMove.from_row][pendingMove.from_column];
       cells[pendingMove.from_row][pendingMove.from_column] = ".";
     }
 
     // Last move origin & destination corner brackets
-    const lastMove = pendingMove?.kind === "xiangqi"
+    const lastMove = replay
+      ? replay.lastMove
+      : pendingMove?.kind === "xiangqi"
       ? [pendingMove.from_row, pendingMove.from_column, pendingMove.to_row, pendingMove.to_column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove) && lastMove.length === 4) {
@@ -3789,14 +4125,14 @@
     });
 
     // Draw all static pieces (skip sliding piece during slide, draw it last on top)
-    const checkedSide = !room?.game?.winner && !room?.game?.draw && room?.game?.turn
+    const checkedSide = !replay && !room?.game?.winner && !room?.game?.draw && room?.game?.turn
       && isXiangqiSideInCheck(cells, room.game.turn)
       ? room.game.turn
       : "";
     let slidingPiece = null;
     cells.forEach((row, modelRow) => row.forEach((piece, modelColumn) => {
       if (piece === ".") return;
-      if (xiangqiSlide && xiangqiSlide.toRow === modelRow && xiangqiSlide.toCol === modelColumn) {
+      if (!replay && xiangqiSlide && xiangqiSlide.toRow === modelRow && xiangqiSlide.toCol === modelColumn) {
         slidingPiece = { piece, modelRow, modelColumn };
         return;
       }
@@ -3805,7 +4141,7 @@
     }));
 
     // Draw sliding piece smoothly on top
-    if (slidingPiece && xiangqiSlide) {
+    if (!replay && slidingPiece && xiangqiSlide) {
       const rawT = Math.max(0, Math.min(1, (now - xiangqiSlide.start) / xiangqiSlide.duration));
       const easeT = 1 - Math.pow(1 - rawT, 3);
       const [fr, fc] = displayPoint(xiangqiSlide.fromRow, xiangqiSlide.fromCol);
@@ -4011,7 +4347,10 @@
      ======================================================================== */
   function handleBoardPointerMove(event) {
     if (!room?.game || room.status !== "active" || !room.is_player || busy) {
-      if (boardHover) { boardHover = null; drawBoard(); renderBoardHud(); }
+      let dirty = false;
+      if (boardHover) { boardHover = null; dirty = true; }
+      if (v4Games?.clearConnect4Hover?.()) dirty = true;
+      if (dirty) { drawBoard(); renderBoardHud(); }
       return;
     }
     const rect = board.getBoundingClientRect();
@@ -4019,6 +4358,17 @@
     const x = (event.clientX - rect.left) * (logicalBoardWidth() / rect.width);
     const y = (event.clientY - rect.top) * (logicalBoardHeight() / rect.height);
     let nextHover = null;
+
+    if (room.game_type === "connect4") {
+      if (room.game.turn === room.game.human_color) {
+        if (v4Games?.hoverConnect4?.(x, logicalBoardWidth(), logicalBoardHeight())) {
+          drawBoard();
+        }
+      } else if (v4Games?.clearConnect4Hover?.()) {
+        drawBoard();
+      }
+      return;
+    }
 
     if (room.game_type === "gomoku" && room.game.turn === room.game.human_color) {
       const margin = 48;
@@ -4068,8 +4418,15 @@
   }
 
   function handleBoardPointerLeave() {
-    if (!boardHover) return;
-    boardHover = null;
+    let dirty = false;
+    if (boardHover) {
+      boardHover = null;
+      dirty = true;
+    }
+    if (v4Games?.clearConnect4Hover?.()) {
+      dirty = true;
+    }
+    if (!dirty) return;
     drawBoard();
     if (room?.game_type === "othello") renderBoardHud();
   }
@@ -4100,7 +4457,23 @@
 
   async function moveAt(event) {
     if (busy || !room?.is_player || room.status !== "active" || !room.game) return;
-    if (room.game_type === "pig_dice") return;
+    if ([
+      "pig_dice", "turtle_soup", "draw_guess", "blackjack",
+      "liars_dice", "battleship", "mastermind", "twenty_questions",
+    ].includes(room.game_type)) return;
+    if (room.game_type === "connect4") {
+      const rect = board.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const x = (event.clientX - rect.left) * (logicalBoardWidth() / rect.width);
+      busy = true;
+      try {
+        await v4Games?.moveConnect4(x, logicalBoardWidth(), logicalBoardHeight(), (val) => { pendingMove = val; });
+      } finally {
+        busy = false;
+        render();
+      }
+      return;
+    }
     if (room.game_type === "xiangqi") await moveXiangqi(event);
     else if (room.game_type === "tictactoe") await moveTicTacToe(event);
     else if (room.game_type === "othello") await moveOthello(event);
@@ -4396,6 +4769,33 @@
     else if (room.game_type === "blackjack") updateBlackjackCountdown();
     else if (room.game_type === "draw_guess") updateDrawCountdown();
   }, 250);
+
+  const v4Host = {
+    getRoom: () => room,
+    getVisitorToken: () => visitorToken,
+    getTheme: () => currentTheme,
+    isLiteEffects,
+    request,
+    endpoint,
+    setRoom,
+    loadState,
+    render,
+    drawBoard: () => {
+      drawBoard();
+      renderBoardHud();
+    },
+    showToast,
+    SoundFX,
+    startBoardAnimation,
+    roundedRectPath,
+    getReplayOverride: () => v4Features?.getReplayOverride?.() || null,
+    icons,
+    setButtonIcon,
+    gameLabel,
+    difficultyLabel,
+  };
+  v4Games = window.GameCompanionV4Games?.create(v4Host) || null;
+  v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 
   applyTheme(currentTheme, false);
   applyPerfMode(currentPerf, false);

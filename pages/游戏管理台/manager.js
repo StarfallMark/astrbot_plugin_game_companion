@@ -15,6 +15,9 @@
   const toastText = document.getElementById("toastText");
   const roomSearchInput = document.getElementById("roomSearch");
   const clearRoomSearchBtn = document.getElementById("clearRoomSearch");
+  const settingsSearchInput = document.getElementById("settingsSearch");
+  const clearSettingsSearchBtn = document.getElementById("clearSettingsSearch");
+  const settingsFilterEmpty = document.getElementById("settingsFilterEmpty");
   const servicesDock = document.getElementById("servicesDock");
   const servicesCollapse = document.getElementById("servicesCollapse");
 
@@ -27,17 +30,33 @@
     ["pig_dice", "贪心骰子"],
     ["draw_guess", "你画我猜"],
     ["blackjack", "二十一点"],
+    ["liars_dice", "大话骰"],
+    ["battleship", "海战棋"],
+    ["connect4", "四子棋"],
+    ["mastermind", "珠玑妙算"],
+    ["twenty_questions", "20问"],
   ];
 
+  const categoryLabels = {
+    board: "棋类对战",
+    strategy: "博弈策略",
+    deduction: "推理互动",
+  };
+
   const gameMeta = {
-    gomoku: { label: "五子棋", icon: "grid-3x3" },
-    xiangqi: { label: "中国象棋", icon: "crown" },
-    tictactoe: { label: "井字棋", icon: "grid-3x3" },
-    othello: { label: "黑白棋", icon: "circle-dot" },
-    turtle_soup: { label: "海龟汤", icon: "help-circle" },
-    pig_dice: { label: "贪心骰子", icon: "dice-5" },
-    draw_guess: { label: "你画我猜", icon: "palette" },
-    blackjack: { label: "二十一点", icon: "spade" },
+    gomoku: { label: "五子棋", icon: "grid-3x3", category: "board" },
+    xiangqi: { label: "中国象棋", icon: "crown", category: "board" },
+    tictactoe: { label: "井字棋", icon: "grid-2x2", category: "board" },
+    othello: { label: "黑白棋", icon: "circle-dot", category: "board" },
+    connect4: { label: "四子棋", icon: "grip", category: "board" },
+    liars_dice: { label: "大话骰", icon: "dices", category: "strategy" },
+    battleship: { label: "海战棋", icon: "radar", category: "strategy" },
+    pig_dice: { label: "贪心骰子", icon: "dice-5", category: "strategy" },
+    blackjack: { label: "二十一点", icon: "spade", category: "strategy" },
+    mastermind: { label: "珠玑妙算", icon: "gem", category: "deduction" },
+    turtle_soup: { label: "海龟汤", icon: "help-circle", category: "deduction" },
+    twenty_questions: { label: "20问", icon: "message-circle-question", category: "deduction" },
+    draw_guess: { label: "你画我猜", icon: "palette", category: "deduction" },
   };
 
   let rooms = [];
@@ -50,6 +69,8 @@
   let savedSettingsSnapshot = {};
   let activeFilter = "all";
   let searchQuery = "";
+  let activeSettingsFilter = "all";
+  let settingsSearchQuery = "";
   let lastRenderedSignature = "";
   let activeAssignRoom = null;
   let toastTimer = 0;
@@ -210,7 +231,7 @@
 
   function applyCardStagger(card, index) {
     if (!shouldAnimate()) return;
-    const slot = Math.min(index + 1, 8);
+    const slot = Math.min(index + 1, 13);
     card.classList.add("is-card-enter", `stagger-${slot}`);
   }
 
@@ -342,6 +363,14 @@
     return gameMeta[gameType]?.icon || "gamepad-2";
   }
 
+  function gameCategory(gameType) {
+    return gameMeta[gameType]?.category || "board";
+  }
+
+  function gameCategoryLabel(gameType) {
+    return categoryLabels[gameCategory(gameType)] || "其他";
+  }
+
   function limitLabel(value) {
     return Number(value) === 0 ? "无限制" : `上限 ${value}`;
   }
@@ -403,6 +432,65 @@
         ? "庄家补牌中"
         : `闲家 ${progress?.hand_count || 0} 手`;
       return `难度：${difficultyLabel(room.difficulty)} · ${phase}`;
+    }
+    if (room.game_type === "liars_dice") {
+      const progress = room.liars_dice_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const phase = { bidding: "叫点中", reveal: "开盅结算", finished: "已结算" }[progress.phase] || "对局中";
+      const wild = progress.wild_active ? "1点百搭" : "斋局";
+      const round = progress.round_number ? `第 ${progress.round_number} 轮 · ` : "";
+      const diceCounts = Number.isFinite(progress.human_dice_count) && Number.isFinite(progress.bot_dice_count)
+        ? ` · 剩骰 ${progress.human_dice_count}:${progress.bot_dice_count}`
+        : "";
+      return `${round}${phase} · ${wild}${diceCounts}`;
+    }
+    if (room.game_type === "battleship") {
+      const progress = room.battleship_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const phase = { setup: "布阵中", playing: "海战中", finished: "已结算" }[progress.phase] || "对局中";
+      const ships = Number.isFinite(progress.human_ships_remaining) && Number.isFinite(progress.enemy_ships_remaining)
+        ? ` · 存舰 玩家 ${progress.human_ships_remaining} · Bot ${progress.enemy_ships_remaining}`
+        : "";
+      const shots = Number.isFinite(progress.shots_fired_human)
+        ? ` · 已开火 ${progress.shots_fired_human} 次`
+        : "";
+      return `难度：${difficultyLabel(room.difficulty)} · ${phase}${ships}${shots}`;
+    }
+    if (room.game_type === "connect4") {
+      const progress = room.connect4_progress;
+      const moves = Number.isFinite(progress?.move_count) ? ` · 已落 ${progress.move_count} 子` : "";
+      return `棋力：${difficultyLabel(room.difficulty)}${moves}`;
+    }
+    if (room.game_type === "mastermind") {
+      const progress = room.mastermind_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const mode = progress.mode === "duel" ? "1v1 对决" : "经典破译";
+      const phase = { setup: "设密中", playing: "破译中", finished: "已结算" }[progress.phase] || "进行中";
+      const usedAttempts = progress.human_attempts ?? progress.attempts_used ?? progress.guess_count;
+      const attempts = Number.isFinite(usedAttempts) && Number.isFinite(progress.max_attempts)
+        ? ` · 已试 ${usedAttempts}/${progress.max_attempts}`
+        : Number.isFinite(progress.attempts_remaining)
+        ? ` · 剩余 ${progress.attempts_remaining} 次`
+        : "";
+      return `${mode} · ${phase}${attempts}`;
+    }
+    if (room.game_type === "twenty_questions") {
+      const progress = room.twenty_questions_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const mode = progress.mode === "player_host" ? "玩家出题" : "Bot 出题";
+      const qCount = Number.isFinite(progress.question_count)
+        ? `提问 ${progress.question_count}${progress.max_questions ? `/${progress.max_questions}` : ""}`
+        : "进行中";
+      const statusPart = progress.processing
+        ? "思考中"
+        : progress.solved
+        ? "已猜中"
+        : progress.gave_up
+        ? "已揭晓"
+        : qCount;
+      const hints = Number.isFinite(progress.hints_used) ? ` · 提示 ${progress.hints_used}` : "";
+      const heat = Number.isFinite(progress.heat) ? ` · 热度 ${progress.heat}%` : "";
+      return `${mode} · ${statusPart}${hints}${heat}`;
     }
     return `棋力：${difficultyLabel(room.difficulty)}`;
   }
@@ -1411,11 +1499,10 @@
     const grid = document.getElementById("gameSettingsGrid");
     grid.replaceChildren();
 
-    gameSettings.forEach((game, index) => {
+    gameSettings.forEach((game) => {
       const card = document.createElement("article");
       card.className = `game-setting-card ${game.enabled ? "enabled" : "disabled"}`;
       card.dataset.game = game.game_type;
-      if (animate) applyCardStagger(card, index);
 
       const header = document.createElement("header");
       const headLeft = document.createElement("div");
@@ -1428,7 +1515,13 @@
       headLeft.appendChild(badge);
 
       const identity = document.createElement("div");
-      identity.append(createText("h3", game.label));
+      const titleRow = document.createElement("div");
+      titleRow.className = "game-setting-title-row";
+      titleRow.append(
+        createText("h3", game.label),
+        createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
+      );
+      identity.append(titleRow);
       identity.append(createText("p", game.description));
       headLeft.appendChild(identity);
 
@@ -1460,7 +1553,7 @@
       if (!(game.fields || []).length) {
         const empty = document.createElement("p");
         empty.className = "no-settings";
-        empty.innerHTML = '<i data-lucide="sparkles"></i><span>此游戏当前没有额外数值设置，棋力由 Bot 人格自动决定。</span>';
+        empty.innerHTML = '<i data-lucide="sparkles"></i><span>此游戏当前没有额外数值设置，难度策略由 Bot 人格自动决定。</span>';
         fields.appendChild(empty);
       }
       card.appendChild(fields);
@@ -1483,7 +1576,68 @@
     document.getElementById("settingsNotice").textContent = data.notice || "";
     savedSettingsSnapshot = snapshotCurrentSettings();
     updateSettingsDirtyState();
+    applySettingsVisibility({ animate });
     icons();
+  }
+
+  function updateSettingsFilterCounts() {
+    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0 };
+    gameSettings.forEach((game) => {
+      const cat = gameCategory(game.game_type);
+      if (cat in counts) counts[cat] += 1;
+    });
+    Object.entries(counts).forEach(([key, count]) => {
+      const node = document.querySelector(`[data-settings-count="${key}"]`);
+      if (node) node.textContent = String(count);
+    });
+  }
+
+  function applySettingsVisibility({ animate = false } = {}) {
+    updateSettingsFilterCounts();
+    const grid = document.getElementById("gameSettingsGrid");
+    if (!grid) return;
+    const query = settingsSearchQuery.trim().toLowerCase();
+    let visibleCount = 0;
+
+    grid.querySelectorAll(".game-setting-card").forEach((card) => {
+      const gameType = card.dataset.game || "";
+      const category = gameCategory(gameType);
+      const game = gameSettings.find((item) => item.game_type === gameType);
+      const matchesCategory = activeSettingsFilter === "all" || category === activeSettingsFilter;
+      const haystack = [
+        gameType,
+        game?.label || "",
+        game?.description || "",
+        gameCategoryLabel(gameType),
+        ...(game?.fields || []).map((f) => `${f.label || ""} ${f.hint || ""}`),
+      ].join(" ").toLowerCase();
+      const matchesQuery = !query || haystack.includes(query);
+      const visible = matchesCategory && matchesQuery;
+      card.hidden = !visible;
+      if (visible) {
+        if (animate && shouldAnimate()) {
+          card.classList.remove("is-card-enter");
+          for (let i = 1; i <= 13; i += 1) card.classList.remove(`stagger-${i}`);
+          void card.offsetWidth;
+          applyCardStagger(card, visibleCount);
+        }
+        visibleCount += 1;
+      }
+    });
+
+    grid.hidden = visibleCount === 0;
+    grid.classList.toggle("single-card", visibleCount === 1);
+    if (settingsFilterEmpty) {
+      settingsFilterEmpty.hidden = visibleCount > 0 || gameSettings.length === 0;
+    }
+  }
+
+  function setActiveSettingsFilter(filter) {
+    activeSettingsFilter = filter;
+    document.querySelectorAll(".settings-filter-pill[data-settings-filter]").forEach((pill) => {
+      pill.classList.toggle("active", pill.dataset.settingsFilter === filter);
+    });
+    applySettingsVisibility({ animate: true });
   }
 
   function resetGameSettings(gameType) {
@@ -1565,7 +1719,7 @@
 
   function setActiveFilter(filter) {
     activeFilter = filter;
-    document.querySelectorAll(".filter-pill").forEach((pill) => {
+    document.querySelectorAll(".filter-pill[data-filter]").forEach((pill) => {
       pill.classList.toggle("active", pill.dataset.filter === filter);
     });
     renderRooms(true, { animate: true });
@@ -1596,8 +1750,37 @@
     tab.addEventListener("click", () => showPanel(tab.dataset.panel));
   });
 
-  document.querySelectorAll(".filter-pill").forEach((pill) => {
+  document.querySelectorAll(".filter-pill[data-filter]").forEach((pill) => {
     pill.addEventListener("click", () => setActiveFilter(pill.dataset.filter));
+  });
+
+  document.querySelectorAll(".settings-filter-pill[data-settings-filter]").forEach((pill) => {
+    pill.addEventListener("click", () => setActiveSettingsFilter(pill.dataset.settingsFilter));
+  });
+
+  if (settingsSearchInput) {
+    settingsSearchInput.addEventListener("input", () => {
+      settingsSearchQuery = settingsSearchInput.value;
+      if (clearSettingsSearchBtn) clearSettingsSearchBtn.hidden = !settingsSearchQuery;
+      applySettingsVisibility({ animate: true });
+    });
+  }
+
+  if (clearSettingsSearchBtn) {
+    clearSettingsSearchBtn.addEventListener("click", () => {
+      settingsSearchInput.value = "";
+      settingsSearchQuery = "";
+      clearSettingsSearchBtn.hidden = true;
+      settingsSearchInput.focus();
+      applySettingsVisibility({ animate: true });
+    });
+  }
+
+  document.getElementById("resetSettingsFilters")?.addEventListener("click", () => {
+    if (settingsSearchInput) settingsSearchInput.value = "";
+    settingsSearchQuery = "";
+    if (clearSettingsSearchBtn) clearSettingsSearchBtn.hidden = true;
+    setActiveSettingsFilter("all");
   });
 
   roomSearchInput.addEventListener("input", () => {

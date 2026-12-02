@@ -1,0 +1,918 @@
+(() => {
+  "use strict";
+
+  const XIANGQI_INITIAL = [
+    "rnbakabnr",
+    ".........",
+    ".c.....c.",
+    "p.p.p.p.p",
+    ".........",
+    ".........",
+    "P.P.P.P.P",
+    ".C.....C.",
+    ".........",
+    "RNBAKABNR",
+  ];
+
+  const TIER_LABELS = {
+    bronze: "青铜",
+    silver: "白银",
+    gold: "黄金",
+    mythic: "琉璃神话",
+  };
+
+  const JEWEL_HEX = ["#10b981", "#f59e0b", "#ef4444", "#3b82f6", "#8b5cf6", "#e2e8f0"];
+  const JEWEL_SYM = ["◆", "●", "▲", "■", "★", "○"];
+
+  function othelloApplyFlips(board, row, col, color, explicitFlips) {
+    board[row][col] = color;
+    if (Array.isArray(explicitFlips) && explicitFlips.length) {
+      explicitFlips.forEach(([fr, fc]) => {
+        if (board[fr] && board[fr][fc] !== undefined) board[fr][fc] = color;
+      });
+      return;
+    }
+    const opp = color === 1 ? 2 : 1;
+    const dirs = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+    dirs.forEach(([dy, dx]) => {
+      const line = [];
+      let y = row + dy;
+      let x = col + dx;
+      while (y >= 0 && y < 8 && x >= 0 && x < 8 && board[y][x] === opp) {
+        line.push([y, x]);
+        y += dy;
+        x += dx;
+      }
+      if (line.length && y >= 0 && y < 8 && x >= 0 && x < 8 && board[y][x] === color) {
+        line.forEach(([fr, fc]) => { board[fr][fc] = color; });
+      }
+    });
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth, maxLines = 3) {
+    const clean = String(text || "").replace(/\s+/g, " ").trim();
+    if (!clean) return [];
+    const lines = [];
+    let current = "";
+    for (const ch of clean) {
+      const candidate = current + ch;
+      if (ctx.measureText(candidate).width > maxWidth && current) {
+        lines.push(current);
+        current = ch;
+        if (lines.length >= maxLines - 1) break;
+      } else {
+        current = candidate;
+      }
+    }
+    if (current) {
+      let tail = current;
+      while (lines.length === maxLines - 1 && ctx.measureText(`${tail}…`).width > maxWidth && tail.length > 1) {
+        tail = tail.slice(0, -1);
+      }
+      if (lines.length === maxLines - 1 && clean.length > lines.join("").length + tail.length) {
+        tail = `${tail}…`;
+      }
+      lines.push(tail);
+    }
+    return lines;
+  }
+
+  function createModule(host) {
+    // Replay state
+    let replayGameKey = "";
+    let replaySteps = [];
+    let replayIndex = 0;
+    let replayTimer = 0;
+    let replayActive = false;
+
+    // Match card state
+    let latestCardDataUrl = "";
+    let latestCardBlob = null;
+
+    // Achievement banner queue/dedup
+    const shownBadges = new Set();
+    let badgeTimer = 0;
+
+    /* ======================================================================
+       1. Endgame Replay Scrubber (Gomoku, Xiangqi, Othello, TicTacToe, Connect4)
+       ====================================================================== */
+    function stopReplayPlay() {
+      if (replayTimer) {
+        window.clearInterval(replayTimer);
+        replayTimer = 0;
+      }
+      updateReplayPlayButton();
+    }
+
+    function updateReplayPlayButton() {
+      const btn = document.getElementById("replayPlay");
+      const label = document.getElementById("replayPlayLabel");
+      if (!btn || !label) return;
+      const playing = Boolean(replayTimer);
+      label.textContent = playing ? "暂停" : "回放";
+      const iconWrap = btn.querySelector("i, svg");
+      if (iconWrap) {
+        const fresh = document.createElement("i");
+        fresh.id = "replayPlayIcon";
+        fresh.setAttribute("data-lucide", playing ? "pause" : "play");
+        iconWrap.replaceWith(fresh);
+        host.icons();
+      }
+    }
+
+    function reconstructBoard(gameType, steps, stepCount) {
+      const limit = Math.max(0, Math.min(steps.length, stepCount));
+      const lastStep = limit > 0 ? steps[limit - 1] : null;
+      const isFinal = limit === steps.length;
+
+      if (gameType === "gomoku") {
+        const board = Array.from({ length: 15 }, () => Array(15).fill(0));
+        for (let i = 0; i < limit; i += 1) {
+          const s = steps[i];
+          if (board[s.row] && board[s.row][s.col] !== undefined) board[s.row][s.col] = s.color;
+        }
+        return { board, lastMove: lastStep ? [lastStep.row, lastStep.col] : null, isFinal };
+      }
+
+      if (gameType === "tictactoe") {
+        const board = Array.from({ length: 3 }, () => Array(3).fill(0));
+        for (let i = 0; i < limit; i += 1) {
+          const s = steps[i];
+          if (board[s.row] && board[s.row][s.col] !== undefined) board[s.row][s.col] = s.mark;
+        }
+        return { board, lastMove: lastStep ? [lastStep.row, lastStep.col] : null, isFinal };
+      }
+
+      if (gameType === "connect4") {
+        const board = Array.from({ length: 6 }, () => Array(7).fill(0));
+        for (let i = 0; i < limit; i += 1) {
+          const s = steps[i];
+          if (board[s.row] && board[s.row][s.col] !== undefined) board[s.row][s.col] = s.color;
+        }
+        return { board, lastMove: lastStep ? [lastStep.row, lastStep.col] : null, isFinal };
+      }
+
+      if (gameType === "othello") {
+        const board = Array.from({ length: 8 }, () => Array(8).fill(0));
+        board[3][3] = 2; board[3][4] = 1; board[4][3] = 1; board[4][4] = 2;
+        for (let i = 0; i < limit; i += 1) {
+          const s = steps[i];
+          othelloApplyFlips(board, s.row, s.col, s.color, s.flips);
+        }
+        let blackCount = 0;
+        let whiteCount = 0;
+        board.forEach((row) => row.forEach((c) => {
+          if (c === 1) blackCount += 1;
+          else if (c === 2) whiteCount += 1;
+        }));
+        return { board, lastMove: lastStep ? [lastStep.row, lastStep.col] : null, isFinal, blackCount, whiteCount };
+      }
+
+      if (gameType === "xiangqi") {
+        const board = XIANGQI_INITIAL.map((r) => r.split(""));
+        for (let i = 0; i < limit; i += 1) {
+          const s = steps[i];
+          if (board[s.from_row] && board[s.to_row]) {
+            board[s.to_row][s.to_col] = board[s.from_row][s.from_col];
+            board[s.from_row][s.from_col] = ".";
+          }
+        }
+        return {
+          board,
+          lastMove: lastStep ? [lastStep.from_row, lastStep.from_col, lastStep.to_row, lastStep.to_col] : null,
+          isFinal,
+        };
+      }
+
+      return null;
+    }
+
+    function syncReplayUi() {
+      const bar = document.getElementById("replayBar");
+      const room = host.getRoom();
+      const game = room?.game;
+      const supported = Boolean(
+        bar && game && game.replay_supported && (game.finished || game.winner || game.draw || room.status === "finished")
+        && Array.isArray(game.move_history) && game.move_history.length > 0
+        && ["gomoku", "xiangqi", "othello", "tictactoe", "connect4"].includes(room.game_type)
+      );
+
+      if (!supported) {
+        if (bar) bar.hidden = true;
+        if (replayActive) {
+          stopReplayPlay();
+          replayActive = false;
+          replaySteps = [];
+          replayGameKey = "";
+        }
+        return;
+      }
+
+      const key = `${room.room_id}:${room.game_type}:${game.move_history.length}:${room.score?.games || 0}`;
+      if (key !== replayGameKey) {
+        stopReplayPlay();
+        replayGameKey = key;
+        replaySteps = game.move_history.slice();
+        replayIndex = replaySteps.length;
+        replayActive = true;
+      }
+
+      bar.hidden = false;
+      const slider = document.getElementById("replaySlider");
+      slider.max = String(replaySteps.length);
+      slider.value = String(replayIndex);
+
+      const step = replayIndex > 0 ? replaySteps[replayIndex - 1] : null;
+      const caption = step
+        ? `第 ${replayIndex} / ${replaySteps.length} 手 · ${step.label || ""}`
+        : `第 0 / ${replaySteps.length} 手 · 开局盘面`;
+      document.getElementById("replayCaption").textContent = caption;
+      document.getElementById("replayFirst").disabled = replayIndex <= 0;
+      document.getElementById("replayPrev").disabled = replayIndex <= 0;
+      document.getElementById("replayNext").disabled = replayIndex >= replaySteps.length;
+      document.getElementById("replayLast").disabled = replayIndex >= replaySteps.length;
+    }
+
+    function setReplayIndex(nextIndex) {
+      if (!replayActive) return;
+      replayIndex = Math.max(0, Math.min(replaySteps.length, Number(nextIndex)));
+      syncReplayUi();
+      const room = host.getRoom();
+      if (room?.game_type === "othello") {
+        const snap = getReplayOverride();
+        if (snap) {
+          const total = Math.max(1, snap.blackCount + snap.whiteCount);
+          document.getElementById("othelloBlackCount").textContent = snap.blackCount;
+          document.getElementById("othelloWhiteCount").textContent = snap.whiteCount;
+          document.getElementById("othelloBarBlack").style.width = `${(snap.blackCount / total) * 100}%`;
+          document.getElementById("othelloBarWhite").style.width = `${(snap.whiteCount / total) * 100}%`;
+        }
+      }
+      host.drawBoard();
+    }
+
+    function getReplayOverride() {
+      const room = host.getRoom();
+      if (!replayActive || !room?.game || !replaySteps.length) return null;
+      if (replayIndex >= replaySteps.length) return null;
+      const snap = reconstructBoard(room.game_type, replaySteps, replayIndex);
+      return snap ? { ...snap, index: replayIndex, total: replaySteps.length } : null;
+    }
+
+    /* ======================================================================
+       2. Shareable High-DPI Match Card PNG (900x1200 Client-Side Canvas)
+       ====================================================================== */
+    function resolveOutcomeSummary(room) {
+      const type = room?.game_type;
+      const game = room?.game || {};
+      let tier = "draw";
+      let headline = "对局完成";
+      let subline = `${host.gameLabel()} · ${host.difficultyLabel(room?.difficulty)}`;
+
+      if (["gomoku", "xiangqi", "tictactoe", "othello", "connect4"].includes(type)) {
+        const humanSide = type === "xiangqi" ? game.human_side : type === "tictactoe" ? game.human_mark : game.human_color;
+        if (game.draw) { tier = "draw"; headline = "棋逢对手 · 平局"; }
+        else if (game.winner === humanSide) { tier = "victory"; headline = "运筹帷幄 · 胜利！"; }
+        else { tier = "defeat"; headline = "惜败收官 · 再战"; }
+      } else if (type === "turtle_soup" || type === "twenty_questions" || type === "draw_guess") {
+        if (game.solved) { tier = "victory"; headline = "心有灵犀 · 完美通关！"; }
+        else if (game.bot_solved) { tier = "victory"; headline = "默契满分 · Bot 猜中！"; }
+        else { tier = "draw"; headline = "谜底揭晓 · 精彩回合"; }
+      } else if (type === "blackjack") {
+        const own = game.hands?.[String(room?.visitor_number)];
+        if (own?.result === "blackjack_win") { tier = "victory"; headline = "BLACKJACK 21 · 天牌大胜！"; }
+        else if (own?.result === "win") { tier = "victory"; headline = "击败庄家 · 牌局胜利！"; }
+        else if (own?.result === "push") { tier = "draw"; headline = "点数持平 · 平局"; }
+        else { tier = "defeat"; headline = "庄家胜出 · 下局再战"; }
+      } else if (["pig_dice", "liars_dice", "battleship", "mastermind"].includes(type)) {
+        if (game.winner === "human") { tier = "victory"; headline = "精彩绝伦 · 赢得对局！"; }
+        else if (game.winner === "bot") { tier = "defeat"; headline = "Bot 险胜 · 下局翻盘"; }
+        else { tier = "draw"; headline = "势均力敌 · 平局"; }
+      }
+      return { tier, headline, subline };
+    }
+
+    function drawVisualPreviewOnCard(ctx, room, boxX, boxY, boxW, boxH, isLight) {
+      const type = room.game_type;
+      const game = room.game || {};
+
+      // Card gallery frame
+      ctx.save();
+      host.roundedRectPath(ctx, boxX, boxY, boxW, boxH, 24);
+      ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.88)" : "rgba(12, 22, 30, 0.88)";
+      ctx.fill();
+      ctx.strokeStyle = isLight ? "rgba(25, 72, 55, 0.22)" : "rgba(240, 185, 91, 0.34)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Snapshot live Canvas for 5 board games + Draw & Guess
+      if (["gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess"].includes(type)) {
+        const srcCanvas = type === "draw_guess"
+          ? document.getElementById("drawCanvas")
+          : document.getElementById("board");
+        if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
+          const pad = 22;
+          const availW = boxW - pad * 2;
+          const availH = boxH - pad * 2;
+          const ratio = srcCanvas.width / srcCanvas.height;
+          let drawW = availW;
+          let drawH = drawW / ratio;
+          if (drawH > availH) {
+            drawH = availH;
+            drawW = drawH * ratio;
+          }
+          const dx = boxX + (boxW - drawW) / 2;
+          const dy = boxY + (boxH - drawH) / 2;
+          ctx.save();
+          host.roundedRectPath(ctx, dx, dy, drawW, drawH, 16);
+          ctx.clip();
+          ctx.drawImage(srcCanvas, dx, dy, drawW, drawH);
+          ctx.restore();
+          ctx.restore();
+          return;
+        }
+      }
+
+      // Bespoke clean vector miniatures for non-Canvas games
+      const textMain = isLight ? "#16231d" : "#eef5f1";
+      const textMuted = isLight ? "#5b6e64" : "#8ea49a";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      if (type === "battleship") {
+        // Draw twin 8x8 emerald sonar mini-radars
+        const gridSize = 236;
+        const gap = 46;
+        const startX = boxX + (boxW - (gridSize * 2 + gap)) / 2;
+        const startY = boxY + 94;
+        const drawGrid = (board, gx, title) => {
+          ctx.fillStyle = textMuted;
+          ctx.font = '700 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.fillText(title, gx + gridSize / 2, startY - 26);
+          host.roundedRectPath(ctx, gx - 8, startY - 8, gridSize + 16, gridSize + 16, 14);
+          ctx.fillStyle = "#082219";
+          ctx.fill();
+          const c = gridSize / 8;
+          for (let r = 0; r < 8; r += 1) {
+            for (let col = 0; col < 8; col += 1) {
+              const v = Number(board?.[r]?.[col] || 0);
+              ctx.fillStyle = v === 4 ? "#f59e0b" : v === 3 ? "#ef4444" : v === 2 ? "#38bdf8" : v === 1 ? "#22c58b" : "#123b2c";
+              ctx.fillRect(gx + col * c + 2, startY + r * c + 2, c - 4, c - 4);
+            }
+          }
+        };
+        drawGrid(game.enemy_board, startX, `敌方海域（沉 ${4 - Number(game.enemy_ships_remaining || 0)}/4）`);
+        drawGrid(game.human_board, startX + gridSize + gap, `我方海域（存 ${Number(game.human_ships_remaining || 0)}/4）`);
+      } else if (type === "mastermind") {
+        const secret = Array.isArray(game.bot_secret) && game.bot_secret.length === 4 ? game.bot_secret : [0, 1, 2, 3];
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText("最终密码宝库", boxX + boxW / 2, boxY + 95);
+        secret.forEach((cIdx, idx) => {
+          const cx = boxX + boxW / 2 + (idx - 1.5) * 96;
+          const cy = boxY + 188;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 34, 0, Math.PI * 2);
+          ctx.fillStyle = JEWEL_HEX[cIdx % 6] || "#22c58b";
+          ctx.fill();
+          ctx.fillStyle = cIdx === 1 || cIdx === 5 ? "#16231d" : "#ffffff";
+          ctx.font = '800 28px "PingFang SC", sans-serif';
+          ctx.fillText(JEWEL_SYM[cIdx % 6] || "◆", cx, cy + 2);
+        });
+        ctx.fillStyle = textMain;
+        ctx.font = '700 26px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`共推演 ${(game.human_guesses || []).length} / ${game.max_attempts || 10} 回合`, boxX + boxW / 2, boxY + 305);
+      } else if (type === "liars_dice") {
+        const hDice = Array.isArray(game.human_dice) ? game.human_dice : [];
+        const bDice = Array.isArray(game.bot_dice) ? game.bot_dice : [];
+        const drawDiceRow = (dice, cy, label) => {
+          ctx.fillStyle = textMuted;
+          ctx.font = '700 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.fillText(label, boxX + boxW / 2, cy - 52);
+          const list = dice.length ? dice : [0];
+          list.forEach((v, idx) => {
+            const dx = boxX + boxW / 2 + (idx - (list.length - 1) / 2) * 76 - 28;
+            host.roundedRectPath(ctx, dx, cy - 28, 56, 56, 12);
+            ctx.fillStyle = v ? "#f7f1e3" : "rgba(148,198,178,0.14)";
+            ctx.fill();
+            ctx.fillStyle = v === 1 ? "#dc2626" : "#16231d";
+            ctx.font = '800 28px "JetBrains Mono", monospace';
+            ctx.fillText(v ? String(v) : "0", dx + 28, cy + 2);
+          });
+        };
+        drawDiceRow(bDice, boxY + 140, `Bot 最终余骰 (${game.bot_dice_count ?? bDice.length})`);
+        drawDiceRow(hDice, boxY + 296, `你的最终余骰 (${game.human_dice_count ?? hDice.length})`);
+      } else if (type === "blackjack") {
+        const own = game.hands?.[String(room.visitor_number)] || Object.values(game.hands || {})[0];
+        ctx.fillStyle = "#114a32";
+        host.roundedRectPath(ctx, boxX + 26, boxY + 26, boxW - 52, boxH - 52, 18);
+        ctx.fill();
+        const drawCardStrip = (cards, cy, label) => {
+          ctx.fillStyle = "#fde68a";
+          ctx.font = '700 20px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.fillText(label, boxX + boxW / 2, cy - 58);
+          const list = Array.isArray(cards) ? cards : [];
+          list.forEach((c, i) => {
+            const cx = boxX + boxW / 2 + (i - (list.length - 1) / 2) * 76 - 30;
+            host.roundedRectPath(ctx, cx, cy - 38, 60, 82, 9);
+            ctx.fillStyle = "#ffffff";
+            ctx.fill();
+            ctx.fillStyle = (c.suit === "♥" || c.suit === "♦") ? "#c42b2b" : "#19211d";
+            ctx.font = '800 24px "PingFang SC", sans-serif';
+            ctx.fillText(`${c.rank}${c.suit}`, cx + 30, cy + 4);
+          });
+        };
+        drawCardStrip(game.dealer_cards, boxY + 135, `庄家 Bot · ${game.dealer_total ?? "?"} 点`);
+        drawCardStrip(own?.cards, boxY + 298, `你的手牌 · ${own?.value ?? "?"} 点`);
+      } else if (type === "pig_dice") {
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`目标 ${game.target_score || 50} 分`, boxX + boxW / 2, boxY + 90);
+        ctx.fillStyle = "#22c58b";
+        ctx.font = '900 84px "JetBrains Mono", monospace';
+        ctx.fillText(String(game.human_score ?? 0), boxX + boxW * 0.3, boxY + 215);
+        ctx.fillStyle = textMuted;
+        ctx.font = '800 42px sans-serif';
+        ctx.fillText("VS", boxX + boxW * 0.5, boxY + 215);
+        ctx.fillStyle = "#f06a60";
+        ctx.font = '900 84px "JetBrains Mono", monospace';
+        ctx.fillText(String(game.bot_score ?? 0), boxX + boxW * 0.7, boxY + 215);
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 20px "PingFang SC", sans-serif';
+        ctx.fillText("玩家得分", boxX + boxW * 0.3, boxY + 286);
+        ctx.fillText("Bot 得分", boxX + boxW * 0.7, boxY + 286);
+      } else {
+        // Turtle Soup / 20 Questions literary dossier centerpiece
+        const title = type === "turtle_soup"
+          ? (game.puzzle?.title || "海龟汤谜案")
+          : `谜底：${game.answer || "默契猜心"}`;
+        ctx.fillStyle = "#f0b95b";
+        ctx.font = '700 34px "Songti SC", "STSong", serif';
+        wrapCanvasText(ctx, title, boxW - 80, 2).forEach((ln, i) => {
+          ctx.fillText(ln, boxX + boxW / 2, boxY + 135 + i * 44);
+        });
+        const detail = type === "turtle_soup"
+          ? `提问 ${game.question_count || 0} 次 · 提示 ${game.hints_used || 0} 次 · 事实 ${game.discovered_fact_count || 0}/${game.key_fact_count || 0}`
+          : `提问 ${game.question_count || 0}/${game.max_questions || 20} 次 · 最终默契热度 ${game.heat || 0}%`;
+        ctx.fillStyle = textMain;
+        ctx.font = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(detail, boxX + boxW / 2, boxY + 280);
+      }
+
+      ctx.restore();
+    }
+
+    async function openMatchCardModal() {
+      const room = host.getRoom();
+      if (!room) return;
+
+      // Ensure live board is on the final step before snapshotting
+      const savedReplayIndex = replayIndex;
+      const wasScrubbed = replayActive && replayIndex < replaySteps.length;
+      if (wasScrubbed) {
+        replayIndex = replaySteps.length;
+        host.drawBoard();
+      }
+
+      const W = 900;
+      const H = 1200;
+      const canvas = document.createElement("canvas");
+      canvas.width = W;
+      canvas.height = H;
+      const ctx = canvas.getContext("2d");
+      const isLight = host.getTheme() === "light";
+
+      // Atmospheric backdrop
+      const bg = ctx.createLinearGradient(0, 0, W, H);
+      if (isLight) {
+        bg.addColorStop(0, "#f5faf7");
+        bg.addColorStop(0.55, "#e6f1eb");
+        bg.addColorStop(1, "#f3eee2");
+      } else {
+        bg.addColorStop(0, "#0b141a");
+        bg.addColorStop(0.5, "#101e26");
+        bg.addColorStop(1, "#0b1318");
+      }
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle aurora orbs
+      const orb1 = ctx.createRadialGradient(140, 120, 20, 140, 120, 420);
+      orb1.addColorStop(0, isLight ? "rgba(20, 133, 93, 0.14)" : "rgba(34, 197, 139, 0.22)");
+      orb1.addColorStop(1, "rgba(34, 197, 139, 0)");
+      ctx.fillStyle = orb1;
+      ctx.fillRect(0, 0, W, H);
+
+      const orb2 = ctx.createRadialGradient(780, 180, 20, 780, 180, 380);
+      orb2.addColorStop(0, isLight ? "rgba(217, 148, 36, 0.14)" : "rgba(240, 185, 91, 0.18)");
+      orb2.addColorStop(1, "rgba(240, 185, 91, 0)");
+      ctx.fillStyle = orb2;
+      ctx.fillRect(0, 0, W, H);
+
+      // Ornate gilded double border
+      host.roundedRectPath(ctx, 32, 32, W - 64, H - 64, 34);
+      ctx.strokeStyle = isLight ? "rgba(154, 98, 8, 0.34)" : "rgba(240, 185, 91, 0.42)";
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      host.roundedRectPath(ctx, 44, 44, W - 88, H - 88, 26);
+      ctx.strokeStyle = isLight ? "rgba(25, 72, 55, 0.16)" : "rgba(148, 198, 178, 0.18)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      const textMain = isLight ? "#16231d" : "#eef5f1";
+      const textMuted = isLight ? "#5b6e64" : "#8ba399";
+      const gold = isLight ? "#9a6208" : "#f0b95b";
+      const jade = isLight ? "#14855d" : "#22c58b";
+
+      // Brand header
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = jade;
+      ctx.font = '800 18px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText("GAME COMPANION · 星夜琉璃雅舍", 80, 96);
+
+      ctx.textAlign = "right";
+      ctx.fillStyle = textMuted;
+      ctx.font = '600 17px "JetBrains Mono", monospace';
+      const dateStr = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
+      ctx.fillText(`ROOM ${room.room_id || ""} · ${dateStr}`, W - 80, 96);
+
+      // Outcome crest
+      const outcome = resolveOutcomeSummary(room);
+      ctx.textAlign = "center";
+      ctx.fillStyle = outcome.tier === "victory" ? gold : outcome.tier === "defeat" ? "#e06055" : textMain;
+      ctx.font = '900 54px "Songti SC", "STSong", "Microsoft YaHei", serif';
+      ctx.fillText(outcome.headline, W / 2, 178);
+
+      ctx.fillStyle = textMuted;
+      ctx.font = '600 22px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(outcome.subline, W / 2, 232);
+
+      // Centerpiece board / table miniature
+      drawVisualPreviewOnCard(ctx, room, 76, 276, W - 152, 470, isLight);
+
+      // 3-Column Match Stats strip
+      const statY = 780;
+      const statH = 114;
+      host.roundedRectPath(ctx, 76, statY, W - 152, statH, 20);
+      ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.85)" : "rgba(22, 34, 44, 0.88)";
+      ctx.fill();
+      ctx.strokeStyle = isLight ? "rgba(25, 72, 55, 0.14)" : "rgba(148, 198, 178, 0.2)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      const playerDisplay = room.visitor_display_name || (room.visitor_number ? `${room.visitor_number}号玩家` : "雅舍访客");
+      const statsCols = [
+        { k: "房间总比分", v: `${room.score?.human ?? 0} : ${room.score?.bot ?? 0}` },
+        { k: "本局记录", v: `${room.game?.move_count || room.game?.question_count || room.game?.round_number || (room.game?.human_guesses || []).length || room.game?.shots_fired_human || room.score?.games || 1} 回合` },
+        { k: "对弈玩家", v: playerDisplay.slice(0, 10) },
+      ];
+      statsCols.forEach((col, i) => {
+        const cx = 76 + ((W - 152) / 3) * (i + 0.5);
+        ctx.fillStyle = textMuted;
+        ctx.font = '600 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(col.k, cx, statY + 36);
+        ctx.fillStyle = i === 0 ? jade : textMain;
+        ctx.font = '800 28px "PingFang SC", "JetBrains Mono", sans-serif';
+        ctx.fillText(col.v, cx, statY + 76);
+      });
+
+      // Bot's latest closing persona quote box
+      const botMsgs = (Array.isArray(room.messages) ? room.messages : []).filter((m) => m.role === "bot" && m.content);
+      const latestQuote = botMsgs.length
+        ? botMsgs[botMsgs.length - 1].content
+        : "这局切磋真畅快，期待下次再与你对弈一局！";
+
+      const quoteY = 924;
+      const quoteH = 166;
+      host.roundedRectPath(ctx, 76, quoteY, W - 152, quoteH, 20);
+      ctx.fillStyle = isLight ? "rgba(217, 148, 36, 0.09)" : "rgba(240, 185, 91, 0.09)";
+      ctx.fill();
+      ctx.strokeStyle = isLight ? "rgba(154, 98, 8, 0.24)" : "rgba(240, 185, 91, 0.28)";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      ctx.textAlign = "left";
+      ctx.fillStyle = gold;
+      ctx.font = '700 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText("✦ Bot 伴侣赛后评语", 108, quoteY + 34);
+
+      ctx.fillStyle = textMain;
+      ctx.font = '600 22px "Songti SC", "PingFang SC", serif';
+      const quoteLines = wrapCanvasText(ctx, `“${latestQuote}”`, W - 216, 3);
+      quoteLines.forEach((line, idx) => {
+        ctx.fillText(line, 108, quoteY + 76 + idx * 32);
+      });
+
+      // Footer signature
+      ctx.textAlign = "center";
+      ctx.fillStyle = textMuted;
+      ctx.font = '600 15px "JetBrains Mono", monospace';
+      ctx.fillText("AstrBot Game Companion · v0.4.0", W / 2, H - 62);
+
+      // Restore replay scrub position if needed
+      if (wasScrubbed) {
+        replayIndex = savedReplayIndex;
+        host.drawBoard();
+      }
+
+      latestCardDataUrl = canvas.toDataURL("image/png");
+      latestCardBlob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+      const img = document.getElementById("matchCardPreview");
+      img.src = latestCardDataUrl;
+      const dialog = document.getElementById("matchCardDialog");
+      if (dialog?.showModal) dialog.showModal();
+      host.SoundFX.chime();
+    }
+
+    /* ======================================================================
+       3. Career Profile & 16-Badge Achievements Wall Modal + Unlock Toast
+       ====================================================================== */
+    function safeLucideIcon(name) {
+      const raw = String(name || "award").trim();
+      const iconsMap = window.lucide?.icons;
+      if (!iconsMap) return raw;
+      const pascal = raw.split("-").map((p) => (p ? p[0].toUpperCase() + p.slice(1) : "")).join("");
+      return iconsMap[pascal] ? raw : "award";
+    }
+
+    function checkNewBadges(room) {
+      const badges = Array.isArray(room?.newly_unlocked_badges) ? room.newly_unlocked_badges : [];
+      if (!badges.length) return;
+      const fresh = badges.filter((b) => {
+        const key = `${b.id}:${room.score?.games || 0}`;
+        if (shownBadges.has(key)) return false;
+        shownBadges.add(key);
+        return true;
+      });
+      if (!fresh.length) return;
+      const badge = fresh[0];
+      const banner = document.getElementById("achievementBanner");
+      if (!banner) return;
+      window.clearTimeout(badgeTimer);
+      document.getElementById("achievementTitle").textContent = fresh.length > 1
+        ? `${badge.name} 等 ${fresh.length} 枚徽章`
+        : badge.name;
+      document.getElementById("achievementDesc").textContent = badge.desc || "已永久收录至你的个人战绩墙";
+      host.setButtonIcon(document.getElementById("achievementEmblem"), safeLucideIcon(badge.icon));
+      banner.hidden = false;
+      host.SoundFX.win();
+      badgeTimer = window.setTimeout(() => { banner.hidden = true; }, 4800);
+    }
+
+    async function openProfileModal() {
+      const dialog = document.getElementById("profileDialog");
+      const body = document.getElementById("profileBody");
+      if (!dialog || !body) return;
+      body.replaceChildren();
+      const loading = document.createElement("div");
+      loading.className = "profile-empty";
+      loading.textContent = "正在读取生涯战绩与成就徽章…";
+      body.appendChild(loading);
+      if (dialog.showModal) dialog.showModal();
+
+      try {
+        const response = await window.fetch(
+          host.endpoint("profile", `?visitor_token=${encodeURIComponent(host.getVisitorToken())}`),
+          { cache: "no-store" },
+        );
+        const payload = await response.json();
+        const data = payload?.data ?? payload;
+        renderProfileContent(data);
+      } catch (error) {
+        body.replaceChildren();
+        const err = document.createElement("div");
+        err.className = "profile-empty";
+        err.textContent = error?.message || "暂时无法读取战绩档案";
+        body.appendChild(err);
+      }
+    }
+
+    function renderProfileContent(data) {
+      const body = document.getElementById("profileBody");
+      body.replaceChildren();
+      if (!data?.bound || !data?.profile) {
+        const empty = document.createElement("div");
+        empty.className = "profile-empty";
+        const icon = document.createElement("span");
+        icon.className = "overlay-emblem";
+        icon.innerHTML = '<i data-lucide="shield-check"></i>';
+        const strong = document.createElement("strong");
+        strong.textContent = "绑定 QQ 身份后解锁个人战绩墙";
+        const p = document.createElement("p");
+        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 13 款游戏的胜率、最高连胜并解锁 16 枚专属成就徽章！";
+        empty.append(icon, strong, p);
+        body.appendChild(empty);
+        host.icons();
+        return;
+      }
+
+      const p = data.profile;
+      document.getElementById("profileModalTitle").textContent = `${p.display_name || "玩家"} 的生涯档案`;
+
+      // KPI Strip
+      const kpis = document.createElement("section");
+      kpis.className = "profile-kpis";
+      [
+        { label: "累计对局", value: `${p.total_games ?? 0} 局`, cls: "" },
+        { label: "综合胜率", value: `${Math.round(Number(p.win_rate || 0))}%`, cls: "accent" },
+        { label: "最高连胜", value: `${p.best_win_streak ?? 0} 连胜`, cls: "gold" },
+        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 16}`, cls: "gold" },
+      ].forEach((item) => {
+        const card = document.createElement("div");
+        card.className = `profile-kpi ${item.cls}`;
+        const sp = document.createElement("span");
+        sp.textContent = item.label;
+        const st = document.createElement("strong");
+        st.textContent = item.value;
+        card.append(sp, st);
+        kpis.appendChild(card);
+      });
+      body.appendChild(kpis);
+
+      // Per-Game Breakdown (all 13 games)
+      const gamesSec = document.createElement("section");
+      gamesSec.className = "profile-section";
+      const gamesHead = document.createElement("div");
+      gamesHead.className = "profile-section-head";
+      const h3g = document.createElement("h3");
+      h3g.textContent = `全游戏战绩分布（已体验 ${p.distinct_games_played ?? 0} / 13 款）`;
+      gamesHead.appendChild(h3g);
+      const gamesGrid = document.createElement("div");
+      gamesGrid.className = "profile-games-grid";
+      const entries = Object.values(p.per_game || {}).sort((a, b) => Number(b.played || 0) - Number(a.played || 0));
+      entries.forEach((g) => {
+        const played = Number(g.played || 0);
+        const wins = Number(g.wins || 0);
+        const rate = played > 0 ? Math.round((wins / played) * 100) : 0;
+        const row = document.createElement("div");
+        row.className = `profile-game-row${played === 0 ? " is-unplayed" : ""}`;
+        const top = document.createElement("div");
+        top.className = "profile-game-top";
+        const name = document.createElement("strong");
+        name.textContent = g.label || g.game_type;
+        const meta = document.createElement("span");
+        meta.textContent = played > 0
+          ? `${wins}胜 ${g.draws || 0}平 ${g.losses || 0}负 · ${rate}%`
+          : "尚未体验";
+        top.append(name, meta);
+        const bar = document.createElement("div");
+        bar.className = "profile-bar";
+        const fill = document.createElement("span");
+        fill.className = "profile-bar-fill";
+        fill.style.width = `${rate}%`;
+        bar.appendChild(fill);
+        row.append(top, bar);
+        gamesGrid.appendChild(row);
+      });
+      gamesSec.append(gamesHead, gamesGrid);
+      body.appendChild(gamesSec);
+
+      // 16-Badge Achievements Wall
+      const badgeSec = document.createElement("section");
+      badgeSec.className = "profile-section";
+      const badgeHead = document.createElement("div");
+      badgeHead.className = "profile-section-head";
+      const h3b = document.createElement("h3");
+      h3b.textContent = "成就徽章墙";
+      badgeHead.appendChild(h3b);
+      const bGrid = document.createElement("div");
+      bGrid.className = "badges-grid";
+      const badges = Array.isArray(p.badges) ? p.badges : [];
+      badges.forEach((b) => {
+        const card = document.createElement("article");
+        const tier = b.tier || "bronze";
+        card.className = `badge-card tier-${tier} ${b.unlocked ? "is-unlocked" : "is-locked"}`;
+        const top = document.createElement("div");
+        top.className = "badge-top";
+        const ico = document.createElement("span");
+        ico.className = "badge-icon-wrap";
+        const iEl = document.createElement("i");
+        iEl.setAttribute("data-lucide", safeLucideIcon(b.icon));
+        ico.appendChild(iEl);
+        const tag = document.createElement("span");
+        tag.className = "badge-tier-tag";
+        tag.textContent = b.unlocked ? (TIER_LABELS[tier] || tier) : "未解锁";
+        top.append(ico, tag);
+        const title = document.createElement("strong");
+        title.textContent = b.name;
+        const desc = document.createElement("p");
+        desc.textContent = b.desc;
+        card.append(top, title, desc);
+        bGrid.appendChild(card);
+      });
+      badgeSec.append(badgeHead, bGrid);
+      body.appendChild(badgeSec);
+      host.icons();
+    }
+
+    function syncMatchCardTrigger() {
+      const btn = document.getElementById("matchCardTrigger");
+      const room = host.getRoom();
+      if (!btn || !room) return;
+      const finished = Boolean(
+        room.status === "finished" || room.game?.finished || room.game?.winner || room.game?.draw
+      );
+      btn.hidden = !finished || !room.game;
+    }
+
+    /* ======================================================================
+       Bind Modal & Replay Controls
+       ====================================================================== */
+    function bindEvents() {
+      // Replay controls
+      document.getElementById("replayFirst")?.addEventListener("click", () => {
+        stopReplayPlay();
+        setReplayIndex(0);
+      });
+      document.getElementById("replayPrev")?.addEventListener("click", () => {
+        stopReplayPlay();
+        setReplayIndex(replayIndex - 1);
+      });
+      document.getElementById("replayNext")?.addEventListener("click", () => {
+        stopReplayPlay();
+        setReplayIndex(replayIndex + 1);
+      });
+      document.getElementById("replayLast")?.addEventListener("click", () => {
+        stopReplayPlay();
+        setReplayIndex(replaySteps.length);
+      });
+      document.getElementById("replaySlider")?.addEventListener("input", (event) => {
+        stopReplayPlay();
+        setReplayIndex(Number(event.target.value));
+      });
+      document.getElementById("replayPlay")?.addEventListener("click", () => {
+        if (replayTimer) {
+          stopReplayPlay();
+          return;
+        }
+        if (replayIndex >= replaySteps.length) setReplayIndex(0);
+        replayTimer = window.setInterval(() => {
+          if (replayIndex >= replaySteps.length) {
+            stopReplayPlay();
+            return;
+          }
+          setReplayIndex(replayIndex + 1);
+        }, 720);
+        updateReplayPlayButton();
+      });
+
+      // Match Card controls
+      document.getElementById("matchCardTrigger")?.addEventListener("click", openMatchCardModal);
+      const cardDialog = document.getElementById("matchCardDialog");
+      document.getElementById("matchCardClose")?.addEventListener("click", () => cardDialog?.close());
+      cardDialog?.addEventListener("click", (event) => {
+        if (event.target === cardDialog) cardDialog.close();
+      });
+      document.getElementById("matchCardDownload")?.addEventListener("click", () => {
+        if (!latestCardDataUrl) return;
+        const room = host.getRoom();
+        const a = document.createElement("a");
+        a.href = latestCardDataUrl;
+        a.download = `game-companion-${room?.game_type || "match"}-${room?.room_id || "card"}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        host.showToast("战报卡 PNG 已开始保存");
+      });
+      document.getElementById("matchCardCopy")?.addEventListener("click", async () => {
+        if (!latestCardBlob) return;
+        try {
+          if (window.navigator.clipboard?.write && typeof window.ClipboardItem === "function") {
+            await window.navigator.clipboard.write([
+              new window.ClipboardItem({ "image/png": latestCardBlob }),
+            ]);
+            host.showToast("战报图片已复制到剪贴板");
+            return;
+          }
+        } catch (_error) {
+          // Fall back to guidance toast
+        }
+        host.showToast("当前浏览器不支持直接复制图片，请点击「保存 PNG」");
+      });
+
+      // Career Profile controls
+      document.getElementById("profileButton")?.addEventListener("click", openProfileModal);
+      const profileDialog = document.getElementById("profileDialog");
+      document.getElementById("profileClose")?.addEventListener("click", () => profileDialog?.close());
+      profileDialog?.addEventListener("click", (event) => {
+        if (event.target === profileDialog) profileDialog.close();
+      });
+    }
+
+    bindEvents();
+
+    return {
+      syncReplayUi,
+      getReplayOverride,
+      stopReplayPlay,
+      syncMatchCardTrigger,
+      checkNewBadges,
+      openMatchCardModal,
+      openProfileModal,
+    };
+  }
+
+  window.GameCompanionV4Features = { create: createModule };
+})();

@@ -57,6 +57,11 @@ def test_config_defaults_match_product_contract() -> None:
         "xiangqi",
         "tictactoe",
         "othello",
+        "connect4",
+        "liars_dice",
+        "battleship",
+        "mastermind",
+        "twenty_questions",
         "turtle_soup",
         "pig_dice",
         "draw_guess",
@@ -65,6 +70,10 @@ def test_config_defaults_match_product_contract() -> None:
         assert schema[game_type]["items"]["enabled"]["default"] is True
     assert schema["pig_dice"]["items"]["target_score"]["default"] == 50
     assert schema["blackjack"]["items"]["max_players"]["default"] == 1
+    assert schema["liars_dice"]["items"]["starting_dice"]["default"] == 5
+    assert schema["liars_dice"]["items"]["ones_wild"]["default"] is True
+    assert schema["twenty_questions"]["items"]["max_questions"]["default"] == 20
+    assert schema["twenty_questions"]["items"]["max_hints"]["default"] == 3
 
 
 def test_metadata_registers_default_management_page() -> None:
@@ -75,7 +84,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.3.0"
+    assert metadata["version"] == "0.4.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

@@ -143,7 +143,25 @@ class TicTacToeGame:
             "difficulty": self.difficulty,
             "move_count": len(self.history),
             "last_move": list(self.history[-1][:2]) if self.history else None,
+            "replay_supported": True,
+            "move_history": self._replay_move_history() if self.finished else [],
         }
+
+    def _replay_move_history(self) -> list[dict[str, object]]:
+        steps: list[dict[str, object]] = []
+        for idx, (row, col, mark) in enumerate(self.history, start=1):
+            side_label = "X方" if mark == X else "O方"
+            steps.append(
+                {
+                    "step": idx,
+                    "row": row,
+                    "col": col,
+                    "mark": mark,
+                    "actor": "human" if mark == self.human_mark else "bot",
+                    "label": f"{side_label} ({row + 1},{col + 1})",
+                }
+            )
+        return steps
 
     def _legal_moves(self) -> list[tuple[int, int]]:
         preferred = (

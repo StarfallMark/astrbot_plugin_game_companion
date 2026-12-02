@@ -233,7 +233,26 @@ class GomokuGame:
             "difficulty": self.difficulty,
             "move_count": len(self.history),
             "last_move": list(self.history[-1][:2]) if self.history else None,
+            "replay_supported": True,
+            "move_history": self._replay_move_history() if self.finished else [],
         }
+
+    def _replay_move_history(self) -> list[dict[str, object]]:
+        steps: list[dict[str, object]] = []
+        for idx, (row, col, color) in enumerate(self.history, start=1):
+            side_label = "黑方" if color == BLACK else "白方"
+            coord = f"{chr(65 + col)}{BOARD_SIZE - row}"
+            steps.append(
+                {
+                    "step": idx,
+                    "row": row,
+                    "col": col,
+                    "color": color,
+                    "actor": "human" if color == self.human_color else "bot",
+                    "label": f"{side_label} {coord}",
+                }
+            )
+        return steps
 
     def _is_win(self, row: int, column: int, color: int) -> bool:
         for delta_row, delta_column in ((1, 0), (0, 1), (1, 1), (1, -1)):
