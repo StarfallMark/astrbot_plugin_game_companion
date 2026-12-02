@@ -67,6 +67,13 @@
   // Server clock alignment for smooth countdowns between polls
   let serverClockOffsetMs = 0;
 
+  // Live connection health & rolling RTT latency telemetry
+  const LATENCY_WINDOW = 5;
+  let latencySamples = [];
+  let lastRttMs = null;
+  let consecutiveFailures = 0;
+  let healthProbeBusy = false;
+
   // Render diff keys to eliminate 1s polling flicker and preserve text selection
   let lastPeopleKey = "";
   let lastMessagesKey = "";
@@ -588,6 +595,11 @@
 
   function endpoint(action, query = "") {
     return new URL(`../../api/room/${accessToken}/${action}${query}`, window.location.href).toString();
+  }
+
+  function healthEndpoint() {
+    const rel = window.location.pathname.endsWith("/") ? "../../health" : "../health";
+    return new URL(rel, window.location.href).toString();
   }
 
   function showToast(message) {
@@ -1254,10 +1266,12 @@
 
   async function join() {
     if (!accessToken) throw new Error("房间链接无效");
+    const t0 = performance.now();
     const data = await request("POST", "join", {
       visitor_token: visitorToken,
       remember_identity: rememberIdentity(),
     });
+    recordLatency(performance.now() - t0);
     visitorToken = String(data.visitor_token || "");
     window.localStorage.setItem(storageKey, visitorToken);
     setRoom(data.room);
@@ -1271,7 +1285,6 @@
     if (!visitorToken) return;
     try {
       await loadState();
-      setConnection("online", "已连接");
       const fastPolling = (
         room?.game_type === "pig_dice" && room.game?.turn === "bot"
       ) || (
@@ -1280,6 +1293,7 @@
       const interval = fastPolling ? 300 : 1000;
       pollTimer = window.setTimeout(poll, interval);
     } catch (error) {
+      recordConnectionFailure();
       setConnection("error", "连接中断");
       document.getElementById("overlayTitle").textContent = "房间不可用";
       document.getElementById("overlayText").textContent = error?.message || "链接已失效";
@@ -1290,6 +1304,7 @@
   }
 
   async function loadState() {
+    const t0 = performance.now();
     const response = await window.fetch(
       endpoint(
         "state",
@@ -1299,6 +1314,7 @@
     );
     const data = await response.json();
     if (!response.ok) throw new Error(data?.message || "房间状态不可用");
+    recordLatency(performance.now() - t0);
     const previousType = room?.game_type;
     const previousMessageId = latestMessageId(room);
     setRoom(data?.data?.room);
@@ -1336,9 +1352,120 @@
     }).catch(() => {});
   }
 
+  function latencyTier(ms) {
+    if (ms < 150) return { cls: "is-good", dot: "online", label: "通畅" };
+    if (ms < 450) return { cls: "is-warn", dot: "warn", label: "一般" };
+    return { cls: "is-slow", dot: "slow", label: "较慢" };
+  }
+
+  function averageLatencyMs() {
+    if (!latencySamples.length) return lastRttMs;
+    const total = latencySamples.reduce((sum, val) => sum + val, 0);
+    return Math.round(total / latencySamples.length);
+  }
+
+  function renderConnectionPill() {
+    const pill = document.getElementById("connPill");
+    const dot = document.getElementById("connectionDot");
+    const fullEl = document.getElementById("connFullText");
+    const shortEl = document.getElementById("connShortText");
+    if (!pill || !dot || !fullEl || !shortEl) return;
+
+    pill.classList.remove("is-connecting", "is-good", "is-warn", "is-slow", "is-error");
+    if (consecutiveFailures > 0) {
+      pill.classList.add("is-error");
+      dot.className = "connection-dot error";
+      fullEl.textContent = `连接波动 · 重连中 (${consecutiveFailures})`;
+      shortEl.textContent = "重连中";
+      const tip = `连接波动 · 已重试 ${consecutiveFailures} 次 · 点击立即测速`;
+      pill.title = tip;
+      pill.setAttribute("aria-label", tip);
+      return;
+    }
+
+    if (lastRttMs === null) {
+      pill.classList.add("is-connecting");
+      dot.className = "connection-dot";
+      fullEl.textContent = "连接中…";
+      shortEl.textContent = "连接中";
+      pill.title = "正在测量连接延迟 · 点击立即测速";
+      pill.setAttribute("aria-label", "正在测量连接延迟，点击立即测速");
+      return;
+    }
+
+    const tier = latencyTier(lastRttMs);
+    const avgMs = averageLatencyMs();
+    pill.classList.add(tier.cls);
+    dot.className = `connection-dot ${tier.dot}`;
+    fullEl.textContent = `${tier.label} · ${lastRttMs}ms`;
+    shortEl.textContent = `${lastRttMs}ms`;
+    const avgPart = latencySamples.length > 1 ? ` · 近 ${latencySamples.length} 次平均 ${avgMs}ms` : "";
+    const tip = `连接${tier.label} · 当前 ${lastRttMs}ms${avgPart} · 点击立即测速`;
+    pill.title = tip;
+    pill.setAttribute("aria-label", tip);
+  }
+
+  function recordLatency(rttMs) {
+    const safeMs = Math.max(1, Math.round(Number(rttMs) || 1));
+    consecutiveFailures = 0;
+    lastRttMs = safeMs;
+    latencySamples.push(safeMs);
+    if (latencySamples.length > LATENCY_WINDOW) latencySamples.shift();
+    renderConnectionPill();
+    if (room) {
+      const statusEl = document.getElementById("roomStatus");
+      if (statusEl) statusEl.textContent = statusLabel(room.status);
+    }
+    return { rtt: safeMs, avg: averageLatencyMs(), tier: latencyTier(safeMs) };
+  }
+
+  function recordConnectionFailure() {
+    consecutiveFailures += 1;
+    renderConnectionPill();
+  }
+
+  async function probeHealthLatency() {
+    if (healthProbeBusy) return;
+    const pill = document.getElementById("connPill");
+    healthProbeBusy = true;
+    if (pill) {
+      pill.classList.add("is-probing");
+      pill.disabled = true;
+    }
+    const controller = typeof window.AbortController === "function" ? new window.AbortController() : null;
+    const timer = controller ? window.setTimeout(() => controller.abort(), 6000) : 0;
+    const t0 = performance.now();
+    try {
+      const response = await window.fetch(healthEndpoint(), {
+        cache: "no-store",
+        signal: controller ? controller.signal : undefined,
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      try { await response.json(); } catch (_ignored) { /* allow plain 200 ok */ }
+      const measured = recordLatency(performance.now() - t0);
+      showToast(`连接${measured.tier.label} · 当前 ${measured.rtt}ms · 平均 ${measured.avg}ms`);
+    } catch (_error) {
+      recordConnectionFailure();
+      showToast("测速失败：无法连接服务器，正在自动重连");
+    } finally {
+      if (timer) window.clearTimeout(timer);
+      healthProbeBusy = false;
+      if (pill) {
+        pill.classList.remove("is-probing");
+        pill.disabled = false;
+      }
+    }
+  }
+
   function setConnection(mode, label) {
-    document.getElementById("connectionDot").className = `connection-dot ${mode}`;
-    document.getElementById("roomStatus").textContent = label;
+    const dot = document.getElementById("connectionDot");
+    const statusEl = document.getElementById("roomStatus");
+    if (mode === "error") {
+      if (dot) dot.className = "connection-dot error";
+      if (statusEl && label) statusEl.textContent = label;
+    } else if (statusEl && label && !room) {
+      statusEl.textContent = label;
+    }
   }
 
   function statusLabel(status) {
@@ -1583,6 +1710,7 @@
       : truthOrDareStage;
     triggerStageEnter(activeStageEl);
 
+    if (!turtleSoup) soupStage.classList.remove("is-revealed");
     boardColumn.classList.toggle("xiangqi-col", xiangqi);
     boardColumn.classList.toggle("tictactoe-col", tictactoe);
     boardColumn.classList.toggle("connect4-col", connect4);
@@ -2201,16 +2329,19 @@
     }
 
     const solution = document.getElementById("soupSolution");
-    solution.hidden = playerHosted || !puzzle?.solution;
+    const wasSolutionHidden = solution.hidden;
+    const isSolutionVisible = !playerHosted && Boolean(puzzle?.solution);
+    solution.hidden = !isSolutionVisible;
+    soupStage.classList.toggle("is-revealed", isSolutionVisible);
     document.getElementById("soupSolutionText").textContent = puzzle?.solution || "";
 
     const keyFacts = Array.isArray(puzzle?.key_facts) ? puzzle.key_facts : [];
-    const factsKey = JSON.stringify(keyFacts);
+    const factsKey = JSON.stringify({ keyFacts, visible: isSolutionVisible });
     if (factsKey !== lastSoupFactsKey) {
       lastSoupFactsKey = factsKey;
       const factList = document.getElementById("soupKeyFacts");
       factList.replaceChildren();
-      if (keyFacts.length && !solution.hidden) {
+      if (keyFacts.length && isSolutionVisible) {
         factList.hidden = false;
         keyFacts.forEach((fact, idx) => {
           const li = document.createElement("li");
@@ -2220,6 +2351,17 @@
       } else {
         factList.hidden = true;
       }
+    }
+
+    if (wasSolutionHidden && isSolutionVisible) {
+      window.requestAnimationFrame(() => {
+        if (!solution.hidden) {
+          solution.scrollIntoView({
+            behavior: isLiteEffects() ? "auto" : "smooth",
+            block: "nearest",
+          });
+        }
+      });
     }
   }
 
@@ -4995,6 +5137,7 @@
     applySoundPreference(!soundEnabled);
     if (soundEnabled) SoundFX.chime();
   });
+  document.getElementById("connPill")?.addEventListener("click", probeHealthLatency);
   document.getElementById("roomIdCopy")?.addEventListener("click", () => {
     if (room?.room_id) copyText(room.room_id, `已复制房间号：${room.room_id}`);
   });
@@ -5131,9 +5274,11 @@
   syncDrawSwatches(drawLastColor);
   setRoomView("game", false);
   icons();
+  renderConnectionPill();
   join()
-    .then(() => { setConnection("online", "已连接"); pollTimer = window.setTimeout(poll, 1000); })
+    .then(() => { pollTimer = window.setTimeout(poll, 1000); })
     .catch((error) => {
+      recordConnectionFailure();
       setConnection("error", "无法进入");
       document.getElementById("boardOverlay").hidden = false;
       document.getElementById("overlayTitle").textContent = "无法进入房间";

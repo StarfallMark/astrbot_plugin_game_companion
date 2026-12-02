@@ -238,6 +238,7 @@ textarea:focus-visible {
 
 html.is-theme-transitioning body,
 html.is-theme-transitioning .topbar,
+html.is-theme-transitioning .conn-pill,
 html.is-theme-transitioning .board-hud,
 html.is-theme-transitioning .soup-stage,
 html.is-theme-transitioning .dice-stage,
@@ -561,13 +562,80 @@ h1 {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-shrink: 0;
+}
+
+.conn-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 5px 11px;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-pill);
+  background: var(--gc-surface-soft);
+  color: var(--gc-text-secondary);
+  font-size: 12.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    transform 180ms var(--gc-ease),
+    background-color 180ms var(--gc-ease),
+    border-color 180ms var(--gc-ease),
+    color 180ms var(--gc-ease),
+    box-shadow 180ms var(--gc-ease),
+    opacity 180ms var(--gc-ease);
+}
+
+.conn-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--gc-border-strong);
+  box-shadow: 0 6px 16px rgba(2, 8, 12, 0.22);
+}
+
+.conn-pill:active:not(:disabled) {
+  transform: translateY(0) scale(0.982);
+}
+
+.conn-pill.is-probing {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.conn-pill.is-good {
+  border-color: rgba(34, 197, 139, 0.34);
+  background: var(--gc-accent-soft);
+  color: var(--gc-accent-text);
+}
+
+.conn-pill.is-warn {
+  border-color: var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+}
+
+.conn-pill.is-slow,
+.conn-pill.is-error {
+  border-color: var(--gc-danger-border);
+  background: var(--gc-danger-soft);
+  color: var(--gc-danger);
+}
+
+[data-theme="light"] .conn-pill:hover:not(:disabled) {
+  box-shadow: 0 6px 14px rgba(18, 42, 32, 0.10);
+}
+
+.conn-short-text {
+  display: none;
 }
 
 .room-state {
   gap: 8px;
-  padding: 6px 10px 6px 12px;
+  min-height: 36px;
+  padding: 5px 8px 5px 12px;
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-pill);
   background: var(--gc-surface-soft);
@@ -612,8 +680,8 @@ h1 {
 
 .connection-dot {
   position: relative;
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--gc-muted);
   flex-shrink: 0;
@@ -634,6 +702,12 @@ h1 {
   animation: pulse-ring 2.2s ease-out infinite;
 }
 
+.connection-dot.warn {
+  background: var(--gc-gold);
+  box-shadow: 0 0 0 3px var(--gc-gold-soft);
+}
+
+.connection-dot.slow,
 .connection-dot.error {
   background: var(--gc-danger);
   box-shadow: 0 0 0 3px var(--gc-danger-soft);
@@ -975,12 +1049,37 @@ h1 {
    ========================================================================== */
 
 .soup-stage {
-  min-height: 640px;
+  min-height: min(640px, calc(100vh - 124px));
   max-height: min(772px, calc(100vh - 124px));
   background:
     radial-gradient(540px 260px at 94% 0%, rgba(240, 185, 91, 0.11), transparent 65%),
     radial-gradient(500px 280px at 0% 100%, rgba(167, 139, 250, 0.08), transparent 65%),
     var(--gc-surface);
+}
+
+.soup-stage.is-revealed {
+  max-height: min(860px, calc(100vh - 112px));
+  max-height: min(860px, calc(100dvh - 112px));
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}
+
+.soup-stage.is-revealed > * {
+  flex-shrink: 0;
+}
+
+.soup-stage.is-revealed .soup-history {
+  flex: 0 0 auto;
+  min-height: 76px;
+  max-height: 196px;
+  overflow-y: auto;
+}
+
+.soup-stage.is-revealed .soup-solution {
+  flex: 0 0 auto;
+  flex-shrink: 0;
+  overflow: visible;
 }
 
 .soup-header {
@@ -990,6 +1089,7 @@ h1 {
   gap: 16px;
   padding: 16px 22px 12px;
   border-bottom: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-xl) var(--gc-radius-xl) 0 0;
   background: linear-gradient(180deg, rgba(240, 185, 91, 0.06), transparent);
 }
 
@@ -1313,13 +1413,18 @@ h1 {
 }
 
 .soup-solution {
-  margin: 0 24px 16px;
+  flex-shrink: 0;
+  margin: 4px 22px 16px;
   padding: 16px 18px;
   border: 1px solid var(--gc-gold-border);
   border-left: 4px solid var(--gc-gold);
   border-radius: var(--gc-radius-md);
   background: linear-gradient(135deg, rgba(240, 185, 91, 0.14), rgba(240, 106, 96, 0.07));
   animation: fade-slide-in 320ms var(--gc-ease) both;
+}
+
+[data-theme="light"] .soup-solution {
+  background: linear-gradient(135deg, rgba(217, 148, 36, 0.14), rgba(201, 70, 60, 0.05));
 }
 
 .soup-solution-head {
@@ -1338,6 +1443,8 @@ h1 {
   font-size: 14.5px;
   line-height: 1.75;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .soup-key-facts {
@@ -1350,12 +1457,15 @@ h1 {
 }
 
 .soup-key-facts li {
-  padding: 4px 10px;
+  max-width: 100%;
+  padding: 5px 10px;
   border-radius: var(--gc-radius-sm);
   border: 1px solid var(--gc-gold-border);
   background: var(--gc-surface-strong);
   color: var(--gc-text-secondary);
   font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .soup-chat-cue {
@@ -1364,6 +1474,7 @@ h1 {
   gap: 8px;
   padding: 10px 22px;
   border-top: 1px solid var(--gc-border);
+  border-radius: 0 0 var(--gc-radius-xl) var(--gc-radius-xl);
   background: var(--gc-surface-soft);
   color: var(--gc-muted);
   font-size: 12.5px;
@@ -3211,7 +3322,8 @@ h1 {
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
-  max-width: min(440px, calc(100% - 32px));
+  width: max-content;
+  max-width: min(440px, calc(100% - 28px));
   padding: 11px 18px;
   border: 1px solid var(--gc-border-strong);
   border-radius: var(--gc-radius-pill);
@@ -3221,6 +3333,8 @@ h1 {
   color: var(--gc-text);
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
   box-shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
   z-index: 30;
   animation: toast-pop 220ms var(--gc-ease) both;
@@ -3305,10 +3419,13 @@ h1 {
 
 @media (max-width: 860px) {
   .game-shell { width: min(100% - 20px, 720px); padding-top: 12px; }
-  .topbar { min-height: 60px; margin-bottom: 12px; padding: 10px 14px; }
+  .topbar { min-height: 60px; margin-bottom: 12px; padding: 10px 14px; gap: 10px; }
+  .topbar-right { gap: 6px; }
+  .conn-pill { padding: 4px 9px; font-size: 12px; min-height: 34px; }
+  .room-state { padding: 4px 7px 4px 10px; font-size: 12px; min-height: 34px; }
   .game-layout { grid-template-columns: 1fr; gap: 14px; }
   .board-stage { max-width: 680px; }
-  .soup-stage, .dice-stage, .blackjack-stage, .draw-stage { min-height: 580px; max-height: none; }
+  .soup-stage, .soup-stage.is-revealed, .dice-stage, .blackjack-stage, .draw-stage { min-height: 580px; max-height: none; overflow: visible; }
   .game-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .turn-panel, .score-panel { grid-column: span 1; }
   .seat-panel, .people-panel { grid-column: 1 / -1; }
@@ -3333,28 +3450,47 @@ h1 {
   .topbar-right {
     width: 100%;
     justify-content: space-between;
+    gap: 6px;
     padding-top: 8px;
     border-top: 1px solid var(--gc-border);
   }
 
-  .room-state {
-    flex: 1;
-    min-width: 0;
-    justify-content: space-between;
-    padding: 5px 8px 5px 10px;
+  .conn-pill {
+    min-height: 34px;
+    padding: 4px 9px;
+    gap: 6px;
     font-size: 12px;
   }
 
-  .tool-icon-btn { width: 34px; height: 34px; }
+  .conn-full-text { display: none; }
+  .conn-short-text { display: inline; }
+
+  .room-state {
+    min-width: 0;
+    min-height: 34px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 12px;
+  }
+
+  .room-status-text { display: none; }
+  .room-code-btn { min-height: 34px; padding: 3px 9px; font-size: 11.5px; }
+
+  .topbar-tools { gap: 4px; }
+  .tool-icon-btn { width: 32px; height: 32px; }
 
   .board-hud { padding: 9px 11px; border-radius: 12px; }
   .board-stage { border-radius: 14px; }
 
   .soup-stage,
+  .soup-stage.is-revealed,
   .dice-stage,
   .blackjack-stage,
   .draw-stage {
     min-height: calc(100vh - 150px);
+    max-height: none;
+    overflow: visible;
     border-radius: 15px;
   }
 
@@ -3367,9 +3503,10 @@ h1 {
   .soup-progress div:nth-child(2) { border-right: 0; }
   .soup-progress div:nth-child(-n+2) { border-bottom: 1px solid var(--gc-border); }
   .soup-turn-card { margin: 12px 14px 0; }
-  .soup-history { margin: 12px 14px; max-height: 280px; }
-  .soup-solution { margin: 0 14px 12px; }
-  .soup-chat-cue { padding: 11px 14px; font-size: 12px; }
+  .soup-history { margin: 12px 14px; max-height: 260px; }
+  .soup-stage.is-revealed .soup-history { max-height: 180px; }
+  .soup-solution { margin: 4px 14px 14px; padding: 14px 15px; }
+  .soup-chat-cue { padding: 11px 14px; font-size: 12px; border-radius: 0 0 15px 15px; }
 
   .dice-header { padding: 16px 16px 12px; }
   .dice-header h2 { font-size: 19px; }
@@ -3484,6 +3621,7 @@ html[data-perf="lite"] .mobile-tabs {
 html[data-perf="lite"] .stage-enter,
 html[data-perf="lite"] .message,
 html[data-perf="lite"] .soup-entry,
+html[data-perf="lite"] .soup-solution,
 html[data-perf="lite"] .dice-event,
 html[data-perf="lite"] .draw-guess,
 html[data-perf="lite"] .playing-card-slot.is-dealt,
@@ -3504,6 +3642,7 @@ html[data-perf="lite"] .playing-card-inner {
 html[data-perf="lite"] .primary-action,
 html[data-perf="lite"] .secondary-action,
 html[data-perf="lite"] .tool-icon-btn,
+html[data-perf="lite"] .conn-pill,
 html[data-perf="lite"] .room-code-btn,
 html[data-perf="lite"] .chat-send {
   transition: opacity 120ms ease, background-color 120ms ease, border-color 120ms ease !important;
@@ -3512,6 +3651,7 @@ html[data-perf="lite"] .chat-send {
 html[data-perf="lite"] .primary-action:hover,
 html[data-perf="lite"] .secondary-action:hover,
 html[data-perf="lite"] .tool-icon-btn:hover,
+html[data-perf="lite"] .conn-pill:hover,
 html[data-perf="lite"] .room-code-btn:hover,
 html[data-perf="lite"] .chat-send:hover,
 html[data-perf="lite"] .brand-mark:hover {

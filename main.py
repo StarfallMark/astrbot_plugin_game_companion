@@ -28,6 +28,13 @@ from .blackjack import BlackjackGame
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import Connect4Game
 from .custom_board import CustomBoardGame, CustomBoardStore
+from .decision_client import (
+    ChoiceQuestion,
+    DecisionClient,
+    DecisionUnavailableError,
+    NoulQuestion,
+    ScoreQuestion,
+)
 from .draw_guess import DrawGuessGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK as GOMOKU_BLACK
@@ -58,6 +65,7 @@ from .truth_or_dare import (
 from .tunnel import QuickTunnel
 from .turtle_soup import (
     VERDICT_LABELS,
+    SoupPuzzle,
     TurtleSoupGame,
     fallback_puzzle,
     normalize_content_level,
@@ -78,11 +86,18 @@ from .turtle_soup_ai import (
     validation_prompt,
 )
 from .twenty_questions import (
+    DEFAULT_BOT_REPLIES as TWENTY_Q_DEFAULT_REPLIES,
+)
+from .twenty_questions import (
     TwentyQuestionsGame,
     TwentyQuestionsMode,
+    _compact_question_tag,
+    clean_tag as clean_20q_tag,
     normalize_mode as normalize_20q_mode,
 )
 from .twenty_questions_ai import (
+    _contains_secret as _tq_contains_secret,
+    _leak_terms as _tq_leak_terms,
     parse_question_judge as parse_20q_judge,
     parse_reverse_turn as parse_20q_reverse_turn,
     question_judge_prompt as twenty_questions_judge_prompt,
@@ -93,7 +108,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.5.1"
+PLUGIN_VERSION = "0.6.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
@@ -510,6 +525,19 @@ class GameCompanionPlugin(Star):
         self.truth_or_dare_store = TruthOrDareStore(
             self.data_dir / "custom_tod_decks.json"
         )
+        self.decision_client = DecisionClient(
+            context,
+            enabled=self._cfg_bool("decision.enabled", True),
+            adapter=self._cfg_str("decision.adapter", "auto") or "auto",
+            provider_id=self._cfg_str("decision.provider_id", ""),
+            api_base=self._cfg_str("decision.api_base", ""),
+            api_key=self._cfg_str("decision.api_key", ""),
+            model=self._cfg_str("decision.model", ""),
+            timeout_seconds=float(
+                self._cfg_int("decision.timeout_seconds", 6, minimum=2, maximum=30)
+            ),
+            proxy=self._cfg_str("decision.proxy", ""),
+        )
         if self.trusted_browser_requested and not self.trusted_browser_enabled:
             logger.warning(
                 "[GameCompanion] 受信任浏览器需要有效的 HTTPS 外部地址，当前已自动禁用"
@@ -772,6 +800,13 @@ class GameCompanionPlugin(Star):
         else:
             if selected_game == "xiangqi":
                 await self.xiangqi_engine.ensure_ready()
+            mobile_difficulty = await self._choose_difficulty(
+                session_id=session_id,
+                game_type=selected_game,
+            )
+            bot_name = await self._resolve_bot_display_name(
+                session_id, platform_id="android"
+            )
             room = await self.manager.create_room(
                 source="private",
                 session_id=session_id,
@@ -781,8 +816,9 @@ class GameCompanionPlugin(Star):
                 creator_name="手机陪伴终端",
                 admin_room=False,
                 game_type=selected_game,
-                difficulty="normal",
+                difficulty=mobile_difficulty,
                 turtle_soup_mode="bot_host",
+                bot_name=bot_name,
             )
             visitor = await self.manager.join(room)
             await self.manager.assign_player(
@@ -874,6 +910,11 @@ class GameCompanionPlugin(Star):
         await self.quick_tunnel.stop()
         await self.room_server.stop()
         await self.xiangqi_engine.close()
+        decision_client = getattr(self, "decision_client", None)
+        if decision_client is not None:
+            close_fn = getattr(decision_client, "close", None)
+            if callable(close_fn):
+                await close_fn()
         logger.info("[GameCompanion] 所有运行态房间均已销毁")
 
     @filter.llm_tool(name="game_companion_create_room")
@@ -893,7 +934,13 @@ class GameCompanionPlugin(Star):
             game_type = self._game_type(kwargs.get("game_type"))
         except ValueError as exc:
             return self._json_error(str(exc))
-        difficulty = self._difficulty(kwargs.get("difficulty"))
+        raw_difficulty = str(kwargs.get("difficulty") or "").strip().lower()
+        difficulty = await self._choose_difficulty(
+            session_id=event.unified_msg_origin,
+            game_type=game_type,
+            requested=raw_difficulty,
+            context_hint=str(getattr(event, "message_str", "") or "")[:120],
+        )
         turtle_soup_mode = self._turtle_soup_mode(kwargs.get("turtle_soup_mode"))
         twenty_questions_mode = self._twenty_questions_mode(
             kwargs.get("twenty_questions_mode") or kwargs.get("turtle_soup_mode")
@@ -2556,10 +2603,12 @@ class GameCompanionPlugin(Star):
                     reply = "继续吧，当前进度没有变化。"
                 elif action == "resign":
                     await self.manager.resign(room, visitor_token=visitor.token)
+                    if room.game_type in {"turtle_soup", "twenty_questions"}:
+                        # _finish_game emits game_finished -> single warm persona wrap-up;
+                        # omit the redundant dry canned bubble in right-hand chat.
+                        return {"action": action, "reply": ""}
                     reply = (
-                        "好，这一题就先揭晓到这里。"
-                        if room.game_type in {"turtle_soup", "twenty_questions"}
-                        else "收到，这一手记为输。"
+                        "收到，这一手记为输。"
                         if room.game_type == "blackjack"
                         else "收到，本局按你认输结束。"
                     )
@@ -2653,19 +2702,7 @@ class GameCompanionPlugin(Star):
         try:
             if game.concept is None:
                 raise RuntimeError("题目尚未准备完成")
-            persona_hint = (await self._persona_prompt(room))[:120]
-            system_prompt, prompt = twenty_questions_judge_prompt(
-                game, cleaned, persona_hint=persona_hint
-            )
-            raw = await self._call_room_model(
-                room, system_prompt=system_prompt, prompt=prompt, timeout=30
-            )
-            parsed = parse_20q_judge(
-                raw,
-                secret_answer=game.concept.answer,
-                secret_aliases=game.concept.aliases,
-                default_heat=game.heat,
-            )
+            parsed = await self._judge_twenty_questions_ask(room, game, cleaned)
             entry = await self.manager.resolve_twenty_questions_ask(
                 room,
                 game,
@@ -2692,6 +2729,154 @@ class GameCompanionPlugin(Star):
             if isinstance(exc, (ValueError, RuntimeError, PermissionError, OSError)):
                 raise
             raise RuntimeError("Bot 暂时无法判断这个问题，请稍后重试") from exc
+
+    def _active_decision_client(self) -> DecisionClient | None:
+        client = getattr(self, "decision_client", None)
+        if client is None:
+            return None
+        checker = getattr(client, "is_configured", None)
+        if not callable(checker) or not checker():
+            return None
+        return client
+
+    async def _choose_difficulty(
+        self,
+        *,
+        session_id: str,
+        game_type: GameType,
+        requested: str = "",
+        context_hint: str = "",
+    ) -> Difficulty:
+        """Pick game difficulty via explicit choice or DecisionClient (0 Main LLM tokens)."""
+        normalized = str(requested or "").strip().lower()
+        if normalized in {"easy", "normal", "hard"}:
+            return normalized  # type: ignore[return-value]
+        client = self._active_decision_client()
+        if client is None:
+            return "normal"
+        persona, _ = await self._resolve_persona_data(session_id)
+        state_parts = [f"游戏：{self._game_label(game_type)}({game_type})"]
+        if persona:
+            state_parts.append(f"Bot人格摘要：{persona[:220]}")
+        if context_hint:
+            state_parts.append(f"玩家请求：{context_hint[:140]}")
+        try:
+            ans = await client.choose(
+                "结合 Bot 人格气质与玩家请求，选择最合适的本局难度。",
+                options={
+                    "easy": "轻松温和、偏陪伴放水或稳健风格",
+                    "normal": "均衡自然、有来有回的标准体验",
+                    "hard": "认真全力对弈、强胜负欲或高挑战风格",
+                },
+                state="\n".join(state_parts),
+            )
+            picked = str(ans.value or "").strip().lower()
+            if picked in {"easy", "normal", "hard"}:
+                return picked  # type: ignore[return-value]
+        except DecisionUnavailableError as exc:
+            logger.debug("[GameCompanion] 决策模型选难度回退默认: %s", exc)
+        return "normal"
+
+    async def _judge_twenty_questions_ask(
+        self, room: GameRoom, game: TwentyQuestionsGame, cleaned: str
+    ) -> dict[str, Any]:
+        """Judge one 20Q ask via DecisionClient (0 Main LLM tokens) with Main LLM fallback."""
+        if game.concept is None:
+            raise RuntimeError("题目尚未准备完成")
+        client = self._active_decision_client()
+        if client is not None:
+            concept = game.concept
+            aliases = "、".join(concept.aliases) if concept.aliases else "无"
+            recent_lines = [
+                f"Q:{item.get('text', '')[:50]}->{item.get('verdict_label', '')}"
+                for item in game.history[-5:]
+                if item.get("kind") in {"question", "guess"}
+            ]
+            state_parts = [
+                f"秘密谜底：{concept.answer}（别名：{aliases}；分类：{concept.category}）",
+                f"已确认特征：{'、'.join(game.confirmed_tags[-6:]) or '无'}",
+                f"当前热度：{game.heat}%；已提问：{game.question_count}/{game.max_questions}",
+            ]
+            if recent_lines:
+                state_parts.append("近期问答：" + "；".join(recent_lines))
+            state_parts.append(f"玩家本轮输入：{cleaned}")
+            questions = {
+                "solved": NoulQuestion(
+                    instructions="判断玩家本轮输入是否已经准确猜中了秘密谜底（含别名、同义词或明确指代同一事物）。仅泛泛提问特征不算猜中。",
+                    threshold=0.75,
+                ),
+                "verdict": ChoiceQuestion(
+                    instructions="根据秘密谜底，判定玩家本轮是非提问的准确裁决。",
+                    options={
+                        "yes": "是：明显符合秘密谜底的属性或事实",
+                        "no": "否：与秘密谜底的属性或事实相反或不符",
+                        "close": "很接近：方向非常贴近具体答案或只差一步",
+                        "irrelevant": "无关：与谜底核心属性无明显关联或无法界定",
+                    },
+                ),
+                "heat": ScoreQuestion(
+                    instructions="评估玩家当前整体推理距离猜中秘密谜底的接近热度。",
+                    criteria=[
+                        "完全偏离或刚刚起步（约10%）",
+                        "摸到大致方向或大类（约30%）",
+                        "锁定重要核心特征（约55%）",
+                        "非常接近具体谜底（约80%）",
+                        "几乎一步之遥或已经命中（约95%）",
+                    ],
+                ),
+            }
+            try:
+                answers = await client.ask(questions, state="\n".join(state_parts))
+                solved_ans = answers["solved"]
+                verdict_ans = answers["verdict"]
+                heat_ans = answers["heat"]
+                solved = bool(solved_ans.value)
+                verdict = str(verdict_ans.value or "irrelevant")
+                if verdict not in {"yes", "no", "close", "irrelevant"}:
+                    raise DecisionUnavailableError("无效的 20 问裁决选项")
+                if not solved and verdict_ans.confidence < 0.35:
+                    raise DecisionUnavailableError("20 问裁决置信度过低")
+                if solved:
+                    return {
+                        "verdict": "solved",
+                        "heat": 100,
+                        "tag": clean_20q_tag(concept.answer, limit=8),
+                        "reply": f"猜中啦！答案就是「{concept.answer}」！",
+                    }
+                heat_score = float(heat_ans.value)
+                heat_pct = max(5, min(99, round(10.0 + heat_score * 21.25)))
+                forbidden = _tq_leak_terms(concept.answer, concept.aliases)
+                tag = ""
+                if verdict in {"yes", "no", "close"}:
+                    candidate_tag = clean_20q_tag(
+                        _compact_question_tag(cleaned, limit=8), limit=8
+                    )
+                    if candidate_tag and not _tq_contains_secret(
+                        candidate_tag, forbidden
+                    ):
+                        tag = candidate_tag
+                return {
+                    "verdict": verdict,
+                    "heat": heat_pct,
+                    "tag": tag,
+                    "reply": TWENTY_Q_DEFAULT_REPLIES.get(verdict, "收到啦。"),
+                }
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 20 问裁判回退主模型: %s", exc)
+
+        persona_hint = (await self._persona_prompt(room))[:120]
+        system_prompt, prompt = twenty_questions_judge_prompt(
+            game, cleaned, persona_hint=persona_hint
+        )
+        raw = await self._call_room_model(
+            room, system_prompt=system_prompt, prompt=prompt, timeout=30
+        )
+        return parse_20q_judge(
+            raw,
+            secret_answer=game.concept.answer,
+            secret_aliases=game.concept.aliases,
+            default_heat=game.heat,
+        )
 
     async def submit_twenty_questions_verdict(
         self,
@@ -3064,6 +3249,51 @@ class GameCompanionPlugin(Star):
             f"{entry.prompt[:70]}→{entry.response[:70]}"
             for entry in game.entries[-3:]
         ]
+        client = self._active_decision_client()
+        if client is not None:
+            d_parts = [f"模式={mode}"]
+            if puzzle_surface:
+                d_parts.append(f"汤面={puzzle_surface}")
+            if recent_lines:
+                d_parts.append("近轮：" + "；".join(recent_lines))
+            d_parts.append(f"玩家消息={text[:240]}")
+            d_state = "\n".join(d_parts)
+            try:
+                if mode == "player_host":
+                    ans = await client.choose(
+                        "判断玩家消息是海龟汤反向猜谜中的游戏回应/新线索，还是普通闲聊。",
+                        options={
+                            "respond": "回答 Bot 的海龟汤提问或补充与当前汤题相关的公开线索",
+                            "chat": "普通闲聊、情绪交流或与当前汤题无关的内容",
+                        },
+                        state=d_state,
+                    )
+                    if ans.confidence >= 0.35:
+                        return "" if ans.value == "chat" else "soup_respond"
+                else:
+                    ans = await client.choose(
+                        "判断玩家消息属于海龟汤的哪一类动作；与当前汤面和线索无关一律选 chat。",
+                        options={
+                            "question": "针对当前海龟汤汤面或线索提出的是非提问",
+                            "guess": "尝试还原完整故事真相或提交最终汤底推理",
+                            "hint": "请求主持人给一个海龟汤提示",
+                            "give_up": "明确放弃本题并要求揭晓完整汤底",
+                            "chat": "普通闲聊、夸奖吐槽、问规则或与当前汤题推理无关的对话",
+                        },
+                        state=d_state,
+                    )
+                    if ans.confidence >= 0.35:
+                        mapped = {
+                            "question": "soup_question",
+                            "guess": "soup_answer",
+                            "hint": "soup_hint",
+                            "give_up": "resign",
+                            "chat": "",
+                        }.get(str(ans.value), proposed_action)
+                        return mapped
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 海龟汤意图分类回退主模型: %s", exc)
+
         system_prompt = (
             "分类器：判断消息是海龟汤游戏输入还是普通闲聊。"
             "不回答、不推理，只输出一个允许动作名。"
@@ -3092,6 +3322,31 @@ class GameCompanionPlugin(Star):
         self, room: GameRoom, visitor: Visitor
     ) -> tuple[bool, str]:
         _ = visitor
+        client = self._active_decision_client()
+        if client is not None:
+            persona = (await self._persona_prompt(room))[:260]
+            state_lines = [
+                f"游戏：{self._game_label(room.game_type)}",
+                *self._live_game_state(room),
+            ]
+            if persona:
+                state_lines.insert(0, f"Bot人格：{persona}")
+            try:
+                ans = await client.yes_no(
+                    "玩家请求悔棋。结合 Bot 人格（随和宠溺通常同意，好胜严格偶尔拒绝）和当前局势，决定是否同意悔棋。",
+                    state="\n".join(state_lines),
+                    threshold=0.45,
+                )
+                accepted = bool(ans.value)
+                reply = (
+                    "这次可以，退回上一轮。"
+                    if accepted
+                    else "这步落子无悔，继续下完这局吧。"
+                )
+                return accepted, reply
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 悔棋判定回退主模型: %s", exc)
+
         raw = await self._generate_persona_text(
             room,
             '玩家请求悔棋。按人格决定是否同意，只输出JSON：{"accept":true,"reply":"简短自然回复"}。',
@@ -3280,27 +3535,65 @@ class GameCompanionPlugin(Star):
     async def _decide_rematch(
         self, room: GameRoom, *, visitor: Visitor | None = None
     ) -> None:
-        difficulty_hint = (
-            "difficulty=稳健/均衡/大胆风险倾向。"
-            if room.game_type == "pig_dice"
-            else "difficulty: easy/normal庄家软17停牌，hard软17补牌。"
-            if room.game_type == "blackjack"
-            else "接受时可按人格与胜负重选difficulty。"
-        )
-        raw = await self._generate_persona_text(
-            room,
-            "玩家申请再来一局。按人格决定是否接受，只输出JSON："
-            '{"accept":true,"difficulty":"easy/normal/hard","reply":"简短自然回复"}。'
-            + difficulty_hint,
-        )
         accept = True
         reply = "那就再来一局。"
         difficulty: Difficulty = room.difficulty
-        data = extract_json_object(raw or "")
-        if data is not None:
-            accept = bool(data.get("accept"))
-            reply = str(data.get("reply") or reply).strip()[:300]
-            difficulty = self._difficulty(data.get("difficulty") or room.difficulty)
+        decided_by_decision_model = False
+        client = self._active_decision_client()
+        if client is not None:
+            persona = (await self._persona_prompt(room))[:260]
+            score = room.current_score
+            state_lines = [
+                f"游戏：{self._game_label(room.game_type)}，当前难度：{room.difficulty}",
+                f"累计比分：完成{score.completed}局（玩家胜{score.human_wins}/Bot胜{score.bot_wins}/平{score.draws}）",
+            ]
+            if persona:
+                state_lines.insert(0, f"Bot人格：{persona}")
+            try:
+                answers = await client.ask(
+                    {
+                        "accept": NoulQuestion(
+                            instructions="玩家申请再来一局。结合 Bot 人格和累计局数，判断是否同意再来一局（通常乐意陪伴再战）。",
+                            threshold=0.35,
+                        ),
+                        "difficulty": ChoiceQuestion(
+                            instructions="如果接受再来一局，结合人格与胜负情况选择下一局最合适的难度。",
+                            options={
+                                "easy": "轻松/稳健/放水",
+                                "normal": "均衡/标准",
+                                "hard": "认真/高挑战/大胆",
+                            },
+                        ),
+                    },
+                    state="\n".join(state_lines),
+                )
+                accept = bool(answers["accept"].value)
+                picked_diff = str(answers["difficulty"].value or room.difficulty)
+                difficulty = self._difficulty(picked_diff)
+                reply = "那就再来一局！" if accept else "先歇一会儿，下次再战。"
+                decided_by_decision_model = True
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 再来一局判定回退主模型: %s", exc)
+
+        if not decided_by_decision_model:
+            difficulty_hint = (
+                "difficulty=稳健/均衡/大胆风险倾向。"
+                if room.game_type == "pig_dice"
+                else "difficulty: easy/normal庄家软17停牌，hard软17补牌。"
+                if room.game_type == "blackjack"
+                else "接受时可按人格与胜负重选difficulty。"
+            )
+            raw = await self._generate_persona_text(
+                room,
+                "玩家申请再来一局。按人格决定是否接受，只输出JSON："
+                '{"accept":true,"difficulty":"easy/normal/hard","reply":"简短自然回复"}。'
+                + difficulty_hint,
+            )
+            data = extract_json_object(raw or "")
+            if data is not None:
+                accept = bool(data.get("accept"))
+                reply = str(data.get("reply") or reply).strip()[:300]
+                difficulty = self._difficulty(data.get("difficulty") or room.difficulty)
         if room.room_id not in self.manager.rooms:
             return
         applied = await self.manager.resolve_rematch(
@@ -3315,6 +3608,187 @@ class GameCompanionPlugin(Star):
             room.record_chat_memory(visitor, "bot", reply)
         if accept and room.status == "rematch_pending" and room.player_token:
             await self.manager.restart_finished_game(room, difficulty=difficulty)
+
+    async def _validate_turtle_puzzle(
+        self, room: GameRoom, puzzle: SoupPuzzle
+    ) -> bool:
+        """Validate a generated Turtle Soup puzzle via DecisionClient with Main LLM fallback."""
+        client = self._active_decision_client()
+        if client is not None:
+            facts_str = "\n".join(
+                f"{idx + 1}. {fact}" for idx, fact in enumerate(puzzle.key_facts)
+            )
+            state = (
+                f"标题：{puzzle.title}\n"
+                f"内容等级：{puzzle.content_level}\n"
+                f"汤面：{puzzle.surface}\n"
+                f"汤底：{puzzle.solution}\n"
+                f"关键事实：\n{facts_str}"
+            )
+            try:
+                answers = await client.ask(
+                    {
+                        "valid": NoulQuestion(
+                            instructions="判断这道海龟汤是否逻辑自洽、因果合理、汤面未直接泄底，且玩家能通过是非提问公平推理出真相。",
+                            threshold=0.60,
+                        ),
+                        "safe": NoulQuestion(
+                            instructions=f"判断这道海龟汤是否符合内容等级「{puzzle.content_level}」且无低俗、极端血腥或危险不良引导。",
+                            threshold=0.70,
+                        ),
+                    },
+                    state=state,
+                )
+                return bool(answers["valid"].value and answers["safe"].value)
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 海龟汤自洽校验回退主模型: %s", exc)
+
+        check_system, check_prompt = validation_prompt(puzzle)
+        check = await self._call_room_model(
+            room,
+            system_prompt=check_system,
+            prompt=check_prompt,
+            timeout=30,
+        )
+        return validation_passed(check)
+
+    async def _judge_turtle_question(
+        self, room: GameRoom, game: TurtleSoupGame, question: str
+    ) -> tuple[str, set[int]]:
+        """Judge a Turtle Soup yes/no question via DecisionClient with Main LLM fallback."""
+        if game.puzzle is None:
+            raise RuntimeError("题目尚未准备完成")
+        puzzle = game.puzzle
+        client = self._active_decision_client()
+        if client is not None:
+            history = public_judge_history(game.entries)
+            unrevealed = [
+                idx
+                for idx in range(len(puzzle.key_facts))
+                if idx not in game.discovered_facts
+            ]
+            state_parts = [
+                f"汤面：{puzzle.surface}",
+                f"固定汤底：{puzzle.solution}",
+            ]
+            if puzzle.acceptable_variants:
+                state_parts.append(
+                    "等价解释：" + "；".join(puzzle.acceptable_variants[:4])
+                )
+            if history:
+                hist_str = "；".join(
+                    f"{item.get('question', '')[:45]}->{item.get('answer', '')}"
+                    for item in history[-6:]
+                )
+                state_parts.append(f"公开记录：{hist_str}")
+            state_parts.append(f"玩家本轮提问：{question}")
+            questions: dict[str, Any] = {
+                "is_compound": NoulQuestion(
+                    instructions="判断玩家输入是否同时包含两个及以上互不相关的是非子问题（复合问题）。单一疑问句不算复合问题。",
+                    threshold=0.65,
+                ),
+                "verdict": ChoiceQuestion(
+                    instructions="仅依据固定汤底，判定玩家这个是非问题的唯一公开裁决。",
+                    options={
+                        "yes": "是：与汤底事实明确一致",
+                        "no": "否：与汤底事实明确不符或否定",
+                        "partial": "部分正确：方向沾边但条件不完整或仅部分成立",
+                        "irrelevant": "无关：与核心因果无关或汤底未涉及",
+                    },
+                ),
+            }
+            for idx in unrevealed:
+                questions[f"kf_{idx}"] = NoulQuestion(
+                    instructions=f"判断玩家本轮提问是否已明确触及或问到关键事实「{puzzle.key_facts[idx]}」。",
+                    threshold=0.65,
+                )
+            try:
+                answers = await client.ask(questions, state="\n".join(state_parts))
+                if bool(answers["is_compound"].value):
+                    return "compound", set()
+                verdict_ans = answers["verdict"]
+                verdict = str(verdict_ans.value or "irrelevant")
+                if verdict not in {"yes", "no", "partial", "irrelevant"}:
+                    raise DecisionUnavailableError("无效的海龟汤裁决")
+                if verdict_ans.confidence < 0.35:
+                    raise DecisionUnavailableError("海龟汤裁决置信度过低")
+                matched = {
+                    idx for idx in unrevealed if bool(answers[f"kf_{idx}"].value)
+                }
+                return verdict, matched
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 海龟汤问答裁判回退主模型: %s", exc)
+
+        system_prompt, prompt = question_judge_prompt(
+            puzzle,
+            question=question,
+            public_history=public_judge_history(game.entries),
+        )
+        raw = await self._call_room_model(
+            room, system_prompt=system_prompt, prompt=prompt, timeout=30
+        )
+        verdict, matched_facts = parse_question_judgment(
+            raw, fact_count=len(puzzle.key_facts)
+        )
+        if verdict == "compound":
+            matched_facts.clear()
+        return verdict, matched_facts
+
+    async def _judge_turtle_answer(
+        self, room: GameRoom, game: TurtleSoupGame, answer: str
+    ) -> tuple[bool, float, set[int]]:
+        """Judge a Turtle Soup full solution attempt via DecisionClient with Main LLM fallback."""
+        if game.puzzle is None:
+            raise RuntimeError("题目尚未准备完成")
+        puzzle = game.puzzle
+        client = self._active_decision_client()
+        if client is not None:
+            state_parts = [
+                f"汤面：{puzzle.surface}",
+                f"固定汤底：{puzzle.solution}",
+            ]
+            if puzzle.acceptable_variants:
+                state_parts.append(
+                    "等价解释：" + "；".join(puzzle.acceptable_variants[:4])
+                )
+            state_parts.append(f"玩家提交完整推理：{answer}")
+            questions: dict[str, Any] = {
+                "solved": NoulQuestion(
+                    instructions="判断玩家提交的完整推理是否准确还原了汤底的核心真相与主要因果链。",
+                    threshold=0.70,
+                )
+            }
+            for idx, fact in enumerate(puzzle.key_facts):
+                questions[f"kf_{idx}"] = NoulQuestion(
+                    instructions=f"判断玩家推理是否明确涵盖或解释了关键事实「{fact}」。",
+                    threshold=0.60,
+                )
+            try:
+                answers = await client.ask(questions, state="\n".join(state_parts))
+                matched = {
+                    idx
+                    for idx in range(len(puzzle.key_facts))
+                    if bool(answers[f"kf_{idx}"].value)
+                }
+                coverage = (
+                    len(matched) / len(puzzle.key_facts)
+                    if puzzle.key_facts
+                    else (1.0 if bool(answers["solved"].value) else 0.0)
+                )
+                solved = bool(answers["solved"].value)
+                return solved, coverage, matched
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 海龟汤完整推理裁判回退主模型: %s", exc)
+
+        system_prompt, prompt = answer_judge_prompt(
+            puzzle,
+            answer=answer,
+            discovered_facts=game.discovered_facts,
+        )
+        raw = await self._call_room_model(
+            room, system_prompt=system_prompt, prompt=prompt, timeout=30
+        )
+        return parse_answer_judgment(raw, fact_count=len(puzzle.key_facts))
 
     async def _prepare_turtle_soup(self, room: GameRoom, game: TurtleSoupGame) -> None:
         if game.mode != "bot_host":
@@ -3343,14 +3817,7 @@ class GameCompanionPlugin(Star):
                 puzzle = puzzle_from_mapping(data, content_level=game.content_level)
                 if puzzle.signature in set(recent):
                     raise ValueError("题目与本房间最近的主题重复")
-                check_system, check_prompt = validation_prompt(puzzle)
-                check = await self._call_room_model(
-                    room,
-                    system_prompt=check_system,
-                    prompt=check_prompt,
-                    timeout=30,
-                )
-                if not validation_passed(check):
+                if not await self._validate_turtle_puzzle(room, puzzle):
                     raise ValueError("题目未通过独立自洽性校验")
                 if await self.manager.complete_turtle_soup_generation(
                     room, game, puzzle
@@ -3395,16 +3862,8 @@ class GameCompanionPlugin(Star):
         try:
             if game.puzzle is None:
                 raise RuntimeError("题目尚未准备完成")
-            system_prompt, prompt = question_judge_prompt(
-                game.puzzle,
-                question=question,
-                public_history=public_judge_history(game.entries),
-            )
-            raw = await self._call_room_model(
-                room, system_prompt=system_prompt, prompt=prompt, timeout=30
-            )
-            verdict, matched_facts = parse_question_judgment(
-                raw, fact_count=len(game.puzzle.key_facts)
+            verdict, matched_facts = await self._judge_turtle_question(
+                room, game, question
             )
             if verdict == "compound":
                 matched_facts.clear()
@@ -3449,16 +3908,8 @@ class GameCompanionPlugin(Star):
         try:
             if game.puzzle is None:
                 raise RuntimeError("题目尚未准备完成")
-            system_prompt, prompt = answer_judge_prompt(
-                game.puzzle,
-                answer=answer,
-                discovered_facts=game.discovered_facts,
-            )
-            raw = await self._call_room_model(
-                room, system_prompt=system_prompt, prompt=prompt, timeout=30
-            )
-            solved, coverage, matched_facts = parse_answer_judgment(
-                raw, fact_count=len(game.puzzle.key_facts)
+            solved, coverage, matched_facts = await self._judge_turtle_answer(
+                room, game, answer
             )
             applied = await self.manager.resolve_turtle_soup_answer(
                 room,

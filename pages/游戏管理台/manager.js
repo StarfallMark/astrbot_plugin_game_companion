@@ -20,6 +20,8 @@
   const settingsFilterEmpty = document.getElementById("settingsFilterEmpty");
   const servicesDock = document.getElementById("servicesDock");
   const servicesCollapse = document.getElementById("servicesCollapse");
+  const latencyPill = document.getElementById("latencyPill");
+  const latencyText = document.getElementById("latencyText");
 
   const gameOptions = [
     ["gomoku", "五子棋"],
@@ -93,6 +95,8 @@
   let isFetchingRooms = false;
   let hasLoadedRoomsOnce = false;
   let perfServerApplied = false;
+  let latencySamples = [];
+  let consecutivePollFailures = 0;
 
   function icons() {
     if (window.lucide?.createIcons) window.lucide.createIcons();
@@ -1270,7 +1274,43 @@
     renderReadinessPills();
   }
 
-  async function loadRooms({ force = false, manual = false } = {}) {
+  function latencyTier(ms) {
+    if (ms < 150) return { cls: "is-good", label: "通畅", toastTone: "success" };
+    if (ms < 450) return { cls: "is-warn", label: "一般", toastTone: "info" };
+    return { cls: "is-slow", label: "较慢", toastTone: "error" };
+  }
+
+  function renderLatencySuccess(rttMs, { announce = false } = {}) {
+    consecutivePollFailures = 0;
+    const ms = Math.max(1, Math.round(Number(rttMs) || 1));
+    latencySamples.push(ms);
+    if (latencySamples.length > 5) latencySamples.shift();
+    const avgMs = Math.round(
+      latencySamples.reduce((sum, val) => sum + val, 0) / latencySamples.length,
+    );
+    const tier = latencyTier(ms);
+    if (latencyPill && latencyText) {
+      latencyPill.className = `latency-pill ${tier.cls}`;
+      latencyText.textContent = `${tier.label} · ${ms}ms`;
+      latencyPill.title = `连接${tier.label} · 当前 ${ms}ms · 近 ${latencySamples.length} 次平均 ${avgMs}ms（点击立即测速刷新）`;
+    }
+    if (announce) {
+      showToast(`连接${tier.label} · 当前 ${ms}ms · 平均 ${avgMs}ms`, tier.toastTone);
+    }
+  }
+
+  function renderLatencyError() {
+    consecutivePollFailures += 1;
+    if (latencyPill && latencyText) {
+      latencyPill.className = "latency-pill is-error";
+      latencyText.textContent = consecutivePollFailures > 1
+        ? `连接波动 (${consecutivePollFailures})`
+        : "连接波动";
+      latencyPill.title = `连接波动（连续失败 ${consecutivePollFailures} 次）· 点击立即重试`;
+    }
+  }
+
+  async function loadRooms({ force = false, manual = false, probeToast = false } = {}) {
     window.clearTimeout(refreshTimer);
     if (!force && isUserInteracting()) {
       const syncPill = document.getElementById("syncPill");
@@ -1281,11 +1321,16 @@
 
     const refreshBtn = document.getElementById("refreshAction");
     if (manual && refreshBtn) refreshBtn.classList.add("is-spinning");
+    if (probeToast && latencyPill) latencyPill.classList.add("is-probing");
     if (isFetchingRooms && !force) return;
     isFetchingRooms = true;
 
     try {
+      await bridge();
+      const startedAt = performance.now();
       const data = await endpoint("GET", "rooms");
+      const rttMs = Math.max(1, Math.round(performance.now() - startedAt));
+      renderLatencySuccess(rttMs, { announce: probeToast });
       rooms = Array.isArray(data.rooms) ? data.rooms : [];
       enabledGames = data.enabled_games || {};
       renderMetrics(data);
@@ -1298,6 +1343,7 @@
       document.getElementById("lastUpdated").textContent = `更新于 ${new Date().toLocaleTimeString()}`;
       refreshTimer = window.setTimeout(() => loadRooms({ force: false }), 2500);
     } catch (error) {
+      renderLatencyError();
       const badge = document.getElementById("serviceBadge");
       badge.textContent = "读取失败";
       badge.className = "service-badge error";
@@ -1307,6 +1353,7 @@
       refreshTimer = window.setTimeout(() => loadRooms({ force: false }), 5000);
     } finally {
       isFetchingRooms = false;
+      if (latencyPill) latencyPill.classList.remove("is-probing");
       if (manual && refreshBtn) {
         window.setTimeout(() => refreshBtn.classList.remove("is-spinning"), 320);
       }
@@ -1819,6 +1866,7 @@
 
   // Event bindings
   document.getElementById("refreshAction").addEventListener("click", () => loadRooms({ force: true, manual: true }));
+  latencyPill?.addEventListener("click", () => loadRooms({ force: true, manual: true, probeToast: true }));
   document.getElementById("perfToggle").addEventListener("click", togglePerfMode);
   document.getElementById("themeToggle").addEventListener("click", toggleTheme);
   document.getElementById("tunnelAction").addEventListener("click", toggleTunnel);

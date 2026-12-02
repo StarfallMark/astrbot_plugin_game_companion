@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -271,7 +272,9 @@ class GameRoomServer:
     async def _health(self, _request: web.Request) -> web.Response:
         return web.json_response(
             {
+                "status": "ok",
                 "ok": True,
+                "ts": round(time.time(), 3),
                 "plugin": "astrbot_plugin_game_companion",
                 "rooms": len(self.manager.rooms),
             },

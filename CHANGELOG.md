@@ -2,6 +2,28 @@
 
 本文件记录游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.6.0 - 2026-12-03
+
+### 新增
+
+- **决策模型原生与直连支持（Jev & `gemini-decision-1`，大幅削减主 LLM Token 消耗）**：
+  - 新增通用三模式 `decision_client.py`（零新增第三方依赖），同时支持 **AstrBot 4.29+ 原生 `context.decision`（`DecisionService`）**、**直连 Gemini Decisions API（`gemini-decision-1`）** 与 **直连 Jev / System One API（`jev-latest`）**；新增 `decision.*` 插件配置组（默认 `enabled=true`、`adapter="auto"`），未配置决策提供商或遇到超时/错误/低置信度时 100% 无感自动回退主大语言模型，且严格屏蔽 `api_key` 防止泄露至房间快照、管理台或日志。
+  - 将全部 **6 类**封闭集合结构化判定卸载至决策模型（单轮全链路实测主 LLM 消耗从 **2,418 → 0 o200k tokens，降幅 100%**）：
+    1. 海龟汤是非问答裁判（`_judge_turtle_question`：单次多头批量判定 `is_compound` + `verdict` + 未揭晓 `kf_<i>` 关键事实）
+    2. 海龟汤完整推理裁判（`_judge_turtle_answer`：`solved` 阈值 `>=0.70` + `kf_<i>` 覆盖率）
+    3. 海龟汤出题独立自洽与安全校验（`_validate_turtle_puzzle`：`valid` + `safe`）
+    4. 海龟汤对话意图分类（`_refine_turtle_chat_action`：`question`/`guess`/`hint`/`give_up`/`chat`）
+    5. 20 问裁判（`_judge_twenty_questions_ask`：单次批量判定 `solved` + `verdict` + 5 档热度评分 `0..100` 且严格防泄底）
+    6. 难度选择（`_choose_difficulty`）与悔棋/再来一局二元决策门（`_decide_ui_undo`、`_decide_rematch`）
+- **实时连接健康与延迟指示器（Player WebUI & 游戏管理台双端统一）**：
+  - 玩家端顶栏 `#connPill` 与管理台顶栏 `#latencyPill` 均复用现有轮询实时测算精确 RTT 与近 5 次滚动均值（零额外 VPS 负载），采用统一四级色标（`<150ms` 翠绿通畅 / `150–449ms` 琥珀一般 / `>=450ms` 绯红较慢 / 断线重连），桌面端/移动端/精简模式零溢出；点击徽标立即探测 `GET /health`（已升级返回 `{"status":"ok","ok":true,"ts":...}` + `Cache-Control: no-store`）并弹出诊断提示。
+
+### 修复
+
+- **修复海龟汤终局「结案揭晓 · 完整汤底」底部截断无法阅读的问题**：终局自动为 `.soup-stage` 启用 `.is-revealed` 顺滑滚动与合理高度分配，并自动滚动定位至完整汤底区域，确保长篇 230+ 字多行汤底与全部 5 条关键事实在 `1440×900`、`1280×720` 与 `390×844` 移动端 100% 完整可读。
+- **修复海龟汤/20 问通过右侧聊天放弃时重复弹出两条 Bot 气泡的问题**：移除冗余的机械提示「好，这一题就先揭晓到这里。」，右侧聊天区仅呈现一条自然温暖的人格化终局回应。
+- **全面验证**：新增 `tests/test_decision_client.py` 与 `tests/test_decision_integration.py`，单元测试增至 **383** 项全部通过，`ruff` 与全部 5 个 JS 文件 `node --check` 零告警，7 项实机浏览器视图与严格 CSP 审计零问题。
+
 ## 0.5.1 - 2026-12-02
 
 ### 修复与体验优化

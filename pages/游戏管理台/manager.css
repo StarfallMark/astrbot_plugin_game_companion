@@ -201,6 +201,7 @@ html.is-theme-transitioning body,
 html.is-theme-transitioning .manager-header,
 html.is-theme-transitioning .manager-tabs,
 html.is-theme-transitioning .manager-tab,
+html.is-theme-transitioning .latency-pill,
 html.is-theme-transitioning .sync-pill,
 html.is-theme-transitioning .metric-card,
 html.is-theme-transitioning .services-dock,
@@ -746,7 +747,88 @@ h2 {
 .sync-meta {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+.latency-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid var(--gc-border);
+  border-radius: var(--gc-radius-pill);
+  background: var(--gc-surface);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: var(--gc-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition:
+    transform 180ms var(--gc-ease),
+    background-color 180ms var(--gc-ease),
+    border-color 180ms var(--gc-ease),
+    color 180ms var(--gc-ease),
+    box-shadow 180ms var(--gc-ease);
+}
+
+.latency-pill:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--gc-border-strong);
+  box-shadow: 0 6px 16px rgba(2, 8, 12, 0.22);
+}
+
+.latency-pill:active:not(:disabled) {
+  transform: translateY(0) scale(0.982);
+}
+
+.latency-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--gc-muted);
+}
+
+.latency-pill.is-good {
+  border-color: rgba(34, 197, 139, 0.32);
+  background: var(--gc-accent-soft);
+  color: var(--gc-accent);
+}
+
+.latency-pill.is-good .latency-dot {
+  background: var(--gc-accent);
+  box-shadow: 0 0 0 0 var(--gc-accent-glow);
+  animation: gc-pulse-ring 2.2s infinite;
+}
+
+.latency-pill.is-warn {
+  border-color: rgba(240, 185, 91, 0.34);
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+}
+
+.latency-pill.is-warn .latency-dot {
+  background: var(--gc-gold);
+}
+
+.latency-pill.is-slow,
+.latency-pill.is-error {
+  border-color: rgba(240, 106, 96, 0.36);
+  background: var(--gc-danger-soft);
+  color: var(--gc-danger);
+}
+
+.latency-pill.is-slow .latency-dot,
+.latency-pill.is-error .latency-dot {
+  background: var(--gc-danger);
+}
+
+.latency-pill.is-probing {
+  opacity: 0.78;
 }
 
 .sync-pill {
@@ -3103,7 +3185,7 @@ dialog footer {
   }
 
   .sync-meta {
-    justify-content: flex-end;
+    justify-content: space-between;
   }
 
   .metrics {
@@ -3232,6 +3314,7 @@ html[data-perf="lite"] .ambient-backdrop {
 
 html[data-perf="lite"] .manager-header,
 html[data-perf="lite"] .manager-tabs,
+html[data-perf="lite"] .latency-pill,
 html[data-perf="lite"] .metric-card,
 html[data-perf="lite"] .services-dock,
 html[data-perf="lite"] .filter-pills,
@@ -3265,7 +3348,8 @@ html[data-perf="lite"] .manager-tab.active::after {
 
 html[data-perf="lite"] .metric-card:hover,
 html[data-perf="lite"] .room-card:hover,
-html[data-perf="lite"] .service-card:hover {
+html[data-perf="lite"] .service-card:hover,
+html[data-perf="lite"] .latency-pill:hover {
   transform: none;
 }
 

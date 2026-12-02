@@ -83,6 +83,27 @@ def test_config_defaults_match_product_contract() -> None:
     assert schema["fate_roulette"]["items"]["starting_hp"]["default"] == 4
     assert schema["ludo"]["items"]["planes_per_side"]["default"] == 2
     assert schema["truth_or_dare"]["items"]["default_tier"]["default"] == "chill"
+    decision = schema["decision"]["items"]
+    assert decision["enabled"]["default"] is True
+    assert decision["adapter"]["default"] == "auto"
+    assert decision["adapter"]["type"] == "string"
+    assert decision["adapter"]["options"] == [
+        "auto",
+        "astrbot",
+        "gemini_decision",
+        "system_one",
+    ]
+    assert decision["provider_id"]["default"] == ""
+    assert decision["api_base"]["default"] == ""
+    assert decision["api_key"]["default"] == ""
+    assert decision["model"]["default"] == ""
+    assert decision["timeout_seconds"]["default"] == 6
+    assert decision["proxy"]["default"] == ""
+    # Guard against unsupported AstrBot schema field type "select"
+    for section in schema.values():
+        assert section.get("type") != "select"
+        for field in (section.get("items") or {}).values():
+            assert field.get("type") != "select"
 
 
 def test_metadata_registers_default_management_page() -> None:
@@ -93,7 +114,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.5.1"
+    assert metadata["version"] == "0.6.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

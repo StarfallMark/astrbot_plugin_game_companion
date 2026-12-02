@@ -52,8 +52,12 @@
       </div>
 
       <div class="topbar-right">
+        <button id="connPill" class="conn-pill is-connecting" type="button" title="点击立即测速" aria-label="连接状态与延迟，点击立即测速" aria-live="polite">
+          <span id="connectionDot" class="connection-dot" aria-hidden="true"></span>
+          <span id="connFullText" class="conn-full-text">连接中…</span>
+          <span id="connShortText" class="conn-short-text" aria-hidden="true">连接中</span>
+        </button>
         <div class="room-state" aria-live="polite">
-          <span id="connectionDot" class="connection-dot"></span>
           <span id="roomStatus" class="room-status-text">正在进入房间</span>
           <button id="roomIdCopy" class="room-code-btn" type="button" title="点击复制房间编号" aria-label="复制房间编号">
             <code id="roomId"></code>

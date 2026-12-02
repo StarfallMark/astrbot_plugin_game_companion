@@ -552,6 +552,68 @@
       }
     }
   },
+  "decision": {
+    "description": "决策模型加速（Jev / gemini-decision-1）",
+    "type": "object",
+    "hint": "可选将海龟汤问答裁判、20问裁判、难度选择、悔棋/再来一局判定与意图分类卸载至超轻量决策模型（0 主模型输出 Token）；未配置决策提供商或密钥时自动无感回退主大语言模型。",
+    "items": {
+      "enabled": {
+        "description": "启用决策模型卸载",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后在检测到可用决策提供商或直连密钥时自动加速结构化判定；未配置时自动静默回退主模型。"
+      },
+      "adapter": {
+        "description": "决策模型接入方式",
+        "type": "string",
+        "default": "auto",
+        "options": ["auto", "astrbot", "gemini_decision", "system_one"],
+        "labels": [
+          "自动（优先 AstrBot 决策提供商）",
+          "仅 AstrBot 决策提供商",
+          "直连 Gemini Decisions (gemini-decision-1)",
+          "直连 Jev / System One"
+        ],
+        "hint": "auto 优先使用 AstrBot 4.29+ 原生决策提供商，未配置时再尝试下方直连密钥。"
+      },
+      "provider_id": {
+        "description": "AstrBot 决策提供商 ID",
+        "type": "string",
+        "default": "",
+        "hint": "可选；留空使用 AstrBot 默认决策提供商（支持 Jev 与 Gemini Decision）。"
+      },
+      "api_base": {
+        "description": "直连 API 地址",
+        "type": "string",
+        "default": "",
+        "hint": "可选；留空时 Gemini Decision 默认 https://generativelanguage.googleapis.com/v1beta/decisions，Jev 默认 https://api.typesafe.ai/v1/systemone。"
+      },
+      "api_key": {
+        "description": "直连 API 密钥",
+        "type": "string",
+        "default": "",
+        "hint": "可选；仅本地请求使用，绝不会暴露到房间状态、管理台或日志中。"
+      },
+      "model": {
+        "description": "直连模型名称",
+        "type": "string",
+        "default": "",
+        "hint": "可选；留空时 Gemini Decision 默认 gemini-decision-1，Jev 默认 jev-latest。"
+      },
+      "timeout_seconds": {
+        "description": "请求超时时间（秒）",
+        "type": "int",
+        "default": 6,
+        "hint": "范围 2-30；超时将自动无感回退至主大语言模型。"
+      },
+      "proxy": {
+        "description": "直连 HTTP 代理",
+        "type": "string",
+        "default": "",
+        "hint": "可选；留空时继承系统 HTTPS_PROXY / HTTP_PROXY 环境变量。"
+      }
+    }
+  },
   "memory": {
     "description": "陪伴记忆",
     "type": "object",
