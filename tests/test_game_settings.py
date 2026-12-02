@@ -39,6 +39,12 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "battleship",
         "mastermind",
         "twenty_questions",
+        "fate_roulette",
+        "ludo",
+        "liars_bar",
+        "old_maid",
+        "custom_board",
+        "truth_or_dare",
         "turtle_soup",
         "pig_dice",
         "draw_guess",
@@ -59,6 +65,12 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
     tq_fields = {item["key"]: item for item in games["twenty_questions"]["fields"]}
     assert tq_fields["max_questions"]["value"] == 20
     assert tq_fields["max_hints"]["value"] == 3
+    fr_fields = {item["key"]: item for item in games["fate_roulette"]["fields"]}
+    assert fr_fields["starting_hp"]["value"] == 4
+    ludo_fields = {item["key"]: item for item in games["ludo"]["fields"]}
+    assert ludo_fields["planes_per_side"]["value"] == 2
+    tod_fields = {item["key"]: item for item in games["truth_or_dare"]["fields"]}
+    assert tod_fields["default_tier"]["value"] == "chill"
 
 
 @pytest.mark.asyncio
@@ -87,6 +99,9 @@ async def test_validated_settings_persist_and_apply_without_reloading_plugin() -
                     "max_questions": 15,
                     "max_hints": 2,
                 },
+                "fate_roulette": {"enabled": True, "starting_hp": 5},
+                "ludo": {"enabled": True, "planes_per_side": 3},
+                "truth_or_dare": {"enabled": True, "default_tier": "sweet"},
             }
         }
     )
@@ -107,6 +122,9 @@ async def test_validated_settings_persist_and_apply_without_reloading_plugin() -
     assert plugin.manager.liars_dice_ones_wild is False
     assert plugin.manager.twenty_questions_max_questions == 15
     assert plugin.manager.twenty_questions_max_hints == 2
+    assert plugin.manager.fate_roulette_starting_hp == 5
+    assert plugin.manager.ludo_planes_per_side == 3
+    assert plugin.manager.truth_or_dare_default_tier == "sweet"
 
 
 @pytest.mark.asyncio
@@ -169,6 +187,9 @@ async def test_accepted_blackjack_rematch_starts_a_new_round_in_the_same_room(
         {"games": {"turtle_soup": {"content_level": "invalid"}}},
         {"games": {"liars_dice": {"starting_dice": 2}}},
         {"games": {"twenty_questions": {"max_questions": 31}}},
+        {"games": {"fate_roulette": {"starting_hp": 7}}},
+        {"games": {"ludo": {"planes_per_side": 5}}},
+        {"games": {"truth_or_dare": {"default_tier": "nsfw"}}},
         {"games": {"gomoku": {"enabled": "yes"}}},
         {"games": {"unknown": {"enabled": True}}},
     ],

@@ -284,10 +284,13 @@
         else if (own?.result === "win") { tier = "victory"; headline = "击败庄家 · 牌局胜利！"; }
         else if (own?.result === "push") { tier = "draw"; headline = "点数持平 · 平局"; }
         else { tier = "defeat"; headline = "庄家胜出 · 下局再战"; }
-      } else if (["pig_dice", "liars_dice", "battleship", "mastermind"].includes(type)) {
+      } else if (["pig_dice", "liars_dice", "battleship", "mastermind", "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board"].includes(type)) {
         if (game.winner === "human") { tier = "victory"; headline = "精彩绝伦 · 赢得对局！"; }
         else if (game.winner === "bot") { tier = "defeat"; headline = "Bot 险胜 · 下局翻盘"; }
         else { tier = "draw"; headline = "势均力敌 · 平局"; }
+      } else if (type === "truth_or_dare") {
+        tier = "victory";
+        headline = "真心相印 · 圆满收场！";
       }
       return { tier, headline, subline };
     }
@@ -305,10 +308,12 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Snapshot live Canvas for 5 board games + Draw & Guess
-      if (["gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess"].includes(type)) {
+      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo
+      if (["gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess", "ludo"].includes(type)) {
         const srcCanvas = type === "draw_guess"
           ? document.getElementById("drawCanvas")
+          : type === "ludo"
+          ? document.getElementById("ludoCanvas")
           : document.getElementById("board");
         if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
           const pad = 22;
@@ -441,6 +446,92 @@
         ctx.font = '700 20px "PingFang SC", sans-serif';
         ctx.fillText("玩家得分", boxX + boxW * 0.3, boxY + 286);
         ctx.fillText("Bot 得分", boxX + boxW * 0.7, boxY + 286);
+      } else if (type === "fate_roulette") {
+        // Revolving chamber emblem + HP standoff
+        const cx = boxX + boxW / 2;
+        const cy = boxY + 178;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 82, 0, Math.PI * 2);
+        ctx.fillStyle = "#101e26";
+        ctx.fill();
+        ctx.strokeStyle = "#f0b95b";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        for (let i = 0; i < 8; i += 1) {
+          const ang = (Math.PI * 2 * i) / 8;
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(ang) * 50, cy + Math.sin(ang) * 50, 13, 0, Math.PI * 2);
+          ctx.fillStyle = i < Number(game.live_remaining || 0) ? "#ef4444" : "#38bdf8";
+          ctx.fill();
+        }
+        ctx.fillStyle = "#22c58b";
+        ctx.font = '800 32px "JetBrains Mono", monospace';
+        ctx.fillText(`你的生命 ${game.human_hp ?? 0}/${game.max_hp ?? 4}`, boxX + boxW * 0.28, boxY + 345);
+        ctx.fillStyle = "#f06a60";
+        ctx.fillText(`Bot 生命 ${game.bot_hp ?? 0}/${game.max_hp ?? 4}`, boxX + boxW * 0.72, boxY + 345);
+      } else if (type === "liars_bar") {
+        // Gilded saloon target rank medallion + 6-chamber survival tallies
+        const cx = boxX + boxW / 2;
+        const cy = boxY + 165;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 74, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(240, 185, 91, 0.16)";
+        ctx.fill();
+        ctx.strokeStyle = "#f0b95b";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.fillStyle = "#f0b95b";
+        ctx.font = '900 72px "Songti SC", Georgia, serif';
+        ctx.fillText(String(game.target_rank || "Q"), cx, cy + 4);
+        ctx.fillStyle = textMain;
+        ctx.font = '700 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`命运转轮 · 你 ${game.human_triggers ?? 0}/6  vs  Bot ${game.bot_triggers ?? 0}/6`, cx, boxY + 320);
+        ctx.fillStyle = textMuted;
+        ctx.font = '600 20px "PingFang SC", sans-serif';
+        ctx.fillText(`共激战 ${game.round_number || 1} 轮 · 桌面牌堆 ${game.pile_count || 0} 张`, cx, boxY + 365);
+      } else if (type === "old_maid") {
+        ctx.fillStyle = "#a855f7";
+        ctx.font = '800 74px "PingFang SC", sans-serif';
+        ctx.fillText("👻", boxX + boxW / 2, boxY + 150);
+        ctx.fillStyle = textMain;
+        ctx.font = '800 32px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`累计消除 ${game.pairs_discarded ?? 0} 对手牌`, boxX + boxW / 2, boxY + 258);
+        ctx.fillStyle = textMuted;
+        ctx.font = '600 22px "PingFang SC", sans-serif';
+        ctx.fillText(game.winner === "human" ? "成功脱手，把鬼牌稳稳留给了 Bot！" : "最后一张鬼牌落在了自己手里～", boxX + boxW / 2, boxY + 322);
+      } else if (type === "custom_board") {
+        const size = Math.max(1, Number(game.board_size || (game.cells || []).length || 28));
+        ctx.fillStyle = "#f0b95b";
+        ctx.font = '800 34px "Songti SC", "PingFang SC", serif';
+        ctx.fillText(game.template_name || "自定义冒险棋", boxX + boxW / 2, boxY + 125);
+        // Mini 28-dot progress track
+        const barX = boxX + 70;
+        const barW = boxW - 140;
+        host.roundedRectPath(ctx, barX, boxY + 215, barW, 22, 11);
+        ctx.fillStyle = "rgba(148, 198, 178, 0.2)";
+        ctx.fill();
+        const hRatio = Math.min(1, (Number(game.human_pos || 0) + 1) / size);
+        host.roundedRectPath(ctx, barX, boxY + 215, Math.max(22, barW * hRatio), 22, 11);
+        ctx.fillStyle = "#22c58b";
+        ctx.fill();
+        ctx.fillStyle = textMain;
+        ctx.font = '700 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`最终落点：你 第 ${Number(game.human_pos || 0) + 1} 格 · Bot 第 ${Number(game.bot_pos || 0) + 1} 格（共 ${size} 格）`, boxX + boxW / 2, boxY + 305);
+      } else if (type === "truth_or_dare") {
+        const tierNames = { chill: "轻松破冰", fun: "趣味脑洞", sweet: "轻甜心动", custom: "专属自定义" };
+        ctx.fillStyle = "#f472b6";
+        ctx.font = '800 32px "Songti SC", "PingFang SC", serif';
+        ctx.fillText(`真心话大冒险 · ${tierNames[game.tier] || "伴侣派对"}`, boxX + boxW / 2, boxY + 130);
+        ctx.fillStyle = "#22c58b";
+        ctx.font = '900 66px "JetBrains Mono", monospace';
+        ctx.fillText(String(game.completed_human ?? 0), boxX + boxW * 0.3, boxY + 245);
+        ctx.fillStyle = "#f0b95b";
+        ctx.fillText(String(game.completed_bot ?? 0), boxX + boxW * 0.7, boxY + 245);
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 20px "PingFang SC", sans-serif';
+        ctx.fillText("你完成打卡", boxX + boxW * 0.3, boxY + 308);
+        ctx.fillText("Bot 完成打卡", boxX + boxW * 0.7, boxY + 308);
+        ctx.fillText(`共 ${game.round_number || 1} 轮 · 跳过 ${game.skipped || 0} 次`, boxX + boxW / 2, boxY + 372);
       } else {
         // Turtle Soup / 20 Questions literary dossier centerpiece
         const title = type === "turtle_soup"
@@ -609,7 +700,7 @@
       ctx.textAlign = "center";
       ctx.fillStyle = textMuted;
       ctx.font = '600 15px "JetBrains Mono", monospace';
-      ctx.fillText("AstrBot Game Companion · v0.4.0", W / 2, H - 62);
+      ctx.fillText("AstrBot Game Companion · v0.5.0", W / 2, H - 62);
 
       // Restore replay scrub position if needed
       if (wasScrubbed) {
@@ -701,7 +792,7 @@
         const strong = document.createElement("strong");
         strong.textContent = "绑定 QQ 身份后解锁个人战绩墙";
         const p = document.createElement("p");
-        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 13 款游戏的胜率、最高连胜并解锁 16 枚专属成就徽章！";
+        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 19 款游戏的胜率、最高连胜并解锁 22 枚专属成就徽章！";
         empty.append(icon, strong, p);
         body.appendChild(empty);
         host.icons();
@@ -718,7 +809,7 @@
         { label: "累计对局", value: `${p.total_games ?? 0} 局`, cls: "" },
         { label: "综合胜率", value: `${Math.round(Number(p.win_rate || 0))}%`, cls: "accent" },
         { label: "最高连胜", value: `${p.best_win_streak ?? 0} 连胜`, cls: "gold" },
-        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 16}`, cls: "gold" },
+        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 22}`, cls: "gold" },
       ].forEach((item) => {
         const card = document.createElement("div");
         card.className = `profile-kpi ${item.cls}`;
@@ -731,13 +822,14 @@
       });
       body.appendChild(kpis);
 
-      // Per-Game Breakdown (all 13 games)
+      // Per-Game Breakdown (all 19 games)
+      const totalCatalog = Object.keys(p.per_game || {}).length || 19;
       const gamesSec = document.createElement("section");
       gamesSec.className = "profile-section";
       const gamesHead = document.createElement("div");
       gamesHead.className = "profile-section-head";
       const h3g = document.createElement("h3");
-      h3g.textContent = `全游戏战绩分布（已体验 ${p.distinct_games_played ?? 0} / 13 款）`;
+      h3g.textContent = `全游戏战绩分布（已体验 ${p.distinct_games_played ?? 0} / ${totalCatalog} 款）`;
       gamesHead.appendChild(h3g);
       const gamesGrid = document.createElement("div");
       gamesGrid.className = "profile-games-grid";

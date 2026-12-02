@@ -33,6 +33,12 @@ ALL_GAME_TYPES: tuple[str, ...] = (
     "turtle_soup",
     "twenty_questions",
     "draw_guess",
+    "fate_roulette",
+    "ludo",
+    "liars_bar",
+    "old_maid",
+    "custom_board",
+    "truth_or_dare",
 )
 
 GAME_LABELS: dict[str, str] = {
@@ -49,6 +55,12 @@ GAME_LABELS: dict[str, str] = {
     "turtle_soup": "海龟汤",
     "twenty_questions": "20问",
     "draw_guess": "你画我猜",
+    "fate_roulette": "命运轮盘",
+    "ludo": "飞行棋",
+    "liars_bar": "骗子酒馆",
+    "old_maid": "抽鬼牌",
+    "custom_board": "自定义冒险棋",
+    "truth_or_dare": "真心话大冒险",
 }
 
 _VALID_OUTCOMES = frozenset({"win", "loss", "draw"})
@@ -74,6 +86,16 @@ def _game_wins(record: dict[str, Any], game_type: str) -> int:
     if not isinstance(entry, dict):
         return 0
     return int(entry.get("wins") or 0)
+
+
+def _game_played(record: dict[str, Any], game_type: str) -> int:
+    per_game = record.get("per_game")
+    if not isinstance(per_game, dict):
+        return 0
+    entry = per_game.get(game_type)
+    if not isinstance(entry, dict):
+        return 0
+    return int(entry.get("played") or 0)
 
 
 def _distinct_games(record: dict[str, Any]) -> int:
@@ -221,6 +243,55 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
         icon="heart-handshake",
         tier="gold",
         check=lambda rec, _flags: _game_wins(rec, "twenty_questions") >= 1,
+    ),
+    # v0.5.0 signature per-game badges (6)
+    BadgeDefinition(
+        id="fate_survivor",
+        name="命运主宰",
+        desc="在命运轮盘中赢得对决",
+        icon="crosshair",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "fate_roulette") >= 1,
+    ),
+    BadgeDefinition(
+        id="ludo_ace",
+        name="王牌机长",
+        desc="在飞行棋中率先全机抵达终点",
+        icon="plane",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "ludo") >= 1,
+    ),
+    BadgeDefinition(
+        id="liars_bar_shark",
+        name="酒馆赌王",
+        desc="在骗子酒馆中赢得对决",
+        icon="wine",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "liars_bar") >= 1,
+    ),
+    BadgeDefinition(
+        id="ghost_dodger",
+        name="捉鬼大师",
+        desc="在抽鬼牌中成功脱手获胜",
+        icon="ghost",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "old_maid") >= 1,
+    ),
+    BadgeDefinition(
+        id="custom_architect",
+        name="规则造物主",
+        desc="完成一局自定义冒险棋",
+        icon="blocks",
+        tier="silver",
+        check=lambda rec, _flags: _game_played(rec, "custom_board") >= 1,
+    ),
+    BadgeDefinition(
+        id="truth_heart",
+        name="真心相印",
+        desc="完成一局真心话大冒险",
+        icon="heart",
+        tier="gold",
+        check=lambda rec, _flags: _game_played(rec, "truth_or_dare") >= 1,
     ),
 )
 

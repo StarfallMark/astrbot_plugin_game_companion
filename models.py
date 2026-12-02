@@ -9,13 +9,19 @@ from typing import Literal
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
 from .connect4 import Connect4Game
+from .custom_board import CustomBoardGame
 from .draw_guess import DrawGuessGame
+from .fate_roulette import FateRouletteGame
 from .gomoku import Difficulty, GomokuGame
+from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
+from .ludo import LudoGame
 from .mastermind import MastermindGame
+from .old_maid import OldMaidGame
 from .othello import OthelloGame
 from .pig_dice import PigDiceGame
 from .tictactoe import TicTacToeGame
+from .truth_or_dare import TruthOrDareGame
 from .turtle_soup import TurtleSoupGame
 from .twenty_questions import TwentyQuestionsGame, TwentyQuestionsMode
 from .xiangqi import XiangqiGame
@@ -31,6 +37,12 @@ GameType = Literal[
     "battleship",
     "mastermind",
     "twenty_questions",
+    "fate_roulette",
+    "ludo",
+    "liars_bar",
+    "old_maid",
+    "custom_board",
+    "truth_or_dare",
     "turtle_soup",
     "pig_dice",
     "draw_guess",
@@ -207,6 +219,12 @@ class GameRoom:
         | BattleshipGame
         | MastermindGame
         | TwentyQuestionsGame
+        | FateRouletteGame
+        | LudoGame
+        | LiarsBarGame
+        | OldMaidGame
+        | CustomBoardGame
+        | TruthOrDareGame
         | TurtleSoupGame
         | PigDiceGame
         | DrawGuessGame
@@ -224,6 +242,12 @@ class GameRoom:
             "battleship": GameScore(),
             "mastermind": GameScore(),
             "twenty_questions": GameScore(),
+            "fate_roulette": GameScore(),
+            "ludo": GameScore(),
+            "liars_bar": GameScore(),
+            "old_maid": GameScore(),
+            "custom_board": GameScore(),
+            "truth_or_dare": GameScore(),
             "turtle_soup": GameScore(),
             "pig_dice": GameScore(),
             "draw_guess": GameScore(),
@@ -483,7 +507,15 @@ class GameRoom:
                     )
                 )
                 if isinstance(
-                    self.game, (LiarsDiceGame, BattleshipGame, MastermindGame)
+                    self.game,
+                    (
+                        LiarsDiceGame,
+                        BattleshipGame,
+                        MastermindGame,
+                        FateRouletteGame,
+                        LiarsBarGame,
+                        OldMaidGame,
+                    ),
                 )
                 else self.game.snapshot()
                 if self.game
@@ -557,6 +589,12 @@ class GameRoom:
             "connect4_progress": self._connect4_progress(),
             "mastermind_progress": self._mastermind_progress(),
             "twenty_questions_progress": self._twenty_questions_progress(),
+            "fate_roulette_progress": self._fate_roulette_progress(),
+            "ludo_progress": self._ludo_progress(),
+            "liars_bar_progress": self._liars_bar_progress(),
+            "old_maid_progress": self._old_maid_progress(),
+            "custom_board_progress": self._custom_board_progress(),
+            "truth_or_dare_progress": self._truth_or_dare_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -722,4 +760,81 @@ class GameRoom:
             "heat": self.game.heat,
             "solved": self.game.solved,
             "gave_up": self.game.gave_up,
+        }
+
+    def _fate_roulette_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, FateRouletteGame):
+            return None
+        return {
+            "round_number": self.game.round_number,
+            "phase": self.game.phase,
+            "turn": self.game.turn,
+            "human_hp": self.game.human_hp,
+            "bot_hp": self.game.bot_hp,
+            "max_hp": self.game.max_hp,
+            "shells_remaining": self.game.shells_remaining,
+            "live_remaining": self.game.live_remaining,
+            "blank_remaining": self.game.blank_remaining,
+        }
+
+    def _ludo_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, LudoGame):
+            return None
+        return {
+            "turn": self.game.turn,
+            "planes_per_side": self.game.planes_per_side,
+            "human_finished": self.game.human_finished_count,
+            "bot_finished": self.game.bot_finished_count,
+            "last_roll": self.game.current_roll,
+        }
+
+    def _liars_bar_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, LiarsBarGame):
+            return None
+        return {
+            "round_number": self.game.round_number,
+            "phase": self.game.phase,
+            "target_rank": self.game.target_rank,
+            "human_card_count": len(self.game.human_hand),
+            "bot_card_count": len(self.game.bot_hand),
+            "human_triggers": self.game.human_triggers,
+            "bot_triggers": self.game.bot_triggers,
+            "pile_count": self.game.pile_count,
+        }
+
+    def _old_maid_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, OldMaidGame):
+            return None
+        return {
+            "turn": self.game.turn,
+            "human_card_count": len(self.game.human_hand),
+            "bot_card_count": len(self.game.bot_hand),
+            "pairs_discarded": self.game.pairs_discarded,
+            "finished": self.game.finished,
+        }
+
+    def _custom_board_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, CustomBoardGame):
+            return None
+        return {
+            "template_name": self.game.template_name,
+            "board_size": self.game.board_size,
+            "turn": self.game.turn,
+            "human_pos": self.game.human_pos,
+            "bot_pos": self.game.bot_pos,
+            "finished": self.game.finished,
+        }
+
+    def _truth_or_dare_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, TruthOrDareGame):
+            return None
+        return {
+            "tier": self.game.tier,
+            "phase": self.game.phase,
+            "round_number": self.game.round_number,
+            "current_target": self.game.current_target,
+            "current_kind": self.game.current_kind,
+            "completed_human": self.game.completed_human,
+            "completed_bot": self.game.completed_bot,
+            "skipped": self.game.skipped,
         }

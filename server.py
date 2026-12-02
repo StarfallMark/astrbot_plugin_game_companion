@@ -18,7 +18,13 @@ class GameRoomServer:
     """Serve the mobile game UI without sharing AstrBot's dashboard port."""
 
     REQUIRED_ASSETS = {"index.html", "app.css", "app.js", "lucide.min.js"}
-    ASSETS = REQUIRED_ASSETS | {"games_v4.js", "features_v4.js", "v4.css"}
+    ASSETS = REQUIRED_ASSETS | {
+        "games_v4.js",
+        "features_v4.js",
+        "v4.css",
+        "games_v5.js",
+        "v5.css",
+    }
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"
 
@@ -140,6 +146,46 @@ class GameRoomServer:
         app.router.add_post(
             "/api/room/{access_token}/twenty_questions/give_up",
             self._twenty_questions_give_up,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/fate_roulette/action",
+            self._fate_roulette_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/ludo/action",
+            self._ludo_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/liars_bar/action",
+            self._liars_bar_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/old_maid/action",
+            self._old_maid_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/custom_board/action",
+            self._custom_board_action,
+        )
+        app.router.add_get(
+            "/api/room/{access_token}/custom_board/templates",
+            self._custom_board_templates_get,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/custom_board/templates",
+            self._custom_board_templates_post,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/truth_or_dare/action",
+            self._truth_or_dare_action,
+        )
+        app.router.add_get(
+            "/api/room/{access_token}/truth_or_dare/decks",
+            self._truth_or_dare_decks_get,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/truth_or_dare/decks",
+            self._truth_or_dare_decks_post,
         )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
@@ -506,6 +552,251 @@ class GameRoomServer:
         visitor_token = str(payload.get("visitor_token") or "")
         await self.manager.resign(room, visitor_token=visitor_token)
         return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _fate_roulette_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        slot_index = payload.get("slot_index")
+        result = await self.manager.player_fate_roulette_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            target=str(payload.get("target") or ""),
+            slot_index=int(slot_index) if slot_index is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _ludo_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        plane_index = payload.get("plane_index")
+        result = await self.manager.player_ludo_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            plane_index=int(plane_index) if plane_index is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _liars_bar_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.player_liars_bar_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            card_indices=payload.get("card_indices"),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _old_maid_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        slot_index = payload.get("slot_index")
+        result = await self.manager.player_old_maid_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            slot_index=int(slot_index) if slot_index is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _custom_board_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        cell_index = payload.get("index")
+        cell_value = payload.get("value")
+        result = await self.manager.player_custom_board_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            preset_id=str(payload.get("preset_id") or ""),
+            template=payload.get("template"),
+            index=int(cell_index) if cell_index is not None else None,
+            title=str(payload.get("title") or ""),
+            text=str(payload.get("text") or ""),
+            effect=str(payload.get("effect") or "none"),
+            value=int(cell_value) if cell_value is not None else 0,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _custom_board_templates_get(self, request: web.Request) -> web.Response:
+        room = self._room(request)
+        visitor_token = str(request.query.get("visitor_token") or "")
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        store = getattr(self.plugin, "custom_board_store", None)
+        presets = store.list_presets() if store is not None else []
+        if not visitor.identity_confirmed or not visitor.qq:
+            return self._response(
+                {"bound": False, "presets": presets, "templates": []}
+            )
+        templates = store.list_templates(visitor.qq) if store is not None else []
+        return self._response(
+            {"bound": True, "presets": presets, "templates": templates}
+        )
+
+    async def _custom_board_templates_post(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        if not visitor.identity_confirmed or not visitor.qq:
+            raise PermissionError("绑定 QQ 身份后才能保存、导入或删除自定义棋盘模板")
+        store = getattr(self.plugin, "custom_board_store", None)
+        if store is None:
+            raise RuntimeError("自定义棋盘存储暂不可用")
+        action = str(payload.get("action") or "").strip().lower()
+        saved = None
+        deleted = False
+        if action == "save":
+            saved = store.save_template(visitor.qq, payload.get("template") or {})
+        elif action == "import":
+            saved = store.import_template(visitor.qq, payload.get("template") or {})
+        elif action == "delete":
+            deleted = store.delete_template(
+                visitor.qq, str(payload.get("template_id") or "")
+            )
+        else:
+            raise ValueError("模板操作只能是 save、import 或 delete")
+        return self._response(
+            {
+                "bound": True,
+                "saved": saved,
+                "template": saved,
+                "deleted": deleted,
+                "presets": store.list_presets(),
+                "templates": store.list_templates(visitor.qq),
+            }
+        )
+
+    async def _truth_or_dare_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        action_name = str(payload.get("action") or "").strip().lower()
+        tier_name = str(payload.get("tier") or "").strip().lower()
+        custom_cards = None
+        deck_id = str(payload.get("deck_id") or "").strip()
+        if deck_id:
+            visitor = await self.manager.heartbeat(room, visitor_token)
+            store = getattr(self.plugin, "truth_or_dare_store", None)
+            if (
+                store is not None
+                and visitor.identity_confirmed
+                and visitor.qq
+            ):
+                decks = store.list_decks(visitor.qq)
+                matched = next((d for d in decks if d.get("id") == deck_id), None)
+                if matched is not None:
+                    custom_cards = {
+                        "id": str(matched.get("id") or ""),
+                        "name": str(matched.get("name") or ""),
+                        "truths": list(matched.get("truths") or []),
+                        "dares": list(matched.get("dares") or []),
+                    }
+        elif isinstance(payload.get("custom_cards"), dict):
+            custom_cards = payload.get("custom_cards")
+        elif (
+            action_name == "set_tier"
+            and tier_name in {"custom", "纯自定义", "自定义"}
+            and room.game is not None
+            and not getattr(room.game, "custom_truths", None)
+            and not getattr(room.game, "custom_dares", None)
+        ):
+            visitor = await self.manager.heartbeat(room, visitor_token)
+            store = getattr(self.plugin, "truth_or_dare_store", None)
+            if (
+                store is not None
+                and visitor.identity_confirmed
+                and visitor.qq
+            ):
+                decks = store.list_decks(visitor.qq)
+                if decks:
+                    first = decks[0]
+                    custom_cards = {
+                        "id": str(first.get("id") or ""),
+                        "name": str(first.get("name") or ""),
+                        "truths": list(first.get("truths") or []),
+                        "dares": list(first.get("dares") or []),
+                    }
+        result = await self.manager.player_truth_or_dare_action(
+            room,
+            visitor_token,
+            action_name,
+            target=str(payload.get("target") or ""),
+            kind=str(payload.get("kind") or ""),
+            tier=str(payload.get("tier") or ""),
+            custom_cards=custom_cards,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _truth_or_dare_decks_get(self, request: web.Request) -> web.Response:
+        room = self._room(request)
+        visitor_token = str(request.query.get("visitor_token") or "")
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        if not visitor.identity_confirmed or not visitor.qq:
+            return self._response({"bound": False, "decks": []})
+        store = getattr(self.plugin, "truth_or_dare_store", None)
+        decks = store.list_decks(visitor.qq) if store is not None else []
+        return self._response({"bound": True, "decks": decks})
+
+    async def _truth_or_dare_decks_post(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        if not visitor.identity_confirmed or not visitor.qq:
+            raise PermissionError("绑定 QQ 身份后才能保存、导入或删除自定义卡组")
+        store = getattr(self.plugin, "truth_or_dare_store", None)
+        if store is None:
+            raise RuntimeError("自定义卡组存储暂不可用")
+        action = str(payload.get("action") or "").strip().lower()
+        saved = None
+        deleted = False
+        if action == "save":
+            saved = store.save_deck(visitor.qq, payload.get("deck") or {})
+        elif action == "import":
+            saved = store.import_deck(visitor.qq, payload.get("deck") or {})
+        elif action == "delete":
+            deleted = store.delete_deck(
+                visitor.qq, str(payload.get("deck_id") or "")
+            )
+        else:
+            raise ValueError("卡组操作只能是 save、import 或 delete")
+        return self._response(
+            {
+                "bound": True,
+                "saved": saved,
+                "deck": saved,
+                "deleted": deleted,
+                "decks": store.list_decks(visitor.qq),
+            }
+        )
 
     async def _profile(self, request: web.Request) -> web.Response:
         room = self._room(request)

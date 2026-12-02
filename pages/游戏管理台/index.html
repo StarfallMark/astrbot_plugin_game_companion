@@ -55,7 +55,7 @@
         <button class="manager-tab" data-panel="settings" type="button" role="tab" aria-selected="false">
           <i data-lucide="sliders-horizontal"></i>
           <span>游戏配置</span>
-          <span id="tabGamesCount" class="tab-count">13/13</span>
+          <span id="tabGamesCount" class="tab-count">19/19</span>
         </button>
       </nav>
 
@@ -203,7 +203,7 @@
             </div>
             <span class="privacy-note">
               <i data-lucide="eye-off"></i>
-              <span>隐私隔离：仅展示运行态与席位，不显示隐藏棋盘、暗骰、布阵、密码或谜底</span>
+              <span>隐私隔离：仅展示运行态与席位，不显示隐藏棋盘、暗骰、手牌、弹仓、密码或谜底</span>
             </span>
           </div>
 
@@ -283,7 +283,7 @@
         <div class="settings-title-block">
           <div class="settings-eyebrow-row">
             <span class="eyebrow">新房间与新一局</span>
-            <span id="settingsEnabledSummary" class="count-pill">已开放 13 / 13</span>
+            <span id="settingsEnabledSummary" class="count-pill">已开放 19 / 19</span>
             <span id="dirtyIndicator" class="dirty-badge" hidden>
               <span class="dirty-dot" aria-hidden="true"></span>
               <span id="dirtyCountText">有未保存更改</span>
@@ -305,22 +305,25 @@
       <div class="settings-toolbar">
         <div class="filter-pills settings-filter-pills" role="group" aria-label="按分类筛选游戏配置">
           <button type="button" class="filter-pill settings-filter-pill active" data-settings-filter="all">
-            <span>全部</span><em data-settings-count="all">13</em>
+            <span>全部</span><em data-settings-count="all">19</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="board">
-            <span>棋类对战</span><em data-settings-count="board">5</em>
+            <span>棋类对战</span><em data-settings-count="board">6</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="strategy">
-            <span>博弈策略</span><em data-settings-count="strategy">4</em>
+            <span>博弈策略</span><em data-settings-count="strategy">6</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="deduction">
             <span>推理互动</span><em data-settings-count="deduction">4</em>
+          </button>
+          <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="party">
+            <span>派对自定义</span><em data-settings-count="party">3</em>
           </button>
         </div>
 
         <label class="search-box settings-search-box">
           <i data-lucide="search"></i>
-          <input id="settingsSearch" type="search" placeholder="筛选 13 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
+          <input id="settingsSearch" type="search" placeholder="筛选 19 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
           <button id="clearSettingsSearch" class="search-clear" type="button" title="清除搜索" aria-label="清除搜索" hidden>
             <i data-lucide="x"></i>
           </button>

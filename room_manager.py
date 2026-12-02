@@ -13,9 +13,13 @@ from .blackjack import BlackjackGame
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import YELLOW as CONNECT4_YELLOW
 from .connect4 import Connect4Game
+from .custom_board import CustomBoardGame
 from .draw_guess import DrawGuessGame
+from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK, WHITE, Difficulty, GomokuGame
+from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
+from .ludo import LudoGame
 from .mastermind import MastermindGame
 from .models import (
     GameRoom,
@@ -27,6 +31,7 @@ from .models import (
     TurtleSoupMode,
     Visitor,
 )
+from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
@@ -36,6 +41,11 @@ from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
 from .tictactoe import X as TICTACTOE_X
 from .trusted_identity import TrustedIdentity
+from .truth_or_dare import (
+    TodTier,
+    TruthOrDareGame,
+    normalize_tier as normalize_tod_tier,
+)
 from .turtle_soup import (
     SoupContentLevel,
     SoupPuzzle,
@@ -66,6 +76,12 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     "battleship",
     "mastermind",
     "twenty_questions",
+    "fate_roulette",
+    "ludo",
+    "liars_bar",
+    "old_maid",
+    "custom_board",
+    "truth_or_dare",
     "turtle_soup",
     "pig_dice",
     "draw_guess",
@@ -104,6 +120,9 @@ class RoomManager:
         liars_dice_ones_wild: bool = True,
         twenty_questions_max_questions: int = 20,
         twenty_questions_max_hints: int = 3,
+        fate_roulette_starting_hp: int = 4,
+        ludo_planes_per_side: int = 2,
+        truth_or_dare_default_tier: TodTier = "chill",
         enabled_games: Mapping[GameType, bool] | None = None,
         xiangqi_engine: PikafishService | None = None,
         event_callback: RoomCallback | None = None,
@@ -132,6 +151,16 @@ class RoomManager:
         self.twenty_questions_max_hints = max(
             0, min(int(twenty_questions_max_hints), 5)
         )
+        self.fate_roulette_starting_hp = max(
+            3, min(int(fate_roulette_starting_hp), 6)
+        )
+        self.ludo_planes_per_side = max(2, min(int(ludo_planes_per_side), 4))
+        try:
+            self.truth_or_dare_default_tier: TodTier = normalize_tod_tier(
+                truth_or_dare_default_tier
+            )
+        except ValueError:
+            self.truth_or_dare_default_tier = "chill"
         configured_games = enabled_games or {}
         self.enabled_games: dict[GameType, bool] = {
             game_type: bool(configured_games.get(game_type, True))
@@ -768,6 +797,58 @@ class RoomManager:
                     )
                     del room.twenty_questions_recent_answers[:-20]
                 side_label = ""
+            elif room.game_type == "fate_roulette":
+                room.game = FateRouletteGame(
+                    difficulty=room.difficulty,
+                    starting_hp=self.fate_roulette_starting_hp,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "ludo":
+                room.game = LudoGame(
+                    difficulty=room.difficulty,
+                    planes_per_side=self.ludo_planes_per_side,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "liars_bar":
+                room.game = LiarsBarGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "old_maid":
+                room.game = OldMaidGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "custom_board":
+                preset_id = (
+                    "blank"
+                    if str(side or "").strip().lower() == "blank"
+                    else "cozy_daily"
+                )
+                room.game = CustomBoardGame(
+                    difficulty=room.difficulty,
+                    preset_id=preset_id,
+                )
+                side_label = ""
+            elif room.game_type == "truth_or_dare":
+                try:
+                    tod_tier = (
+                        normalize_tod_tier(side)
+                        if str(side or "").strip().lower()
+                        in {"chill", "fun", "sweet", "custom"}
+                        else self.truth_or_dare_default_tier
+                    )
+                except ValueError:
+                    tod_tier = self.truth_or_dare_default_tier
+                room.game = TruthOrDareGame(
+                    difficulty=room.difficulty,
+                    tier=tod_tier,
+                )
+                side_label = ""
             elif room.game_type == "pig_dice":
                 room.game = PigDiceGame(
                     difficulty=room.difficulty,
@@ -849,6 +930,37 @@ class RoomManager:
                         "新一局 20 问（你来想词、我来猜）开始，想好一样东西后用下方按钮回答我吧。",
                     )
                     room.add_message("bot", opening, message_type="game")
+            elif isinstance(room.game, FateRouletteGame):
+                room.add_message(
+                    "system",
+                    f"新一局命运轮盘开始！双方各 {room.game.max_hp} 点护盾，"
+                    f"首轮装填 {room.game.live_remaining} 实弹 / {room.game.blank_remaining} 空弹。",
+                )
+            elif isinstance(room.game, LudoGame):
+                room.add_message(
+                    "system",
+                    f"新一局飞行棋开始！每方 {room.game.planes_per_side} 架飞机，掷出 6 点即可起飞并获得连掷。",
+                )
+            elif isinstance(room.game, LiarsBarGame):
+                room.add_message(
+                    "system",
+                    f"新一局骗子酒馆开始！本轮目标牌面：{room.game.target_rank}，请选择 1–3 张手牌暗出。",
+                )
+            elif isinstance(room.game, OldMaidGame):
+                room.add_message(
+                    "system",
+                    "新一局抽鬼牌开始！已自动丢弃初始对子，请点击 Bot 的一张牌面抽取。",
+                )
+            elif isinstance(room.game, CustomBoardGame):
+                room.add_message(
+                    "system",
+                    f"新一局自定义冒险棋（{room.game.template_name}）开始，掷骰子出发吧！",
+                )
+            elif isinstance(room.game, TruthOrDareGame):
+                room.add_message(
+                    "system",
+                    "新一局真心话大冒险开始！转动转盘或直接选择挑战对象吧。",
+                )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -917,6 +1029,12 @@ class RoomManager:
                     BattleshipGame,
                     MastermindGame,
                     TwentyQuestionsGame,
+                    FateRouletteGame,
+                    LudoGame,
+                    LiarsBarGame,
+                    OldMaidGame,
+                    CustomBoardGame,
+                    TruthOrDareGame,
                 ),
             ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
@@ -1392,6 +1510,433 @@ class RoomManager:
             room.touch()
         await self._emit("game_switched", room, {"twenty_questions_mode": target})
 
+    async def player_fate_roulette_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        target: str = "",
+        slot_index: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute one player item/shot in Fate Roulette and run Bot's turn loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"shoot", "use_item"}:
+            raise ValueError("命运轮盘操作只能是 shoot 或 use_item")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, FateRouletteGame
+            ):
+                raise ValueError("当前没有正在进行的命运轮盘")
+            game = room.game
+            if normalized == "use_item":
+                if slot_index is None:
+                    raise ValueError("使用道具需要提供 slot_index")
+                event = game.use_item("human", int(slot_index))
+                item_name = str(event.get("item_name") or event.get("item") or "道具")
+                ejected_shell = event.get("ejected_shell") or event.get("ejected")
+                if event.get("item") == "ejector" and ejected_shell:
+                    shell_zh = "实弹" if ejected_shell == "live" else "空弹"
+                    room.add_message(
+                        "system", f"玩家使用了退膛器，弹出一发{shell_zh}。"
+                    )
+                else:
+                    room.add_message("system", f"玩家使用了{item_name}。")
+            else:
+                if not target:
+                    raise ValueError("射击需要指定目标（self 或 opponent）")
+                event = game.shoot("human", target)
+                shell_zh = "实弹" if event.get("shell") == "live" else "空弹"
+                tgt_zh = (
+                    "自己"
+                    if event.get("target") == "self"
+                    or event.get("target_actor") == "human"
+                    else "Bot"
+                )
+                dmg = int(event.get("damage") or 0)
+                room.add_message(
+                    "system",
+                    f"玩家朝{tgt_zh}扣动扳机：{shell_zh}"
+                    + (f"（造成 {dmg} 点伤害）！" if dmg else "。"),
+                )
+            bot_events: list[dict[str, Any]] = []
+            steps = 0
+            while not game.finished and game.turn == "bot" and steps < 20:
+                steps += 1
+                decision = game.choose_bot_action()
+                if decision.get("action") == "use_item":
+                    b_ev = game.use_item("bot", int(decision["slot_index"]))
+                    bot_events.append(b_ev)
+                    b_name = str(b_ev.get("item_name") or "道具")
+                    b_ejected = b_ev.get("ejected_shell") or b_ev.get("ejected")
+                    if b_ev.get("item") == "ejector" and b_ejected:
+                        s_zh = "实弹" if b_ejected == "live" else "空弹"
+                        room.add_message("system", f"Bot 使用了退膛器，弹出一发{s_zh}。")
+                    else:
+                        room.add_message("system", f"Bot 使用了{b_name}。")
+                else:
+                    b_ev = game.shoot("bot", str(decision.get("target") or "opponent"))
+                    bot_events.append(b_ev)
+                    s_zh = "实弹" if b_ev.get("shell") == "live" else "空弹"
+                    t_zh = (
+                        "自己"
+                        if b_ev.get("target") == "self"
+                        or b_ev.get("target_actor") == "bot"
+                        else "玩家"
+                    )
+                    dmg = int(b_ev.get("damage") or 0)
+                    room.add_message(
+                        "system",
+                        f"Bot 朝{t_zh}扣动扳机：{s_zh}"
+                        + (f"（造成 {dmg} 点伤害）！" if dmg else "。"),
+                    )
+            room.touch()
+            finished = game.finished
+        payload: dict[str, Any] = {"event": event, "bot_events": bot_events}
+        await self._emit("fate_roulette_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    async def player_ludo_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        plane_index: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute one Ludo roll or plane move and run Bot's turn loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"roll", "move"}:
+            raise ValueError("飞行棋操作只能是 roll 或 move")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, LudoGame):
+                raise ValueError("当前没有正在进行的飞行棋")
+            game = room.game
+            if normalized == "roll":
+                event = game.roll("human")
+                if event.get("three_sixes_forfeit"):
+                    room.add_message("system", "玩家连续掷出 3 个 6，本回合跳过。")
+                elif event.get("auto_passed"):
+                    room.add_message(
+                        "system", f"玩家掷出 {event.get('roll')} 点，暂无可动飞机。"
+                    )
+            else:
+                if plane_index is None:
+                    raise ValueError("移动飞机需要提供 plane_index")
+                event = game.move_plane("human", int(plane_index))
+                if event.get("bumped"):
+                    room.add_message("system", "玩家撞落了 Bot 的飞机，将其送回停机坪！")
+                elif event.get("shortcut"):
+                    room.add_message("system", "玩家触发飞跃捷径，一口气飞过 12 格！")
+            bot_events: list[dict[str, Any]] = []
+            steps = 0
+            while not game.finished and game.turn == "bot" and steps < 12:
+                steps += 1
+                if game.phase == "roll":
+                    r_ev = game.roll("bot")
+                    bot_events.append(r_ev)
+                    if r_ev.get("auto_passed"):
+                        continue
+                if not game.finished and game.turn == "bot" and game.phase == "move":
+                    idx = game.choose_bot_plane()
+                    m_ev = game.move_plane("bot", idx)
+                    bot_events.append(m_ev)
+                    if m_ev.get("bumped"):
+                        room.add_message("system", "Bot 撞落了你的飞机，送回停机坪！")
+                    elif m_ev.get("shortcut"):
+                        room.add_message("system", "Bot 触发了飞跃捷径！")
+            room.touch()
+            finished = game.finished
+        payload: dict[str, Any] = {"event": event, "bot_events": bot_events}
+        await self._emit("ludo_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    @staticmethod
+    def _liars_bar_apply_bot_locked(
+        room: GameRoom, game: LiarsBarGame
+    ) -> dict[str, Any] | None:
+        if game.finished or game.phase != "playing" or game.turn != "bot":
+            return None
+        decision = game.choose_bot_action()
+        if decision.get("action") == "call_liar":
+            reveal = game.call_liar("bot")
+            loser_zh = "玩家" if reveal.get("loser") == "human" else "Bot"
+            outcome_zh = "触发致命弹仓！" if reveal.get("lethal") else "惊险过关！"
+            room.add_message(
+                "system",
+                f"Bot 喊了「骗子！」翻牌结果：{loser_zh}扣动命运轮盘——{outcome_zh}",
+            )
+            return {"action": "call_liar", "reveal": reveal}
+        indices = list(decision.get("card_indices") or [])
+        play_ev = game.play_cards("bot", indices)
+        room.add_message(
+            "system",
+            f"Bot 暗出了 {play_ev.get('count')} 张牌，宣称都是 {play_ev.get('claimed_rank')}。",
+        )
+        return {"action": "play", "event": play_ev}
+
+    async def player_liars_bar_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        card_indices: Any = None,
+    ) -> dict[str, Any]:
+        """Execute play/call_liar/next_round in Liar's Bar and run Bot's reply."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"play", "call_liar", "next_round"}:
+            raise ValueError("骗子酒馆操作只能是 play、call_liar 或 next_round")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, LiarsBarGame):
+                raise ValueError("当前没有正在进行的骗子酒馆")
+            game = room.game
+            result: dict[str, Any] = {"action": normalized}
+            if normalized == "play":
+                if not isinstance(card_indices, list):
+                    raise ValueError("暗出牌需要提供 card_indices 数组")
+                result["event"] = game.play_cards("human", card_indices)
+                bot_res = self._liars_bar_apply_bot_locked(room, game)
+                if bot_res is not None:
+                    result["bot_action"] = bot_res
+            elif normalized == "call_liar":
+                reveal = game.call_liar("human")
+                result["reveal"] = reveal
+                loser_zh = "玩家" if reveal.get("loser") == "human" else "Bot"
+                outcome_zh = "触发致命弹仓！" if reveal.get("lethal") else "惊险过关！"
+                room.add_message(
+                    "system",
+                    f"玩家喊了「骗子！」翻牌结果：{loser_zh}扣动命运轮盘——{outcome_zh}",
+                )
+            else:
+                result["round"] = game.next_round()
+                room.add_message(
+                    "system",
+                    f"骗子酒馆第 {game.round_number} 轮开始，新目标牌面：{game.target_rank}。",
+                )
+                bot_res = self._liars_bar_apply_bot_locked(room, game)
+                if bot_res is not None:
+                    result["bot_action"] = bot_res
+            room.touch()
+            finished = game.finished
+        await self._emit("liars_bar_changed", room, result)
+        if finished:
+            await self._finish_game(room)
+        return result
+
+    async def player_old_maid_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        slot_index: int | None = None,
+    ) -> dict[str, Any]:
+        """Execute Old Maid draw or hand shuffle and run Bot's counter-draw."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"draw", "shuffle"}:
+            raise ValueError("抽鬼牌操作只能是 draw 或 shuffle")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, OldMaidGame):
+                raise ValueError("当前没有正在进行的抽鬼牌")
+            game = room.game
+            if normalized == "shuffle":
+                game.shuffle_hand("human")
+                room.touch()
+                return {"action": "shuffle"}
+            if slot_index is None:
+                raise ValueError("抽牌需要提供 slot_index")
+            event = game.draw_card("human", int(slot_index))
+            bot_event: dict[str, Any] | None = None
+            if not game.finished and game.turn == "bot":
+                bot_slot = game.choose_bot_draw()
+                bot_event = game.draw_card("bot", bot_slot)
+            room.touch()
+            finished = game.finished
+        payload: dict[str, Any] = {
+            "action": "draw",
+            "event": event,
+            "bot_event": bot_event,
+        }
+        await self._emit("old_maid_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    async def player_custom_board_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        preset_id: str = "",
+        template: Any = None,
+        index: int | None = None,
+        title: str = "",
+        text: str = "",
+        effect: str = "none",
+        value: int = 0,
+    ) -> dict[str, Any]:
+        """Execute Custom Board roll, cell edit, preset switch, or template apply."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {
+            "roll",
+            "ack",
+            "apply_preset",
+            "apply_template",
+            "edit_cell",
+        }:
+            raise ValueError(
+                "自定义冒险棋操作只能是 roll、ack、apply_preset、apply_template 或 edit_cell"
+            )
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, CustomBoardGame
+            ):
+                raise ValueError("当前没有正在进行的自定义冒险棋")
+            game = room.game
+            payload: dict[str, Any] = {"action": normalized}
+            prompt_events: list[dict[str, Any]] = []
+            if normalized == "apply_preset":
+                game.apply_preset(preset_id or "cozy_daily")
+                room.add_message(
+                    "system", f"已切换棋盘模板：{game.template_name}，进度已重置。"
+                )
+            elif normalized == "apply_template":
+                if not isinstance(template, Mapping):
+                    raise ValueError("自定义模板必须是 JSON 对象")
+                game.apply_template(template)
+                room.add_message(
+                    "system", f"已应用自定义棋盘：{game.template_name}，新对局开始！"
+                )
+            elif normalized == "edit_cell":
+                if index is None:
+                    raise ValueError("编辑格子需要提供 index")
+                cell = game.edit_cell(
+                    int(index), title=title, text=text, effect=effect, value=value
+                )
+                payload["cell"] = cell
+            elif normalized == "ack":
+                game.ack_event()
+            else:
+                event = game.roll("human")
+                payload["event"] = event
+                if event.get("prompt"):
+                    prompt_events.append(
+                        {"actor": "human", "cell": event.get("prompt")}
+                    )
+                bot_events: list[dict[str, Any]] = []
+                steps = 0
+                while not game.finished and game.turn == "bot" and steps < 6:
+                    steps += 1
+                    b_ev = game.roll("bot")
+                    bot_events.append(b_ev)
+                    if b_ev.get("prompt"):
+                        prompt_events.append(
+                            {"actor": "bot", "cell": b_ev.get("prompt")}
+                        )
+                payload["bot_events"] = bot_events
+                payload["prompt_events"] = prompt_events
+            room.touch()
+            finished = game.finished
+        await self._emit("custom_board_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    async def player_truth_or_dare_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        target: str = "",
+        kind: str = "",
+        tier: str = "",
+        custom_cards: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Execute one Truth or Dare turn step or finish session."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {
+            "spin",
+            "pick_target",
+            "choose_kind",
+            "reroll",
+            "complete",
+            "skip",
+            "set_tier",
+            "finish",
+        }:
+            raise ValueError("不支持的真心话大冒险操作")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, TruthOrDareGame
+            ):
+                raise ValueError("当前没有正在进行的真心话大冒险")
+            game = room.game
+            res: dict[str, Any] = {}
+            if normalized == "spin":
+                res = game.spin("human")
+            elif normalized == "pick_target":
+                res = game.pick_target(target)
+            elif normalized == "choose_kind":
+                res = game.choose_kind(kind)
+                kind_zh = "真心话" if res.get("kind") == "truth" else "大冒险"
+                tgt_zh = "Bot" if res.get("target") == "bot" else "玩家"
+                room.add_message(
+                    "system",
+                    f"第 {res.get('round_number')} 轮 · {tgt_zh}抽到{kind_zh}：{res.get('card')}",
+                )
+            elif normalized == "reroll":
+                res = game.reroll()
+                kind_zh = "真心话" if res.get("kind") == "truth" else "大冒险"
+                room.add_message(
+                    "system", f"已换一题（{kind_zh}）：{res.get('card')}"
+                )
+            elif normalized == "complete":
+                res = game.complete_round(skipped=False)
+            elif normalized == "skip":
+                res = game.complete_round(skipped=True)
+            elif normalized == "set_tier":
+                res = game.set_tier(tier or game.tier, custom_cards=custom_cards)
+            else:
+                res = game.finish_session()
+            room.touch()
+            finished = game.finished
+            emit_payload: dict[str, Any] = {
+                "action": normalized,
+                "result": res,
+                "target": game.current_target,
+                "kind": game.current_kind,
+                "card": game.current_card,
+            }
+        await self._emit("truth_or_dare_changed", room, emit_payload)
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
     async def player_blackjack_action(
         self, room: GameRoom, visitor_token: str, action: str
     ) -> None:
@@ -1742,6 +2287,53 @@ class RoomManager:
                     )
                     del room.twenty_questions_recent_answers[:-20]
                 side_label = ""
+            elif isinstance(room.game, FateRouletteGame):
+                room.game = FateRouletteGame(
+                    difficulty=difficulty,
+                    starting_hp=self.fate_roulette_starting_hp,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif isinstance(room.game, LudoGame):
+                room.game = LudoGame(
+                    difficulty=difficulty,
+                    planes_per_side=self.ludo_planes_per_side,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif isinstance(room.game, LiarsBarGame):
+                room.game = LiarsBarGame(
+                    difficulty=difficulty, first_actor="human"
+                )
+                side_label = ""
+            elif isinstance(room.game, OldMaidGame):
+                room.game = OldMaidGame(
+                    difficulty=difficulty, first_actor="human"
+                )
+                side_label = ""
+            elif isinstance(room.game, CustomBoardGame):
+                prev_template = room.game.export_template()
+                room.game = CustomBoardGame(
+                    difficulty=difficulty, template=prev_template
+                )
+                side_label = ""
+            elif isinstance(room.game, TruthOrDareGame):
+                prev_cards = (
+                    {
+                        "id": room.game.custom_deck_id,
+                        "name": room.game.custom_deck_name,
+                        "truths": list(room.game.custom_truths),
+                        "dares": list(room.game.custom_dares),
+                    }
+                    if room.game.custom_truths or room.game.custom_dares
+                    else None
+                )
+                room.game = TruthOrDareGame(
+                    difficulty=difficulty,
+                    tier=room.game.tier,
+                    custom_cards=prev_cards,
+                )
+                side_label = ""
             elif isinstance(room.game, PigDiceGame):
                 room.game = PigDiceGame(
                     difficulty=difficulty,
@@ -1815,6 +2407,35 @@ class RoomManager:
                         "新一局 20 问（你来想词、我来猜）开始，想好一样东西后回答我吧。",
                     )
                     room.add_message("bot", opening, message_type="game")
+            elif isinstance(room.game, FateRouletteGame):
+                room.add_message(
+                    "system",
+                    f"新一局命运轮盘开始！本轮装填 {room.game.live_remaining} 实弹 / {room.game.blank_remaining} 空弹。",
+                )
+            elif isinstance(room.game, LudoGame):
+                room.add_message(
+                    "system",
+                    f"新一局飞行棋开始！每方 {room.game.planes_per_side} 架飞机。",
+                )
+            elif isinstance(room.game, LiarsBarGame):
+                room.add_message(
+                    "system",
+                    f"新一局骗子酒馆开始！本轮目标牌面：{room.game.target_rank}。",
+                )
+            elif isinstance(room.game, OldMaidGame):
+                room.add_message(
+                    "system",
+                    "新一局抽鬼牌开始！请从 Bot 手牌中抽取一张。",
+                )
+            elif isinstance(room.game, CustomBoardGame):
+                room.add_message(
+                    "system",
+                    f"新一局自定义冒险棋（{room.game.template_name}）开始！",
+                )
+            elif isinstance(room.game, TruthOrDareGame):
+                room.add_message(
+                    "system", "新一局真心话大冒险开始！"
+                )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -1916,6 +2537,18 @@ class RoomManager:
             elif isinstance(room.game, BattleshipGame):
                 room.game.resign_human()
             elif isinstance(room.game, MastermindGame):
+                room.game.resign_human()
+            elif isinstance(room.game, FateRouletteGame):
+                room.game.resign_human()
+            elif isinstance(room.game, LudoGame):
+                room.game.resign_human()
+            elif isinstance(room.game, LiarsBarGame):
+                room.game.resign_human()
+            elif isinstance(room.game, OldMaidGame):
+                room.game.resign_human()
+            elif isinstance(room.game, CustomBoardGame):
+                room.game.resign_human()
+            elif isinstance(room.game, TruthOrDareGame):
                 room.game.resign_human()
             elif isinstance(room.game, DrawGuessGame):
                 room.game.timeout()
@@ -2560,6 +3193,12 @@ class RoomManager:
                         BattleshipGame,
                         MastermindGame,
                         TwentyQuestionsGame,
+                        FateRouletteGame,
+                        LudoGame,
+                        LiarsBarGame,
+                        OldMaidGame,
+                        CustomBoardGame,
+                        TruthOrDareGame,
                     ),
                 ):
                     return
@@ -3094,6 +3733,12 @@ class RoomManager:
                     BattleshipGame,
                     MastermindGame,
                     TwentyQuestionsGame,
+                    FateRouletteGame,
+                    LudoGame,
+                    LiarsBarGame,
+                    OldMaidGame,
+                    CustomBoardGame,
+                    TruthOrDareGame,
                 ),
             )
             and self._game_is_bot_turn(room.game)
@@ -3134,6 +3779,12 @@ class RoomManager:
             | BattleshipGame
             | MastermindGame
             | TwentyQuestionsGame
+            | FateRouletteGame
+            | LudoGame
+            | LiarsBarGame
+            | OldMaidGame
+            | CustomBoardGame
+            | TruthOrDareGame
             | TurtleSoupGame
             | PigDiceGame
             | DrawGuessGame
@@ -3148,6 +3799,12 @@ class RoomManager:
                 BattleshipGame,
                 MastermindGame,
                 TwentyQuestionsGame,
+                FateRouletteGame,
+                LudoGame,
+                LiarsBarGame,
+                OldMaidGame,
+                CustomBoardGame,
+                TruthOrDareGame,
             ),
         ):
             return game.winner == "human"
@@ -3171,6 +3828,12 @@ class RoomManager:
             "battleship": "海战棋",
             "mastermind": "珠玑妙算",
             "twenty_questions": "20问",
+            "fate_roulette": "命运轮盘",
+            "ludo": "飞行棋",
+            "liars_bar": "骗子酒馆",
+            "old_maid": "抽鬼牌",
+            "custom_board": "自定义冒险棋",
+            "truth_or_dare": "真心话大冒险",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",

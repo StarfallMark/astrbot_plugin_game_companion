@@ -62,6 +62,12 @@ def test_config_defaults_match_product_contract() -> None:
         "battleship",
         "mastermind",
         "twenty_questions",
+        "fate_roulette",
+        "ludo",
+        "liars_bar",
+        "old_maid",
+        "custom_board",
+        "truth_or_dare",
         "turtle_soup",
         "pig_dice",
         "draw_guess",
@@ -74,6 +80,9 @@ def test_config_defaults_match_product_contract() -> None:
     assert schema["liars_dice"]["items"]["ones_wild"]["default"] is True
     assert schema["twenty_questions"]["items"]["max_questions"]["default"] == 20
     assert schema["twenty_questions"]["items"]["max_hints"]["default"] == 3
+    assert schema["fate_roulette"]["items"]["starting_hp"]["default"] == 4
+    assert schema["ludo"]["items"]["planes_per_side"]["default"] == 2
+    assert schema["truth_or_dare"]["items"]["default_tier"]["default"] == "chill"
 
 
 def test_metadata_registers_default_management_page() -> None:
@@ -84,7 +93,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.4.0"
+    assert metadata["version"] == "0.5.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

@@ -7,6 +7,7 @@
   <title>游戏伴侣</title>
   <link rel="stylesheet" href="../../assets/app.css" />
   <link rel="stylesheet" href="../../assets/v4.css" />
+  <link rel="stylesheet" href="../../assets/v5.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -753,6 +754,359 @@
             </footer>
           </section>
 
+          <!-- Game 14: 命运轮盘 (Fate Roulette 1v1) -->
+          <section id="fateRouletteStage" class="v5-stage fr-stage" hidden aria-label="命运轮盘">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">命运轮盘 · 战术心理博弈</span>
+                <h2>数清实弹与空弹，善用道具决胜</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="frRoundPill" class="difficulty">第 1 轮装填</span>
+                <span id="frOverloadPill" class="v4-accent-pill is-danger" hidden>⚡ 过载双倍</span>
+              </div>
+            </header>
+
+            <div class="fr-hp-row">
+              <div class="fr-fighter is-human">
+                <div class="fr-fighter-head">
+                  <span class="fr-actor-label"><i data-lucide="shield"></i><span>你的生命</span></span>
+                  <strong id="frHumanHpText">4 / 4</strong>
+                </div>
+                <div id="frHumanHearts" class="fr-hearts" aria-label="玩家生命值"></div>
+                <span id="frHumanLock" class="fr-status-tag" hidden><i data-lucide="lock"></i><span>本回合定身</span></span>
+              </div>
+              <div class="fr-fighter is-bot">
+                <div class="fr-fighter-head">
+                  <span class="fr-actor-label"><i data-lucide="sparkles"></i><span>Bot 生命</span></span>
+                  <strong id="frBotHpText">4 / 4</strong>
+                </div>
+                <div id="frBotHearts" class="fr-hearts" aria-label="Bot 生命值"></div>
+                <span id="frBotLock" class="fr-status-tag" hidden><i data-lucide="lock"></i><span>已定身 · 跳过下回合</span></span>
+              </div>
+            </div>
+
+            <div class="fr-chamber-arena">
+              <div class="fr-cylinder-wrap">
+                <div id="frCylinder" class="fr-cylinder" aria-label="8槽旋转弹巢">
+                  <span class="fr-cylinder-hub" aria-hidden="true"><i data-lucide="target"></i></span>
+                  <div id="frCylinderSlots" class="fr-cylinder-slots"></div>
+                </div>
+                <div class="fr-shell-telemetry">
+                  <div class="fr-shell-counts">
+                    <span class="fr-shell-pill is-live"><i class="fr-dot-live" aria-hidden="true"></i><span id="frLiveCount">实弹 0</span></span>
+                    <span class="fr-shell-pill is-blank"><i class="fr-dot-blank" aria-hidden="true"></i><span id="frBlankCount">空弹 0</span></span>
+                    <span class="fr-shell-pill is-rem" id="frRemainingCount">余弹 0</span>
+                  </div>
+                  <div id="frPeekBadge" class="fr-peek-badge" hidden aria-live="polite">
+                    <i data-lucide="eye"></i><span id="frPeekText"></span>
+                  </div>
+                  <p id="frEventBanner" class="fr-event-banner" aria-live="polite">点击右侧「开始新一局」装填弹巢。</p>
+                </div>
+              </div>
+            </div>
+
+            <div class="fr-trays">
+              <div class="fr-tray">
+                <div class="fr-tray-head">
+                  <span class="label">你的战术道具（点击发动）</span>
+                  <span id="frHumanItemCount" class="v5-sub-meta">0 件</span>
+                </div>
+                <div id="frHumanItems" class="fr-items-row" aria-label="玩家道具栏"></div>
+              </div>
+              <div class="fr-tray fr-bot-tray">
+                <div class="fr-tray-head">
+                  <span class="label">Bot 持有道具</span>
+                  <span id="frBotItemCount" class="v5-sub-meta">0 件</span>
+                </div>
+                <div id="frBotItems" class="fr-items-row" aria-label="Bot 道具栏"></div>
+              </div>
+            </div>
+
+            <div id="frHistory" class="v4-history-strip" aria-live="polite"></div>
+
+            <footer class="fr-actions">
+              <button id="frShootBotAction" class="primary-action fr-btn-bot" type="button">
+                <i data-lucide="crosshair"></i><span>射向 Bot</span>
+              </button>
+              <button id="frShootSelfAction" class="secondary-action fr-btn-self" type="button">
+                <i data-lucide="shield"></i><span>射向自己（空弹连动）</span>
+              </button>
+            </footer>
+          </section>
+
+          <!-- Game 15: 经典飞行棋 (Ludo 1v1) -->
+          <section id="ludoStage" class="v5-stage ludo-stage" hidden aria-label="经典飞行棋">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">经典飞行棋 · 翠玉航站</span>
+                <h2>掷出 6 起飞，同色跳跃与捷径冲刺</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="ludoHumanProgress" class="v4-accent-pill is-jade">我方抵达 0/2</span>
+                <span id="ludoBotProgress" class="v4-accent-pill is-gold">Bot 抵达 0/2</span>
+              </div>
+            </header>
+
+            <div class="ludo-arena">
+              <div class="ludo-canvas-frame">
+                <canvas id="ludoCanvas" width="720" height="720" aria-label="经典飞行棋棋盘"></canvas>
+              </div>
+            </div>
+
+            <div class="ludo-control-dock">
+              <div class="ludo-dice-panel">
+                <div id="ludoDie" class="mini-die ludo-die" aria-label="飞行棋点数"></div>
+                <div class="ludo-status-copy">
+                  <strong id="ludoPromptTitle">等待掷骰</strong>
+                  <span id="ludoEventLine" aria-live="polite">点击右侧按钮掷骰，点击棋盘上发光棋子或下方编号起飞移动。</span>
+                </div>
+              </div>
+              <div class="ludo-action-group">
+                <div id="ludoPlaneButtons" class="ludo-plane-buttons" aria-label="可选棋子快捷按钮"></div>
+                <button id="ludoRollAction" class="primary-action ludo-roll-btn" type="button">
+                  <i data-lucide="dice-5"></i><span id="ludoRollLabel">掷骰子</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Game 16: 骗子酒馆 (Liar's Bar 1v1) -->
+          <section id="liarsBarStage" class="v5-stage lb-stage" hidden aria-label="骗子酒馆">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">骗子酒馆 · 霓虹牌桌</span>
+                <h2>暗出 1–3 张牌，虚实博弈防翻车</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="lbRoundPill" class="difficulty">第 1 轮</span>
+                <span id="lbPilePill" class="v4-accent-pill is-gold">牌堆 0 张</span>
+              </div>
+            </header>
+
+            <div class="lb-saloon-table">
+              <div class="lb-top-row">
+                <div class="lb-cylinder-card is-bot">
+                  <div class="lb-cyl-head">
+                    <span class="liars-actor-badge bot"><i data-lucide="sparkles"></i><span>Bot 命运转轮</span></span>
+                    <span id="lbBotCountBadge" class="v5-sub-meta">手牌 5 张</span>
+                  </div>
+                  <div id="lbBotChambers" class="lb-chambers" aria-label="Bot 转轮已扣扳机"></div>
+                </div>
+
+                <div class="lb-target-medallion" aria-label="本轮目标牌面">
+                  <span class="lb-medallion-kicker">本轮指定牌</span>
+                  <strong id="lbTargetRank">Q</strong>
+                  <span class="lb-medallion-sub">Joker 万能</span>
+                </div>
+
+                <div class="lb-cylinder-card is-human">
+                  <div class="lb-cyl-head">
+                    <span class="liars-actor-badge human"><i data-lucide="shield"></i><span>你的命运转轮</span></span>
+                    <span id="lbHumanCountBadge" class="v5-sub-meta">手牌 5 张</span>
+                  </div>
+                  <div id="lbHumanChambers" class="lb-chambers" aria-label="玩家转轮已扣扳机"></div>
+                </div>
+              </div>
+
+              <div class="lb-table-center">
+                <div id="lbPileFan" class="lb-pile-fan" aria-label="桌面暗牌堆"></div>
+                <div class="lb-center-copy">
+                  <strong id="lbLastPlayBanner">等待首轮暗出牌</strong>
+                  <p id="lbRevealBanner" class="lb-reveal-banner" hidden aria-live="polite"></p>
+                </div>
+                <div id="lbRevealedCards" class="lb-revealed-cards" hidden aria-label="翻开检验的牌"></div>
+              </div>
+
+              <div class="lb-hand-zone">
+                <div class="lb-hand-head">
+                  <span class="label">你的手牌（点击选中 1–3 张暗出）</span>
+                  <span id="lbSelectedHint" class="v5-sub-meta">已选 0 / 3 张</span>
+                </div>
+                <div id="lbHumanHand" class="lb-hand-fan" aria-label="玩家手牌"></div>
+              </div>
+            </div>
+
+            <div id="lbHistory" class="v4-history-strip" aria-live="polite"></div>
+
+            <footer class="lb-actions">
+              <button id="lbPlayAction" class="primary-action" type="button">
+                <i data-lucide="layers"></i><span id="lbPlayLabel">暗出牌 (0)</span>
+              </button>
+              <button id="lbCallLiarAction" class="secondary-action liars-challenge-btn" type="button">
+                <i data-lucide="flame"></i><span>喊骗子！翻牌</span>
+              </button>
+              <button id="lbNextRoundAction" class="primary-action" type="button" hidden>
+                <i data-lucide="rotate-cw"></i><span>下一轮重新发牌</span>
+              </button>
+            </footer>
+          </section>
+
+          <!-- Game 17: 抽鬼牌 (Old Maid 1v1) -->
+          <section id="oldMaidStage" class="v5-stage om-stage" hidden aria-label="抽鬼牌">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">抽鬼牌 · 心理抽牌对决</span>
+                <h2>凑对消牌，千万别把鬼牌留到最后</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="omPairsPill" class="v4-accent-pill is-jade">已消 0 对</span>
+                <span id="omTurnPill" class="difficulty">等待开局</span>
+              </div>
+            </header>
+
+            <div class="om-table">
+              <div class="om-bot-zone">
+                <div class="om-zone-head">
+                  <span class="liars-actor-badge bot"><i data-lucide="ghost"></i><span>Bot 暗牌扇（点击任意一张抽取）</span></span>
+                  <span id="omBotCount" class="v5-sub-meta">0 张</span>
+                </div>
+                <div id="omBotFan" class="om-bot-fan" aria-label="Bot 手牌背面"></div>
+                <div id="omTeaseBanner" class="om-tease-banner" aria-live="polite">
+                  <i data-lucide="sparkles"></i><span id="omTeaseText">盯着我的牌看这么久，猜猜鬼牌藏在哪一张？</span>
+                </div>
+              </div>
+
+              <div id="omEventStrip" class="om-event-strip" aria-live="polite">点击 Bot 手中的暗牌抽取，凑齐同点数自动配对消除！</div>
+
+              <div class="om-human-zone">
+                <div class="om-zone-head">
+                  <span class="liars-actor-badge human"><i data-lucide="user"></i><span>你的手牌</span></span>
+                  <div class="om-human-tools">
+                    <span id="omHumanCount" class="v5-sub-meta">0 张</span>
+                    <button id="omShuffleAction" class="secondary-action bs-tool-btn" type="button">
+                      <i data-lucide="shuffle"></i><span>洗牌打乱</span>
+                    </button>
+                  </div>
+                </div>
+                <div id="omHumanHand" class="om-human-hand" aria-label="你的手牌"></div>
+              </div>
+            </div>
+
+            <div id="omHistory" class="v4-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- Game 18: 空白自定义冒险棋 (Custom Board 1v1) -->
+          <section id="customBoardStage" class="v5-stage cb-stage" hidden aria-label="自定义冒险棋">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">自定义冒险棋 · 28 格自由工坊</span>
+                <h2 id="cbTemplateTitle">温馨日常模板</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="cbPosPill" class="v4-accent-pill is-jade">我 1 格 · Bot 1 格</span>
+                <button id="cbOpenStudioBtn" class="secondary-action bs-tool-btn" type="button">
+                  <i data-lucide="sliders-horizontal"></i><span>自定义棋盘工坊</span>
+                </button>
+              </div>
+            </header>
+
+            <div id="cbEventBanner" class="cb-event-banner" aria-live="polite">
+              <span class="cb-event-badge" id="cbEventBadge">起点</span>
+              <p id="cbEventText">掷骰前进，踩到互动格还可触发伴侣对话，点击右上角可随时 DIY 每一格内容！</p>
+            </div>
+
+            <div class="cb-board-wrap">
+              <div id="cbBoardGrid" class="cb-board-grid" aria-label="自定义冒险棋棋盘"></div>
+            </div>
+
+            <footer class="cb-footer">
+              <div class="cb-legend">
+                <span class="cb-token-chip is-human"><i></i><span>你</span></span>
+                <span class="cb-token-chip is-bot"><i></i><span>Bot</span></span>
+                <span id="cbSkipNote" class="v5-sub-meta"></span>
+              </div>
+              <button id="cbRollAction" class="primary-action cb-roll-btn" type="button">
+                <i data-lucide="dice-5"></i><span id="cbRollLabel">掷骰前进</span>
+              </button>
+            </footer>
+          </section>
+
+          <!-- Game 19: 真心话大冒险 (Truth or Dare 1v1) -->
+          <section id="truthOrDareStage" class="v5-stage tod-stage" hidden aria-label="真心话大冒险">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">真心话大冒险 · 伴侣派对</span>
+                <h2>转盘抽签，选真心话还是大冒险？</h2>
+              </div>
+              <div class="v4-header-badges">
+                <span id="todRoundPill" class="difficulty">第 1 轮</span>
+                <button id="todOpenDeckBtn" class="secondary-action bs-tool-btn" type="button">
+                  <i data-lucide="pencil"></i><span>自定义卡组</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="tod-tier-bar" role="group" aria-label="题目风格档位">
+              <button type="button" class="tod-tier-pill is-active" data-tod-tier="chill">轻松破冰</button>
+              <button type="button" class="tod-tier-pill" data-tod-tier="fun">趣味脑洞</button>
+              <button type="button" class="tod-tier-pill" data-tod-tier="sweet">轻甜心动</button>
+              <button type="button" class="tod-tier-pill" data-tod-tier="custom">纯自定义</button>
+            </div>
+
+            <div class="tod-arena">
+              <div class="tod-wheel-bar">
+                <div id="todSpinBanner" class="tod-spin-readout" aria-live="polite">
+                  <i data-lucide="sparkles"></i>
+                  <span id="todSpinText">点击下方「转盘抽签」决定本轮谁接受挑战，或直接指定对象</span>
+                </div>
+                <div class="tod-target-controls">
+                  <button id="todSpinAction" class="primary-action" type="button">
+                    <i data-lucide="dices"></i><span>转盘抽签</span>
+                  </button>
+                  <button id="todPickHumanAction" class="secondary-action bs-tool-btn" type="button">指定我来</button>
+                  <button id="todPickBotAction" class="secondary-action bs-tool-btn" type="button">指定 Bot</button>
+                </div>
+              </div>
+
+              <div id="todChoiceRow" class="tod-choice-row" hidden>
+                <button id="todChooseTruth" class="tod-choice-card is-truth" type="button">
+                  <span class="tod-choice-icon"><i data-lucide="heart-handshake"></i></span>
+                  <strong>真心话</strong>
+                  <small>坦诚分享心声与故事</small>
+                </button>
+                <button id="todChooseDare" class="tod-choice-card is-dare" type="button">
+                  <span class="tod-choice-icon"><i data-lucide="flame"></i></span>
+                  <strong>大冒险</strong>
+                  <small>趣味挑战与伴侣互动</small>
+                </button>
+              </div>
+
+              <div id="todCardStage" class="tod-card-stage" hidden>
+                <div id="todCardShell" class="tod-card-shell">
+                  <div class="tod-card-face tod-card-front">
+                    <div class="tod-card-top">
+                      <span id="todCardKindBadge" class="tod-kind-badge">真心话</span>
+                      <span id="todCardTargetBadge" class="v5-sub-meta">本轮对象：你</span>
+                    </div>
+                    <p id="todCardText" class="tod-card-text"></p>
+                    <span id="todCardHint" class="tod-card-hint">完成后点击下方打卡进入下一轮</span>
+                  </div>
+                </div>
+                <div class="tod-card-actions">
+                  <button id="todCompleteAction" class="primary-action" type="button">
+                    <i data-lucide="check"></i><span>完成打卡</span>
+                  </button>
+                  <button id="todRerollAction" class="secondary-action" type="button">
+                    <i data-lucide="refresh-cw"></i><span>换一题</span>
+                  </button>
+                  <button id="todSkipAction" class="secondary-action" type="button">
+                    <i data-lucide="skip-forward"></i><span>跳过</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="todHistory" class="v4-history-strip tod-history-box" aria-live="polite"></div>
+            </div>
+
+            <footer class="tod-footer">
+              <span id="todStatsLine" class="v5-sub-meta">已完成：你 0 · Bot 0 · 跳过 0</span>
+              <button id="todFinishAction" class="secondary-action danger-ghost bs-tool-btn" type="button">
+                <i data-lucide="flag"></i><span>结束本场并结算</span>
+              </button>
+            </footer>
+          </section>
+
           <aside class="game-panel">
             <section id="turnPanel" class="turn-panel">
               <div class="turn-stone" id="turnStone"></div>
@@ -908,9 +1262,179 @@
     </div>
   </dialog>
 
+  <dialog id="customBoardDialog" class="gc-modal diy-modal" aria-label="自定义棋盘工坊">
+    <div class="gc-modal-box">
+      <header class="gc-modal-header">
+        <div>
+          <span class="label">DIY 创意工坊 · 本地模板存储</span>
+          <h2>自定义棋盘工坊</h2>
+        </div>
+        <button id="cbStudioClose" class="tool-icon-btn" type="button" title="关闭" aria-label="关闭棋盘工坊">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+      <div class="diy-modal-body">
+        <div class="diy-toolbar-row">
+          <div class="diy-preset-group">
+            <button id="cbPresetCozy" class="secondary-action bs-tool-btn" type="button">
+              <i data-lucide="sparkles"></i><span>温馨日常模板</span>
+            </button>
+            <button id="cbPresetBlank" class="secondary-action bs-tool-btn" type="button">
+              <i data-lucide="map"></i><span>纯空白模板</span>
+            </button>
+          </div>
+          <div class="diy-io-group">
+            <button id="cbExportJson" class="secondary-action bs-tool-btn" type="button">
+              <i data-lucide="download"></i><span>导出 JSON</span>
+            </button>
+            <button id="cbToggleImport" class="secondary-action bs-tool-btn" type="button">
+              <i data-lucide="upload"></i><span>导入 JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="cbImportBox" class="diy-import-box" hidden>
+          <textarea id="cbImportText" rows="3" placeholder="在此粘贴自定义棋盘 JSON，或从本地选择 JSON 文件…"></textarea>
+          <div class="diy-import-actions">
+            <label class="secondary-action bs-tool-btn diy-file-btn">
+              <i data-lucide="folder-open"></i><span>选择 JSON 文件</span>
+              <input id="cbImportFile" type="file" accept=".json,application/json" hidden />
+            </label>
+            <button id="cbApplyImport" class="primary-action bs-tool-btn" type="button">应用并导入</button>
+          </div>
+        </div>
+
+        <div class="diy-save-row">
+          <input id="cbTemplateNameInput" type="text" maxlength="28" placeholder="模板名称（如：周末约会大冒险）" />
+          <button id="cbSaveTemplateBtn" class="primary-action bs-tool-btn" type="button">
+            <i data-lucide="save"></i><span>保存为我的模板</span>
+          </button>
+        </div>
+
+        <div id="cbSavedTemplatesList" class="diy-saved-list" aria-label="已保存的本地模板"></div>
+
+        <div class="diy-editor-split">
+          <div class="diy-cell-picker">
+            <span class="label">点击任意格子编辑（共 28 格）</span>
+            <div id="cbStudioCellGrid" class="diy-cell-grid"></div>
+          </div>
+          <form id="cbCellForm" class="diy-cell-form">
+            <strong id="cbCellFormHeading">编辑第 2 格</strong>
+            <label class="diy-field">
+              <span>格子标题（最多 24 字）</span>
+              <input id="cbCellTitle" type="text" maxlength="24" placeholder="如：暖心夸夸" />
+            </label>
+            <label class="diy-field">
+              <span>事件描述 / 互动提示（最多 120 字）</span>
+              <textarea id="cbCellText" rows="2" maxlength="120" placeholder="如：认真夸奖对方今天做得最棒的一件事！"></textarea>
+            </label>
+            <div class="diy-field-row">
+              <label class="diy-field">
+                <span>效果类型</span>
+                <select id="cbCellEffect">
+                  <option value="none">无特殊效果</option>
+                  <option value="prompt">伴侣互动</option>
+                  <option value="forward">前进 (+N)</option>
+                  <option value="back">后退 (-N)</option>
+                  <option value="bonus_roll">再掷一次</option>
+                  <option value="skip">休息一回合</option>
+                </select>
+              </label>
+              <label class="diy-field">
+                <span>步数（1–5）</span>
+                <input id="cbCellValue" type="number" min="0" max="5" value="0" />
+              </label>
+            </div>
+            <button id="cbSaveCellBtn" class="primary-action" type="submit">
+              <i data-lucide="check"></i><span>更新此格到当前棋盘</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="todDeckDialog" class="gc-modal diy-modal" aria-label="自定义卡组编辑器">
+    <div class="gc-modal-box">
+      <header class="gc-modal-header">
+        <div>
+          <span class="label">DIY 卡组工坊 · 100% 本地专属</span>
+          <h2>自定义真心话大冒险卡组</h2>
+        </div>
+        <button id="todDeckClose" class="tool-icon-btn" type="button" title="关闭" aria-label="关闭卡组编辑器">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+      <div class="diy-modal-body">
+        <div class="diy-toolbar-row">
+          <input id="todDeckNameInput" class="diy-grow-input" type="text" maxlength="28" placeholder="卡组名称（如：我们的专属派对卡组）" />
+          <div class="diy-io-group">
+            <button id="todExportJson" class="secondary-action bs-tool-btn" type="button">
+              <i data-lucide="download"></i><span>导出 JSON</span>
+            </button>
+            <button id="todToggleImport" class="secondary-action bs-tool-btn" type="button">
+              <i data-lucide="upload"></i><span>导入 JSON</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="todImportBox" class="diy-import-box" hidden>
+          <textarea id="todImportText" rows="3" placeholder="粘贴卡组 JSON（包含 name, truths[], dares[]），或选择本地 JSON 文件…"></textarea>
+          <div class="diy-import-actions">
+            <label class="secondary-action bs-tool-btn diy-file-btn">
+              <i data-lucide="folder-open"></i><span>选择 JSON 文件</span>
+              <input id="todImportFile" type="file" accept=".json,application/json" hidden />
+            </label>
+            <button id="todApplyImport" class="primary-action bs-tool-btn" type="button">导入卡组</button>
+          </div>
+        </div>
+
+        <div id="todSavedDecksList" class="diy-saved-list" aria-label="已保存卡组"></div>
+
+        <form id="todAddCardForm" class="diy-add-card-form">
+          <select id="todAddKind" aria-label="题目类型">
+            <option value="truth">真心话</option>
+            <option value="dare">大冒险</option>
+          </select>
+          <input id="todAddText" type="text" maxlength="140" placeholder="输入自定义真心话或大冒险题目…" />
+          <button id="todAddSubmit" class="primary-action bs-tool-btn" type="submit">
+            <i data-lucide="plus"></i><span>添加</span>
+          </button>
+        </form>
+
+        <div class="diy-deck-columns">
+          <div class="diy-deck-col">
+            <div class="diy-deck-col-head">
+              <span class="tod-kind-badge is-truth">真心话</span>
+              <span id="todTruthCount" class="v5-sub-meta">0 张</span>
+            </div>
+            <div id="todTruthList" class="diy-card-list"></div>
+          </div>
+          <div class="diy-deck-col">
+            <div class="diy-deck-col-head">
+              <span class="tod-kind-badge is-dare">大冒险</span>
+              <span id="todDareCount" class="v5-sub-meta">0 张</span>
+            </div>
+            <div id="todDareList" class="diy-card-list"></div>
+          </div>
+        </div>
+
+        <footer class="gc-modal-footer">
+          <button id="todSaveDeckBtn" class="secondary-action" type="button">
+            <i data-lucide="save"></i><span>保存到本地</span>
+          </button>
+          <button id="todUseCustomDeckBtn" class="primary-action" type="button">
+            <i data-lucide="check"></i><span>立即启用此自定义卡组</span>
+          </button>
+        </footer>
+      </div>
+    </div>
+  </dialog>
+
   <div id="toast" class="toast" hidden role="status"></div>
   <script src="../../assets/lucide.min.js"></script>
   <script src="../../assets/games_v4.js"></script>
+  <script src="../../assets/games_v5.js"></script>
   <script src="../../assets/features_v4.js"></script>
   <script src="../../assets/app.js"></script>
 </body>

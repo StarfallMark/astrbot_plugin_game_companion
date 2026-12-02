@@ -18,9 +18,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_badge_definitions_and_lucide_icons_contract() -> None:
-    assert len(ALL_GAME_TYPES) == 13
+    assert len(ALL_GAME_TYPES) == 19
     assert set(GAME_LABELS) == set(ALL_GAME_TYPES)
-    assert len(BADGE_DEFINITIONS) == 16
+    assert len(BADGE_DEFINITIONS) == 22
 
     expected_ids = {
         "first_win",
@@ -39,6 +39,12 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
         "blackjack_21",
         "detective_soup",
         "telepathy_20q",
+        "fate_survivor",
+        "ludo_ace",
+        "liars_bar_shark",
+        "ghost_dodger",
+        "custom_architect",
+        "truth_heart",
     }
     assert {badge.id for badge in BADGE_DEFINITIONS} == expected_ids
 
@@ -92,14 +98,14 @@ def test_directory_and_json_file_paths_and_atomic_persistence(tmp_path: Path) ->
     assert profile["best_win_streak"] == 1
     assert profile["distinct_games_played"] == 1
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 16
+    assert profile["total_badge_count"] == 22
     assert set(profile["per_game"]) == set(ALL_GAME_TYPES)
     assert profile["per_game"]["gomoku"]["wins"] == 1
     assert profile["per_game"]["gomoku"]["best_streak"] == 1
     assert profile["per_game"]["gomoku"]["last_result"] == "win"
 
 
-def test_streaks_win_rate_isolation_and_all_16_badges(tmp_path: Path) -> None:
+def test_streaks_win_rate_isolation_and_all_22_badges(tmp_path: Path) -> None:
     store = PlayerStatsStore(tmp_path / "stats.json")
     qq = "20002"
     all_unlocked: list[str] = []
@@ -133,33 +139,90 @@ def test_streaks_win_rate_isolation_and_all_16_badges(tmp_path: Path) -> None:
     assert profile["current_win_streak"] == 0
     assert profile["best_win_streak"] == 5
 
-    # Win remaining signature games (battleship, mastermind, turtle_soup, twenty_questions -> 10th distinct game!)
+    # Win remaining v0.4.0 signature games (10th distinct game -> grandmaster_10)
     assert set(play("battleship", "win")) == {"battleship_admiral"}
     assert set(play("mastermind", "win")) == {"mastermind_cracker"}
     assert set(play("turtle_soup", "win")) == {"detective_soup"}
     assert set(play("twenty_questions", "win")) == {"grandmaster_10", "telepathy_20q"}
 
-    # Play 10 more matches (losses/draws/wins across remaining games) to reach 20 total -> veteran_20
-    for idx in range(9):
-        game_type = ("tictactoe", "pig_dice", "draw_guess")[idx % 3]
-        assert play(game_type, "loss") == []
+    # v0.5.0 signature games: 4 competitive wins + 2 completion badges (even on loss/draw!)
+    assert set(play("fate_roulette", "win")) == {"fate_survivor"}
+    assert set(play("ludo", "win")) == {"ludo_ace"}
+    assert set(play("liars_bar", "win")) == {"liars_bar_shark"}
+    assert set(play("old_maid", "win")) == {"ghost_dodger"}
+    assert set(play("custom_board", "loss")) == {"custom_architect"}
+    assert set(play("truth_or_dare", "draw")) == {"truth_heart"}
+
+    # Play 4 more matches across remaining games to hit 20 total -> veteran_20
+    assert play("tictactoe", "loss") == []
+    assert play("pig_dice", "loss") == []
+    assert play("draw_guess", "loss") == []
     assert play("gomoku", "loss") == ["veteran_20"]
 
     final_profile = store.get_profile(qq)
     assert final_profile["total_games"] == 20
-    assert final_profile["total_wins"] == 9
-    assert final_profile["total_losses"] == 10
-    assert final_profile["total_draws"] == 1
-    assert final_profile["win_rate"] == 45.0
-    assert final_profile["distinct_games_played"] == 13
-    assert final_profile["unlocked_badge_count"] == 16
-    assert len(all_unlocked) == 16
+    assert final_profile["total_wins"] == 13
+    assert final_profile["total_losses"] == 5
+    assert final_profile["total_draws"] == 2
+    assert final_profile["win_rate"] == 65.0
+    assert final_profile["distinct_games_played"] == 19
+    assert final_profile["unlocked_badge_count"] == 22
+    assert len(all_unlocked) == 22
 
     # Different bound QQ stays strictly isolated.
     other = store.get_profile("30003")
     assert other["bound"] is True
     assert other["total_games"] == 0
     assert other["unlocked_badge_count"] == 0
+
+
+def test_backwards_compatibility_with_v04_stats_json(tmp_path: Path) -> None:
+    path = tmp_path / "player_stats.json"
+    legacy_v04_payload = {
+        "version": 1,
+        "players": {
+            "10001": {
+                "display_name": "老玩家",
+                "total_games": 4,
+                "total_wins": 3,
+                "total_losses": 1,
+                "total_draws": 0,
+                "current_win_streak": 2,
+                "best_win_streak": 2,
+                "last_played_at": 1700000000.0,
+                "per_game": {
+                    "gomoku": {
+                        "played": 4,
+                        "wins": 3,
+                        "losses": 1,
+                        "draws": 0,
+                        "current_streak": 2,
+                        "best_streak": 2,
+                        "last_result": "win",
+                        "last_played_at": 1700000000.0,
+                    }
+                },
+                "badges": {
+                    "first_win": 1699999000.0,
+                    "gomoku_master": 1699999000.0,
+                },
+            }
+        },
+    }
+    path.write_text(json.dumps(legacy_v04_payload, ensure_ascii=False), encoding="utf-8")
+
+    store = PlayerStatsStore(path)
+    profile = store.get_profile("10001")
+    assert profile["total_games"] == 4
+    assert profile["total_wins"] == 3
+    assert profile["unlocked_badge_count"] == 2
+    assert profile["total_badge_count"] == 22
+    assert len(profile["per_game"]) == 19
+    assert profile["per_game"]["fate_roulette"]["played"] == 0
+
+    # Playing a new v0.5.0 game preserves old badges and unlocks new ones cleanly
+    newly = store.record_match("10001", "老玩家", "fate_roulette", "win")
+    assert {b["id"] for b in newly} == {"streak_3", "fate_survivor"}
 
 
 def test_invalid_game_type_or_outcome_raises(tmp_path: Path) -> None:
@@ -216,18 +279,18 @@ def test_qq_summary_formatting_for_empty_and_active_profiles(tmp_path: Path) -> 
     store = PlayerStatsStore(tmp_path)
     empty_summary = store.format_qq_summary("10001", display_name="阿星")
     assert "阿星" in empty_summary
-    assert "0 / 16" in empty_summary
+    assert "0 / 22" in empty_summary
 
     store.record_match("10001", "阿星", "gomoku", "win")
-    store.record_match("10001", "阿星", "battleship", "win")
-    store.record_match("10001", "阿星", "twenty_questions", "loss")
+    store.record_match("10001", "阿星", "fate_roulette", "win")
+    store.record_match("10001", "阿星", "truth_or_dare", "draw")
 
     summary = store.format_qq_summary("10001")
     assert "阿星" in summary
     assert "3 局" in summary
     assert "66.7%" in summary
     assert "五子棋" in summary
-    assert "海战棋" in summary
+    assert "命运轮盘" in summary
     assert "初露锋芒" in summary
     assert "10001" not in summary
 

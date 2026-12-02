@@ -27,12 +27,17 @@ from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import Connect4Game
+from .custom_board import CustomBoardGame, CustomBoardStore
 from .draw_guess import DrawGuessGame
+from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
+from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
+from .ludo import LudoGame
 from .mastermind import MastermindGame
 from .models import GameRoom, GameType, TurtleSoupMode, Visitor
+from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
@@ -45,6 +50,11 @@ from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
 from .tictactoe import X as TICTACTOE_X
 from .trusted_identity import TrustedIdentityStore
+from .truth_or_dare import (
+    TruthOrDareGame,
+    TruthOrDareStore,
+    normalize_tier as normalize_tod_tier,
+)
 from .tunnel import QuickTunnel
 from .turtle_soup import (
     VERDICT_LABELS,
@@ -84,7 +94,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.4.0"
+PLUGIN_VERSION = "0.5.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
@@ -351,6 +361,81 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "fate_roulette",
+        "label": "命运轮盘",
+        "description": "1v1 概率博弈与 5 种战术道具轮盘对决，零常规模型 Token 消耗。",
+        "fields": (
+            {
+                "key": "starting_hp",
+                "config_key": "fate_roulette.starting_hp",
+                "label": "初始护盾值",
+                "type": "int",
+                "default": 4,
+                "minimum": 3,
+                "maximum": 6,
+                "unit": "点",
+                "hint": "双方每局初始生命/护盾点数。",
+            },
+        ),
+    },
+    {
+        "game_type": "ludo",
+        "label": "飞行棋",
+        "description": "1v1 经典飞行棋，支持 6 点起飞连掷、同色跳跃、飞跃捷径与撞机返航。",
+        "fields": (
+            {
+                "key": "planes_per_side",
+                "config_key": "ludo.planes_per_side",
+                "label": "每方飞机数",
+                "type": "int",
+                "default": 2,
+                "minimum": 2,
+                "maximum": 4,
+                "unit": "架",
+                "hint": "默认 2 架节奏明快，先全机抵达终点获胜。",
+            },
+        ),
+    },
+    {
+        "game_type": "liars_bar",
+        "label": "骗子酒馆",
+        "description": "Q/K/A/Joker 暗牌心理博弈，喊骗子翻牌与 6 格命运轮盘刺激结算。",
+        "fields": (),
+    },
+    {
+        "game_type": "old_maid",
+        "label": "抽鬼牌",
+        "description": "1v1 轻松抽牌配对，先清空手牌者胜，最后留鬼牌者负。",
+        "fields": (),
+    },
+    {
+        "game_type": "custom_board",
+        "label": "自定义冒险棋",
+        "description": "28 格互动棋盘，内置温馨日常与纯空白模板，支持逐格 DIY 与 JSON 导入导出。",
+        "fields": (),
+    },
+    {
+        "game_type": "truth_or_dare",
+        "label": "真心话大冒险",
+        "description": "三档健康题库（轻松破冰/趣味脑洞/轻甜心动）+ 本地纯自定义卡组。",
+        "fields": (
+            {
+                "key": "default_tier",
+                "config_key": "truth_or_dare.default_tier",
+                "label": "默认题库档位",
+                "type": "select",
+                "default": "chill",
+                "options": (
+                    {"value": "chill", "label": "轻松破冰"},
+                    {"value": "fun", "label": "趣味脑洞"},
+                    {"value": "sweet", "label": "轻甜心动"},
+                    {"value": "custom", "label": "纯自定义"},
+                ),
+                "hint": "内置三档均保持健康清新；更个性化玩法可在网页使用本地自定义卡组。",
+            },
+        ),
+    },
 )
 
 
@@ -420,6 +505,12 @@ class GameCompanionPlugin(Star):
             ttl_days=self.trusted_browser_ttl_days,
         )
         self.stats_store = PlayerStatsStore(self.data_dir / "player_stats.json")
+        self.custom_board_store = CustomBoardStore(
+            self.data_dir / "custom_boards.json"
+        )
+        self.truth_or_dare_store = TruthOrDareStore(
+            self.data_dir / "custom_tod_decks.json"
+        )
         if self.trusted_browser_requested and not self.trusted_browser_enabled:
             logger.warning(
                 "[GameCompanion] 受信任浏览器需要有效的 HTTPS 外部地址，当前已自动禁用"
@@ -504,6 +595,18 @@ class GameCompanionPlugin(Star):
         self.twenty_questions_max_hints = self._cfg_int(
             "twenty_questions.max_hints", 3, minimum=0, maximum=5
         )
+        self.fate_roulette_starting_hp = self._cfg_int(
+            "fate_roulette.starting_hp", 4, minimum=3, maximum=6
+        )
+        self.ludo_planes_per_side = self._cfg_int(
+            "ludo.planes_per_side", 2, minimum=2, maximum=4
+        )
+        try:
+            self.truth_or_dare_default_tier = normalize_tod_tier(
+                self._cfg("truth_or_dare.default_tier", "chill")
+            )
+        except ValueError:
+            self.truth_or_dare_default_tier = "chill"
         self.multiplayer_turn_timeout = self._cfg_non_negative(
             "multiplayer.turn_timeout_seconds", 60
         )
@@ -543,6 +646,9 @@ class GameCompanionPlugin(Star):
             liars_dice_ones_wild=self.liars_dice_ones_wild,
             twenty_questions_max_questions=self.twenty_questions_max_questions,
             twenty_questions_max_hints=self.twenty_questions_max_hints,
+            fate_roulette_starting_hp=self.fate_roulette_starting_hp,
+            ludo_planes_per_side=self.ludo_planes_per_side,
+            truth_or_dare_default_tier=self.truth_or_dare_default_tier,
             enabled_games=self.enabled_games,
             xiangqi_engine=self.xiangqi_engine,
             event_callback=self._on_room_event,
@@ -779,7 +885,7 @@ class GameCompanionPlugin(Star):
         切游戏、再来一局及其他局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/turtle_soup/pig_dice/draw_guess/blackjack。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/turtle_soup/pig_dice/draw_guess/blackjack。
             difficulty(string): easy/normal/hard（骰子=稳健/均衡/大胆；21点=软17停/停/补）。
             turtle_soup_mode(string): 海龟汤或20问玩法 bot_host（Bot出题）或 player_host（玩家出题），其余忽略。
             admin_room(boolean): 仅群聊游戏管理员明确要求管理员房间时传 true，其余传 false。
@@ -899,6 +1005,12 @@ class GameCompanionPlugin(Star):
             "battleship": "8×8 双雷达海战推理，先击沉对方全部 4 艘战舰获胜",
             "mastermind": "6 色 4 孔逻辑破译密码，支持单人破译与 1v1 竞速",
             "twenty_questions": "1v1 默契猜心，20 问内猜出对方心里想的事物",
+            "fate_roulette": f"1v1 命运轮盘对决，初始 {self.manager.fate_roulette_starting_hp} 点护盾与 5 种战术道具",
+            "ludo": f"1v1 经典飞行棋，每方 {self.manager.ludo_planes_per_side} 架飞机，先全机抵达终点获胜",
+            "liars_bar": "1v1 骗子酒馆，Q/K/A/Joker 暗牌博弈与 6 格命运轮盘",
+            "old_maid": "1v1 抽鬼牌，先清空手牌者胜，最后留鬼牌者负",
+            "custom_board": "28 格互动冒险棋，支持内置模板与逐格 DIY 导入导出",
+            "truth_or_dare": "1v1 真心话大冒险，三档健康题库与本地自定义卡组",
             "turtle_soup": "通过是非提问还原汤底",
             "pig_dice": f"继续掷或收手，先到 {self.manager.pig_dice_target_score} 分获胜",
             "draw_guess": "用户在网页作画，Bot 通过视觉模型猜词",
@@ -1171,6 +1283,41 @@ class GameCompanionPlugin(Star):
                 f"玩法={mode}；第{game.question_count}/{game.max_questions}问，"
                 f"热度{game.heat}%，提示{game.hints_used}次。"
             )
+        elif isinstance(game, FateRouletteGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"第{game.round_number}轮，玩家{game.human_hp}血/Bot{game.bot_hp}血，"
+                f"余{game.live_remaining}实/{game.blank_remaining}空，轮到{turn}。"
+            )
+        elif isinstance(game, LudoGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"每方{game.planes_per_side}机，玩家已到{game.human_finished_count}架/"
+                f"Bot已到{game.bot_finished_count}架，轮到{turn}。"
+            )
+        elif isinstance(game, LiarsBarGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"第{game.round_number}轮目标{game.target_rank}，玩家剩{len(game.human_hand)}牌/"
+                f"Bot剩{len(game.bot_hand)}牌，轮盘{game.human_triggers}:{game.bot_triggers}，轮到{turn}。"
+            )
+        elif isinstance(game, OldMaidGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"玩家剩{len(game.human_hand)}张/Bot剩{len(game.bot_hand)}张，"
+                f"已配对{game.pairs_discarded}对，轮到{turn}。"
+            )
+        elif isinstance(game, CustomBoardGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"棋盘「{game.template_name}」({game.board_size}格)，"
+                f"玩家第{game.human_pos}格/Bot第{game.bot_pos}格，轮到{turn}。"
+            )
+        elif isinstance(game, TruthOrDareGame):
+            detail = (
+                f"档位={game.tier}，第{game.round_number}轮，"
+                f"完成 玩家{game.completed_human}:Bot{game.completed_bot}。"
+            )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -1406,6 +1553,60 @@ class GameCompanionPlugin(Star):
                     f"20问(分类:{game.category})：第{game.question_count}/{game.max_questions}问，"
                     f"热度{game.heat}%，提示{game.hints_used}次，已确认：{tags}。禁泄露未公开谜底。"
                 )
+            return lines
+
+        if isinstance(game, FateRouletteGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"局面：第{game.round_number}轮，玩家{game.human_hp}/{game.max_hp}血，"
+                f"Bot{game.bot_hp}/{game.max_hp}血，余{game.live_remaining}实弹/{game.blank_remaining}空弹，"
+                f"轮到{turn}。禁透露弹序或偷看结果。"
+            )
+            return lines
+
+        if isinstance(game, LudoGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"局面：飞行棋(每方{game.planes_per_side}机)，玩家抵达{game.human_finished_count}架/"
+                f"Bot抵达{game.bot_finished_count}架，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, LiarsBarGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"局面：骗子酒馆第{game.round_number}轮(目标{game.target_rank})，"
+                f"玩家{len(game.human_hand)}牌/Bot{len(game.bot_hand)}牌，牌堆{game.pile_count}张，"
+                f"轮盘{game.human_triggers}:{game.bot_triggers}，轮到{turn}。禁透露手牌或致命弹仓。"
+            )
+            return lines
+
+        if isinstance(game, OldMaidGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"局面：抽鬼牌，玩家剩{len(game.human_hand)}张/Bot剩{len(game.bot_hand)}张，"
+                f"已消{game.pairs_discarded}对，轮到{turn}。禁透露鬼牌位置。"
+            )
+            return lines
+
+        if isinstance(game, CustomBoardGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"局面：自定义冒险棋「{game.template_name}」(共{game.board_size}格)，"
+                f"玩家在第{game.human_pos}格/Bot在第{game.bot_pos}格，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, TruthOrDareGame):
+            card_part = (
+                f"，当前题目({game.current_target}/{game.current_kind})：{game.current_card[:60]}"
+                if game.current_card
+                else ""
+            )
+            lines.append(
+                f"局面：真心话大冒险({game.tier})，第{game.round_number}轮，"
+                f"完成 玩家{game.completed_human}:Bot{game.completed_bot}{card_part}。"
+            )
             return lines
 
         if isinstance(game, TurtleSoupGame):
@@ -1823,6 +2024,137 @@ class GameCompanionPlugin(Star):
                     )
                 )
             return
+        if event_name == "fate_roulette_changed":
+            if room.game is None or room.game.finished:
+                return
+            all_events = [payload.get("event"), *(payload.get("bot_events") or ())]
+            big_hit = any(
+                isinstance(ev, dict)
+                and ev.get("action") == "shoot"
+                and ev.get("shell") == "live"
+                and int(ev.get("damage") or 0) >= 2
+                for ev in all_events
+            )
+            any_live = any(
+                isinstance(ev, dict)
+                and ev.get("action") == "shoot"
+                and ev.get("shell") == "live"
+                for ev in all_events
+            )
+            if (big_hit or any_live) and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                note = "过载双倍实弹重击" if big_hit else "实弹命中"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"命运轮盘节点：{note}。按人格简短紧张/俏皮回应，禁透露后续弹药。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "ludo_changed":
+            if room.game is None or room.game.finished:
+                return
+            all_events = [payload.get("event"), *(payload.get("bot_events") or ())]
+            bumped = any(isinstance(ev, dict) and ev.get("bumped") for ev in all_events)
+            shortcut = any(
+                isinstance(ev, dict) and ev.get("shortcut") for ev in all_events
+            )
+            if (bumped or shortcut) and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                note = "发生撞机返航" if bumped else "触发飞跃捷径"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"飞行棋节点：{note}。按人格简短自然回应。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "liars_bar_changed":
+            if room.game is None or room.game.finished:
+                return
+            reveal = payload.get("reveal") or (
+                payload.get("bot_action", {}).get("reveal")
+                if isinstance(payload.get("bot_action"), dict)
+                else None
+            )
+            if reveal and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                loser = "玩家" if reveal.get("loser") == "human" else "Bot"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"骗子酒馆翻牌揭晓，{loser}扣动命运轮盘惊险存活。按人格简短自然回应。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "old_maid_changed":
+            if room.game is None or room.game.finished:
+                return
+            ev_h = payload.get("event")
+            ev_b = payload.get("bot_event")
+            ghost_moved = any(
+                isinstance(ev, dict) and ev.get("ghost_moved") for ev in (ev_h, ev_b)
+            )
+            if ghost_moved and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                self._spawn(
+                    self._comment(
+                        room,
+                        "抽鬼牌中鬼牌刚刚悄悄易主！按人格俏皮简短回应，禁透露鬼牌位置。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "custom_board_changed":
+            if room.game is None or room.game.finished:
+                return
+            prompts = payload.get("prompt_events") or []
+            if prompts:
+                last_p = prompts[-1]
+                cell = last_p.get("cell") if isinstance(last_p, dict) else {}
+                cell = cell if isinstance(cell, dict) else {}
+                title = str(cell.get("title") or "互动格")[:24]
+                text = str(cell.get("text") or "")[:120]
+                actor_zh = "玩家" if last_p.get("actor") == "human" else "Bot"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"自定义冒险棋中{actor_zh}踩中互动格「{title}」：{text}。按当前人格自然、温暖地回应一句。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "truth_or_dare_changed":
+            if room.game is None or room.game.finished:
+                return
+            act = str(payload.get("action") or "")
+            if (
+                act in {"choose_kind", "reroll"}
+                and payload.get("target") == "bot"
+                and payload.get("card")
+            ):
+                kind_zh = "真心话" if payload.get("kind") == "truth" else "大冒险"
+                card_text = str(payload.get("card") or "")[:180]
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"真心话大冒险轮到你（Bot）完成{kind_zh}：「{card_text}」。"
+                        "请严格保持当前人格，真诚、生动、有趣地回答或完成这项挑战！",
+                        include_memory=False,
+                    )
+                )
+            return
         if event_name in {"drawing_changed", "draw_guess_completed", "mastermind_changed"}:
             return
         if event_name == "game_finished":
@@ -1921,6 +2253,18 @@ class GameCompanionPlugin(Star):
                 if game.mode == "bot_host"
                 else f"20问开始（玩家想词、Bot来猜，最多{game.max_questions}问）。"
             )
+        elif isinstance(game, FateRouletteGame):
+            facts = f"命运轮盘开始，双方各{game.max_hp}护盾，首轮{game.live_remaining}实弹/{game.blank_remaining}空弹，禁透露弹序。"
+        elif isinstance(game, LudoGame):
+            facts = f"经典飞行棋开始，每方{game.planes_per_side}架飞机，由玩家先掷骰。"
+        elif isinstance(game, LiarsBarGame):
+            facts = f"骗子酒馆开始，本轮目标牌面{game.target_rank}，由玩家先出牌，禁透露手牌或弹仓。"
+        elif isinstance(game, OldMaidGame):
+            facts = "抽鬼牌开始，已消去初始对子，由玩家先从 Bot 手中抽牌，禁透露鬼牌位置。"
+        elif isinstance(game, CustomBoardGame):
+            facts = f"自定义冒险棋「{game.template_name}」（共{game.board_size}格）开始，由玩家先掷骰。"
+        elif isinstance(game, TruthOrDareGame):
+            facts = f"真心话大冒险开始（当前档位：{game.tier}），准备转动决定挑战对象。"
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -2562,6 +2906,12 @@ class GameCompanionPlugin(Star):
         aliases: tuple[tuple[GameType, tuple[str, ...]], ...] = (
             ("turtle_soup", ("海龟汤",)),
             ("twenty_questions", ("20问", "二十问", "默契猜心", "猜心")),
+            ("fate_roulette", ("命运轮盘", "恶魔轮盘", "轮盘赌")),
+            ("liars_bar", ("骗子酒馆", "酒馆吹牛")),
+            ("old_maid", ("抽鬼牌", "抽乌龟")),
+            ("custom_board", ("自定义冒险棋", "自定义棋盘", "冒险棋")),
+            ("truth_or_dare", ("真心话大冒险", "真心话", "大冒险")),
+            ("ludo", ("飞行棋",)),
             ("connect4", ("四子棋", "重力四子棋", "四连棋")),
             ("liars_dice", ("大话骰", "吹牛骰", "说谎骰")),
             ("battleship", ("海战棋", "战舰棋", "海战")),
@@ -2869,8 +3219,15 @@ class GameCompanionPlugin(Star):
             extra_rule = "海龟汤中禁泄露未公开汤底或隐藏事实。"
         elif room.game_type == "twenty_questions":
             extra_rule = "20问中禁泄露未公开谜底或提示。"
-        elif room.game_type in {"liars_dice", "battleship", "mastermind"}:
-            extra_rule = "禁泄露暗骰、未击中战舰坐标或未公开密码。"
+        elif room.game_type in {
+            "liars_dice",
+            "battleship",
+            "mastermind",
+            "fate_roulette",
+            "liars_bar",
+            "old_maid",
+        }:
+            extra_rule = "禁泄露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
         elif isinstance(room.game, DrawGuessGame):
             extra_rule = "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         room_rule = (
@@ -3282,8 +3639,15 @@ class GameCompanionPlugin(Star):
             role_constraint = "海龟汤中禁猜测或泄露未公开汤底。"
         elif room.game_type == "twenty_questions":
             role_constraint = "20问中禁泄露未公开谜底。"
-        elif room.game_type in {"liars_dice", "battleship", "mastermind"}:
-            role_constraint = "禁透露暗骰、未击中战舰或未公开密码。"
+        elif room.game_type in {
+            "liars_dice",
+            "battleship",
+            "mastermind",
+            "fate_roulette",
+            "liars_bar",
+            "old_maid",
+        }:
+            role_constraint = "禁透露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
         event_rule = (
             f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
             f"只回应当前事件，勿输出规则说明或格式标签。{role_constraint}"
@@ -4049,6 +4413,18 @@ class GameCompanionPlugin(Star):
             parts.append("入席后即可破译密码")
         elif room.game_type == "twenty_questions":
             parts.append("入席即开始 20 问猜心")
+        elif room.game_type == "fate_roulette":
+            parts.append("入席即开启命运轮盘对决")
+        elif room.game_type == "ludo":
+            parts.append("入席即掷骰起飞")
+        elif room.game_type == "liars_bar":
+            parts.append("入席即发牌入座骗子酒馆")
+        elif room.game_type == "old_maid":
+            parts.append("入席即自动配对并开始抽鬼牌")
+        elif room.game_type == "custom_board":
+            parts.append("入席即开局，可在页内自定义棋盘")
+        elif room.game_type == "truth_or_dare":
+            parts.append("入席即可转盘抽真心话或大冒险")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -4395,6 +4771,18 @@ class GameCompanionPlugin(Star):
         self.twenty_questions_max_hints = self._cfg_int(
             "twenty_questions.max_hints", 3, minimum=0, maximum=5
         )
+        self.fate_roulette_starting_hp = self._cfg_int(
+            "fate_roulette.starting_hp", 4, minimum=3, maximum=6
+        )
+        self.ludo_planes_per_side = self._cfg_int(
+            "ludo.planes_per_side", 2, minimum=2, maximum=4
+        )
+        try:
+            self.truth_or_dare_default_tier = normalize_tod_tier(
+                self._cfg("truth_or_dare.default_tier", "chill")
+            )
+        except ValueError:
+            self.truth_or_dare_default_tier = "chill"
         self.manager.turtle_soup_max_hints = self.turtle_soup_max_hints
         self.manager.turtle_soup_content_level = self.turtle_soup_content_level
         self.manager.turtle_soup_max_players = self.turtle_soup_max_players
@@ -4411,6 +4799,9 @@ class GameCompanionPlugin(Star):
             self.twenty_questions_max_questions
         )
         self.manager.twenty_questions_max_hints = self.twenty_questions_max_hints
+        self.manager.fate_roulette_starting_hp = self.fate_roulette_starting_hp
+        self.manager.ludo_planes_per_side = self.ludo_planes_per_side
+        self.manager.truth_or_dare_default_tier = self.truth_or_dare_default_tier
         self.xiangqi_engine.allow_download = self._cfg_bool(
             "xiangqi.allow_engine_download", True
         )
@@ -4609,6 +5000,32 @@ class GameCompanionPlugin(Star):
             "二十问": "twenty_questions",
             "默契猜心": "twenty_questions",
             "猜心": "twenty_questions",
+            "fate_roulette": "fate_roulette",
+            "fate-roulette": "fate_roulette",
+            "命运轮盘": "fate_roulette",
+            "恶魔轮盘": "fate_roulette",
+            "轮盘赌": "fate_roulette",
+            "ludo": "ludo",
+            "飞行棋": "ludo",
+            "liars_bar": "liars_bar",
+            "liars-bar": "liars_bar",
+            "骗子酒馆": "liars_bar",
+            "酒馆吹牛": "liars_bar",
+            "old_maid": "old_maid",
+            "old-maid": "old_maid",
+            "抽鬼牌": "old_maid",
+            "抽乌龟": "old_maid",
+            "custom_board": "custom_board",
+            "custom-board": "custom_board",
+            "自定义冒险棋": "custom_board",
+            "自定义棋盘": "custom_board",
+            "冒险棋": "custom_board",
+            "truth_or_dare": "truth_or_dare",
+            "truth-or-dare": "truth_or_dare",
+            "tod": "truth_or_dare",
+            "真心话大冒险": "truth_or_dare",
+            "真心话": "truth_or_dare",
+            "大冒险": "truth_or_dare",
             "turtle_soup": "turtle_soup",
             "turtle-soup": "turtle_soup",
             "海龟汤": "turtle_soup",
@@ -4632,7 +5049,7 @@ class GameCompanionPlugin(Star):
         }
         if normalized not in aliases:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、海龟汤、贪心骰子、你画我猜和二十一点"
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、海龟汤、贪心骰子、你画我猜和二十一点"
             )
         return aliases[normalized]  # type: ignore[return-value]
 
@@ -4648,6 +5065,12 @@ class GameCompanionPlugin(Star):
             "battleship": "海战棋",
             "mastermind": "珠玑妙算",
             "twenty_questions": "20问",
+            "fate_roulette": "命运轮盘",
+            "ludo": "飞行棋",
+            "liars_bar": "骗子酒馆",
+            "old_maid": "抽鬼牌",
+            "custom_board": "自定义冒险棋",
+            "truth_or_dare": "真心话大冒险",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",

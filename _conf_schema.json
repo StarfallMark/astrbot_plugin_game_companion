@@ -460,6 +460,98 @@
       }
     }
   },
+  "fate_roulette": {
+    "description": "命运轮盘",
+    "type": "object",
+    "hint": "1v1 概率博弈与 5 种战术道具轮盘对决，零常规 LLM Token 消耗。",
+    "items": {
+      "enabled": {
+        "description": "启用命运轮盘",
+        "type": "bool",
+        "default": true
+      },
+      "starting_hp": {
+        "description": "双方初始生命值",
+        "type": "int",
+        "default": 4,
+        "hint": "范围 3-6；先耗尽生命值的一方判负。"
+      }
+    }
+  },
+  "ludo": {
+    "description": "飞行棋",
+    "type": "object",
+    "hint": "经典 1v1 飞行棋，含 6 点起飞连掷、同色跳跃、飞跃捷径与撞机返航。",
+    "items": {
+      "enabled": {
+        "description": "启用飞行棋",
+        "type": "bool",
+        "default": true
+      },
+      "planes_per_side": {
+        "description": "每方飞机数量",
+        "type": "int",
+        "default": 2,
+        "hint": "范围 2-4；默认 2 架节奏更明快，率先全机抵达终点获胜。"
+      }
+    }
+  },
+  "liars_bar": {
+    "description": "骗子酒馆",
+    "type": "object",
+    "hint": "1v1 桌面心理博弈：Q/K/A/Joker 暗牌宣称、喊骗子翻牌与 6 格命运轮盘结算。",
+    "items": {
+      "enabled": {
+        "description": "启用骗子酒馆",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "old_maid": {
+    "description": "抽鬼牌",
+    "type": "object",
+    "hint": "1v1 轻松抽牌配对，先清空手牌者胜，最后留鬼牌者负。",
+    "items": {
+      "enabled": {
+        "description": "启用抽鬼牌",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "custom_board": {
+    "description": "自定义冒险棋",
+    "type": "object",
+    "hint": "内置温馨日常与纯空白模板，支持在页面工坊自定义每格文字/效果与本地 JSON 导入导出。",
+    "items": {
+      "enabled": {
+        "description": "启用自定义冒险棋",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "truth_or_dare": {
+    "description": "真心话大冒险",
+    "type": "object",
+    "hint": "内置轻松破冰、趣味脑洞、轻甜心动三档健康题库，并支持玩家本地自定义卡组导入导出。",
+    "items": {
+      "enabled": {
+        "description": "启用真心话大冒险",
+        "type": "bool",
+        "default": true
+      },
+      "default_tier": {
+        "description": "默认题库档位",
+        "type": "string",
+        "default": "chill",
+        "options": ["chill", "fun", "sweet", "custom"],
+        "labels": ["轻松破冰", "趣味脑洞", "轻甜心动", "纯自定义"],
+        "hint": "内置档位均保持健康清新；更个性化玩法可在网页使用本地自定义卡组。"
+      }
+    }
+  },
   "memory": {
     "description": "陪伴记忆",
     "type": "object",

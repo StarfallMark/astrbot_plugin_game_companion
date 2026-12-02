@@ -21,6 +21,12 @@
   const battleshipStage = document.getElementById("battleshipStage");
   const mastermindStage = document.getElementById("mastermindStage");
   const twentyQStage = document.getElementById("twentyQStage");
+  const fateRouletteStage = document.getElementById("fateRouletteStage");
+  const ludoStage = document.getElementById("ludoStage");
+  const liarsBarStage = document.getElementById("liarsBarStage");
+  const oldMaidStage = document.getElementById("oldMaidStage");
+  const customBoardStage = document.getElementById("customBoardStage");
+  const truthOrDareStage = document.getElementById("truthOrDareStage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
   const fxCanvas = document.getElementById("fxCanvas");
@@ -30,6 +36,7 @@
   const toast = document.getElementById("toast");
 
   let v4Games = null;
+  let v5Games = null;
   let v4Features = null;
 
   let visitorToken = accessToken
@@ -235,7 +242,10 @@
       setButtonIcon(btn, currentTheme === "light" ? "moon" : "sun", "themeToggleIcon");
     }
     window.localStorage.setItem(themeStorageKey, currentTheme);
-    if (room) drawBoard();
+    if (room) {
+      drawBoard();
+      if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
+    }
   }
 
   function applyPerfMode(mode, persist = false) {
@@ -821,6 +831,128 @@
       return;
     }
 
+    if (type === "fate_roulette") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "命运主宰 · 轮盘完胜！",
+          subtitle: `以 ${game.human_hp ?? 0} 点生命赢得惊险对决`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "命运偏转 · Bot 胜出",
+          subtitle: "重新装填弹巢，再战一局",
+          icon: "target",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "ludo") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "王牌机长 · 全机凯旋！",
+          subtitle: "你的编队率先全员抵达中心终点",
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "Bot 编队率先着陆",
+          subtitle: "整装待发，下局抢占捷径",
+          icon: "plane",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "liars_bar") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "酒馆赌王 · 心理完胜！",
+          subtitle: "在霓虹牌桌上成功笑到最后",
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "Bot 笑傲骗子酒馆",
+          subtitle: "下局再和 Bot 比拼虚实演技",
+          icon: "wine",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "old_maid") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "捉鬼大师 · 完美脱手！",
+          subtitle: `成功消除 ${game.pairs_discarded || 0} 对，把鬼牌留给了 Bot`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "鬼牌落袋 · Bot 胜出",
+          subtitle: "洗牌重来，下局反将一军",
+          icon: "ghost",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "custom_board") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "冒险冲线 · 抵达终点！",
+          subtitle: `完成「${game.template_name || "自定义冒险棋"}」精彩旅程`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "Bot 抢先抵达终点",
+          subtitle: "可以编辑新棋盘或再玩一局",
+          icon: "map",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "truth_or_dare") {
+      SoundFX.win();
+      showMilestoneBanner({
+        kind: "victory",
+        title: "真心相印 · 本场收官！",
+        subtitle: `共完成 ${Number(game.completed_human || 0) + Number(game.completed_bot || 0)} 次真心话大冒险打卡`,
+        icon: "heart-handshake",
+        celebrate: true,
+      });
+      return;
+    }
+
     if (type === "turtle_soup") {
       if (game.solved) {
         SoundFX.win();
@@ -953,6 +1085,7 @@
       othelloFlipAnims = [];
       winBeamAnim = null;
       v4Games?.resetTransient?.();
+      v5Games?.resetTransient?.();
       v4Features?.stopReplayPlay?.();
     }
 
@@ -1177,6 +1310,7 @@
       drawDirty = false;
       drawRevision = -1;
       v4Games?.resetTransient?.();
+      v5Games?.resetTransient?.();
       v4Features?.stopReplayPlay?.();
       syncGameUi();
     }
@@ -1262,6 +1396,12 @@
       connect4: "四子棋",
       mastermind: "珠玑妙算",
       twenty_questions: "20 问",
+      fate_roulette: "命运轮盘",
+      ludo: "飞行棋",
+      liars_bar: "骗子酒馆",
+      old_maid: "抽鬼牌",
+      custom_board: "自定义冒险棋",
+      truth_or_dare: "真心话大冒险",
     }[room?.game_type] || "棋类游戏";
   }
 
@@ -1280,6 +1420,12 @@
       connect4: "纵横落子 · 重力四连",
       mastermind: "宝石密码 · 逻辑破译",
       twenty_questions: "默契猜心 · 渐入佳境",
+      fate_roulette: "战术弹巢 · 虚实生机",
+      ludo: "翠玉航站 · 掷六起飞",
+      liars_bar: "霓虹牌桌 · 暗牌博弈",
+      old_maid: "心照不宣 · 抽牌捉鬼",
+      custom_board: "自由工坊 · 专属格旅",
+      truth_or_dare: "伴侣派对 · 心动问答",
     }[room?.game_type] || "雅室手谈 · 伴游对弈";
   }
 
@@ -1322,9 +1468,16 @@
     const battleship = room.game_type === "battleship";
     const mastermind = room.game_type === "mastermind";
     const twentyQ = room.game_type === "twenty_questions";
+    const fateRoulette = room.game_type === "fate_roulette";
+    const ludo = room.game_type === "ludo";
+    const liarsBar = room.game_type === "liars_bar";
+    const oldMaid = room.game_type === "old_maid";
+    const customBoard = room.game_type === "custom_board";
+    const truthOrDare = room.game_type === "truth_or_dare";
     const isBoardGame = !(
       turtleSoup || pigDice || blackjack || drawGuess
       || liarsDice || battleship || mastermind || twentyQ
+      || fateRoulette || ludo || liarsBar || oldMaid || customBoard || truthOrDare
     );
 
     document.title = `游戏伴侣 · ${gameLabel()}`;
@@ -1350,6 +1503,18 @@
       ? "gem"
       : twentyQ
       ? "message-circle-question"
+      : fateRoulette
+      ? "target"
+      : ludo
+      ? "plane"
+      : liarsBar
+      ? "wine"
+      : oldMaid
+      ? "ghost"
+      : customBoard
+      ? "map"
+      : truthOrDare
+      ? "heart-handshake"
       : xiangqi || othello
       ? "circle-dot"
       : tictactoe
@@ -1370,6 +1535,12 @@
     if (battleshipStage) battleshipStage.hidden = !battleship;
     if (mastermindStage) mastermindStage.hidden = !mastermind;
     if (twentyQStage) twentyQStage.hidden = !twentyQ;
+    if (fateRouletteStage) fateRouletteStage.hidden = !fateRoulette;
+    if (ludoStage) ludoStage.hidden = !ludo;
+    if (liarsBarStage) liarsBarStage.hidden = !liarsBar;
+    if (oldMaidStage) oldMaidStage.hidden = !oldMaid;
+    if (customBoardStage) customBoardStage.hidden = !customBoard;
+    if (truthOrDareStage) truthOrDareStage.hidden = !truthOrDare;
     if (!xiangqi) hideXiangqiSeal();
     const activeStageEl = isBoardGame
       ? boardColumn
@@ -1387,7 +1558,19 @@
       ? battleshipStage
       : mastermind
       ? mastermindStage
-      : twentyQStage;
+      : twentyQ
+      ? twentyQStage
+      : fateRoulette
+      ? fateRouletteStage
+      : ludo
+      ? ludoStage
+      : liarsBar
+      ? liarsBarStage
+      : oldMaid
+      ? oldMaidStage
+      : customBoard
+      ? customBoardStage
+      : truthOrDareStage;
     triggerStageEnter(activeStageEl);
 
     boardColumn.classList.toggle("xiangqi-col", xiangqi);
@@ -1481,6 +1664,8 @@
       ? "提问、给线索，或和 Bot 聊天"
       : room.game_type === "twenty_questions"
       ? "提问、猜词，或和 Bot 聊天"
+      : (room.game_type === "truth_or_dare" || room.game_type === "custom_board")
+      ? "回复互动题目，或和 Bot 聊天"
       : "和 Bot 说点什么";
     document.getElementById("chatSend").disabled = chatBusy;
 
@@ -1512,11 +1697,17 @@
     const liarsDice = room.game_type === "liars_dice";
     const battleship = room.game_type === "battleship";
     const mastermind = room.game_type === "mastermind";
+    const truthOrDare = room.game_type === "truth_or_dare";
+    const v5DuelGame = ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board"].includes(room.game_type);
     document.getElementById("difficulty").textContent = pigDice
       ? ({ easy: "稳健", normal: "均衡", hard: "大胆" }[room.difficulty] || "均衡")
       : difficultyLabel(room.difficulty);
-    document.getElementById("humanScore").textContent = room.score?.human ?? 0;
-    document.getElementById("botScore").textContent = room.score?.bot ?? 0;
+    document.getElementById("humanScore").textContent = truthOrDare
+      ? (room.game?.completed_human ?? room.score?.human ?? 0)
+      : (room.score?.human ?? 0);
+    document.getElementById("botScore").textContent = truthOrDare
+      ? (room.game?.completed_bot ?? room.score?.bot ?? 0)
+      : (room.score?.bot ?? 0);
     document.getElementById("drawScore").textContent = room.score?.draws ?? 0;
     const turtleSoup = room.game_type === "turtle_soup";
     const playerHostedSoup = turtleSoup && room.turtle_soup_mode === "player_host";
@@ -1529,12 +1720,16 @@
       ? (playerHostedTq ? "玩家" : "猜中")
       : mastermind
       ? "破译"
+      : truthOrDare
+      ? "你打卡"
       : "玩家";
     document.getElementById("drawScoreLabel").textContent = drawGuess
       ? "总轮数"
       : (turtleSoup || twentyQ)
       ? "总题数"
-      : (pigDice || liarsDice || battleship)
+      : truthOrDare
+      ? "总场数"
+      : (pigDice || liarsDice || battleship || v5DuelGame)
       ? "总局数"
       : "平局";
     document.getElementById("botScoreLabel").textContent = drawGuess
@@ -1543,8 +1738,10 @@
       ? (playerHostedSoup ? "Bot 猜中" : "放弃")
       : twentyQ
       ? (playerHostedTq ? "Bot 猜中" : "放弃")
+      : truthOrDare
+      ? "Bot 打卡"
       : "Bot";
-    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship) {
+    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship || v5DuelGame || truthOrDare) {
       document.getElementById("drawScore").textContent = room.score?.games ?? 0;
     }
 
@@ -1559,6 +1756,12 @@
     v4Games?.renderBattleship();
     v4Games?.renderMastermind();
     v4Games?.renderTwentyQuestions();
+    v5Games?.renderFateRoulette();
+    v5Games?.renderLudo();
+    v5Games?.renderLiarsBar();
+    v5Games?.renderOldMaid();
+    v5Games?.renderCustomBoard();
+    v5Games?.renderTruthOrDare();
     v4Features?.syncReplayUi();
     v4Features?.syncMatchCardTrigger();
     v4Features?.checkNewBadges(room);
@@ -1585,6 +1788,7 @@
     badge.className = `seat-badge ${room.is_player ? "player" : ""}`;
     sideChoice.hidden = ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)
       || ["liars_dice", "battleship", "mastermind", "twenty_questions"].includes(room.game_type)
+      || ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare"].includes(room.game_type)
       || !(["waiting", "setup", "finished"].includes(room.status));
     action.hidden = false;
     action.disabled = busy;
@@ -1645,6 +1849,18 @@
         ? '<i data-lucide="gem"></i><span>开启宝库</span>'
         : room.game_type === "twenty_questions"
         ? '<i data-lucide="message-circle-question"></i><span>开始 20 问</span>'
+        : room.game_type === "fate_roulette"
+        ? '<i data-lucide="target"></i><span>装填弹巢</span>'
+        : room.game_type === "ludo"
+        ? '<i data-lucide="plane"></i><span>启航飞行棋</span>'
+        : room.game_type === "liars_bar"
+        ? '<i data-lucide="wine"></i><span>进入酒馆</span>'
+        : room.game_type === "old_maid"
+        ? '<i data-lucide="ghost"></i><span>发牌抽鬼</span>'
+        : room.game_type === "custom_board"
+        ? '<i data-lucide="map"></i><span>开启冒险之旅</span>'
+        : room.game_type === "truth_or_dare"
+        ? '<i data-lucide="heart-handshake"></i><span>开启派对问答</span>'
         : '<i data-lucide="play"></i><span>开始新一局</span>';
       note.textContent = room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
@@ -3012,6 +3228,91 @@
         : `轮到你提问（第 ${g.question_count || 0} / ${g.max_questions || 20} 问）`;
       return;
     }
+    if (room.game_type === "fate_roulette") {
+      stone.classList.add("o");
+      stone.textContent = "◎";
+      const g = room.game;
+      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "玩家获胜" : "Bot 获胜")
+        : g.turn === "human" ? "轮到你扣扳机" : "Bot 行动中";
+      return;
+    }
+    if (room.game_type === "ludo") {
+      stone.classList.add("o");
+      stone.textContent = "✈";
+      const g = room.game;
+      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "玩家全机凯旋" : "Bot 率先抵达")
+        : g.turn === "human"
+        ? (g.phase === "move" ? `掷出 ${g.current_roll} · 请选飞机` : "轮到你掷骰")
+        : "Bot 飞行中";
+      return;
+    }
+    if (room.game_type === "liars_bar") {
+      stone.classList.add("o");
+      stone.textContent = room.game?.target_rank || "Q";
+      const g = room.game;
+      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "酒馆完胜" : "Bot 获胜")
+        : g.phase === "reveal"
+        ? "翻牌验真伪"
+        : g.turn === "human" ? "轮到你出牌/质疑" : "Bot 出牌中";
+      return;
+    }
+    if (room.game_type === "old_maid") {
+      stone.classList.add("o");
+      stone.textContent = "👻";
+      const g = room.game;
+      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "成功脱手！" : "抱鬼落败")
+        : g.turn === "human" ? "轮到你抽 Bot 的牌" : "Bot 抽牌中";
+      return;
+    }
+    if (room.game_type === "custom_board") {
+      stone.classList.add("o");
+      stone.textContent = "⚑";
+      const g = room.game;
+      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
+      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? (g.winner === "human" ? "率先抵达终点" : "Bot 率先抵达")
+        : g.turn === "human" ? "轮到你掷骰前进" : "Bot 行动中";
+      return;
+    }
+    if (room.game_type === "truth_or_dare") {
+      stone.classList.add("o");
+      stone.textContent = "♥";
+      const g = room.game;
+      if (g && !g.finished && room.is_player) panel.classList.add("is-human-turn");
+      label.textContent = !g
+        ? statusLabel(room.status)
+        : g.finished
+        ? "本场已收官"
+        : g.phase === "spin"
+        ? "点击转盘抽签"
+        : g.phase === "choose"
+        ? `${g.current_target === "bot" ? "Bot" : "你"}：选择真心话/大冒险`
+        : `${g.current_target === "bot" ? "Bot" : "你"}：进行中`;
+      return;
+    }
     if (!room.game) {
       label.textContent = statusLabel(room.status);
       return;
@@ -3064,6 +3365,7 @@
     if (!room || [
       "turtle_soup", "pig_dice", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
+      "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
     ].includes(room.game_type)) return;
     const primary = document.getElementById("boardHudPrimary");
     const secondary = document.getElementById("boardHudSecondary");
@@ -3263,6 +3565,7 @@
     if (!room || [
       "turtle_soup", "pig_dice", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
+      "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
     ].includes(room?.game_type)) return;
     animNow = now;
     resizeBoardCanvas();
@@ -4460,6 +4763,7 @@
     if ([
       "pig_dice", "turtle_soup", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
+      "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
     ].includes(room.game_type)) return;
     if (room.game_type === "connect4") {
       const rect = board.getBoundingClientRect();
@@ -4746,7 +5050,10 @@
   board.addEventListener("pointerleave", handleBoardPointerLeave);
 
   window.addEventListener("resize", () => {
-    if (room) drawBoard();
+    if (room) {
+      drawBoard();
+      if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
+    }
   });
 
   window.addEventListener("storage", (event) => {
@@ -4795,6 +5102,7 @@
     difficultyLabel,
   };
   v4Games = window.GameCompanionV4Games?.create(v4Host) || null;
+  v5Games = window.GameCompanionV5Games?.create(v4Host) || null;
   v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 
   applyTheme(currentTheme, false);

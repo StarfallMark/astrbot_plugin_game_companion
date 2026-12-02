@@ -45,6 +45,18 @@
   --gc-sapphire-soft: rgba(129, 140, 248, 0.16);
   --gc-orchid: #e879f9;
   --gc-orchid-soft: rgba(232, 121, 249, 0.15);
+  --gc-crimson: #f43f5e;
+  --gc-crimson-soft: rgba(244, 63, 94, 0.16);
+  --gc-azure: #60a5fa;
+  --gc-azure-soft: rgba(96, 165, 250, 0.16);
+  --gc-burgundy: #fb7185;
+  --gc-burgundy-soft: rgba(251, 113, 133, 0.15);
+  --gc-lavender: #a78bfa;
+  --gc-lavender-soft: rgba(167, 139, 250, 0.16);
+  --gc-meadow: #4ade80;
+  --gc-meadow-soft: rgba(74, 222, 128, 0.15);
+  --gc-blush: #f472b6;
+  --gc-blush-soft: rgba(244, 114, 182, 0.16);
 
   --gc-shadow-card: 0 18px 42px rgba(2, 8, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --gc-shadow-dialog: 0 28px 68px rgba(1, 6, 10, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -116,6 +128,18 @@
   --gc-sapphire-soft: rgba(67, 56, 202, 0.12);
   --gc-orchid: #a21caf;
   --gc-orchid-soft: rgba(162, 28, 175, 0.11);
+  --gc-crimson: #be123c;
+  --gc-crimson-soft: rgba(190, 18, 60, 0.12);
+  --gc-azure: #1d4ed8;
+  --gc-azure-soft: rgba(29, 78, 216, 0.12);
+  --gc-burgundy: #9f1239;
+  --gc-burgundy-soft: rgba(159, 18, 57, 0.11);
+  --gc-lavender: #6d28d9;
+  --gc-lavender-soft: rgba(109, 40, 217, 0.12);
+  --gc-meadow: #15803d;
+  --gc-meadow-soft: rgba(21, 128, 61, 0.12);
+  --gc-blush: #be185d;
+  --gc-blush-soft: rgba(190, 24, 93, 0.12);
 
   --gc-shadow-card: 0 14px 34px rgba(18, 42, 32, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --gc-shadow-dialog: 0 24px 60px rgba(18, 42, 32, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.92);
@@ -1579,6 +1603,42 @@ h2 {
   background: var(--gc-orchid-soft);
   border-color: rgba(232, 121, 249, 0.28);
   color: var(--gc-orchid);
+}
+
+.game-badge.game-fate_roulette {
+  background: var(--gc-crimson-soft);
+  border-color: rgba(244, 63, 94, 0.30);
+  color: var(--gc-crimson);
+}
+
+.game-badge.game-ludo {
+  background: var(--gc-azure-soft);
+  border-color: rgba(96, 165, 250, 0.30);
+  color: var(--gc-azure);
+}
+
+.game-badge.game-liars_bar {
+  background: var(--gc-burgundy-soft);
+  border-color: rgba(251, 113, 133, 0.30);
+  color: var(--gc-burgundy);
+}
+
+.game-badge.game-old_maid {
+  background: var(--gc-lavender-soft);
+  border-color: rgba(167, 139, 250, 0.30);
+  color: var(--gc-lavender);
+}
+
+.game-badge.game-custom_board {
+  background: var(--gc-meadow-soft);
+  border-color: rgba(74, 222, 128, 0.30);
+  color: var(--gc-meadow);
+}
+
+.game-badge.game-truth_or_dare {
+  background: var(--gc-blush-soft);
+  border-color: rgba(244, 114, 182, 0.30);
+  color: var(--gc-blush);
 }
 
 .room-title-stack {
@@ -3102,6 +3162,10 @@ dialog footer {
 
   .settings-filter-pills {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-filter-pill[data-settings-filter="all"] {
+    grid-column: 1 / -1;
   }
 
   .settings-search-box {

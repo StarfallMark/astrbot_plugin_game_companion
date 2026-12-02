@@ -35,12 +35,19 @@
     ["connect4", "四子棋"],
     ["mastermind", "珠玑妙算"],
     ["twenty_questions", "20问"],
+    ["fate_roulette", "命运轮盘"],
+    ["ludo", "飞行棋"],
+    ["liars_bar", "骗子酒馆"],
+    ["old_maid", "抽鬼牌"],
+    ["custom_board", "自定义冒险棋"],
+    ["truth_or_dare", "真心话大冒险"],
   ];
 
   const categoryLabels = {
     board: "棋类对战",
     strategy: "博弈策略",
     deduction: "推理互动",
+    party: "派对自定义",
   };
 
   const gameMeta = {
@@ -49,14 +56,20 @@
     tictactoe: { label: "井字棋", icon: "grid-2x2", category: "board" },
     othello: { label: "黑白棋", icon: "circle-dot", category: "board" },
     connect4: { label: "四子棋", icon: "grip", category: "board" },
+    ludo: { label: "飞行棋", icon: "plane", category: "board" },
     liars_dice: { label: "大话骰", icon: "dices", category: "strategy" },
     battleship: { label: "海战棋", icon: "radar", category: "strategy" },
     pig_dice: { label: "贪心骰子", icon: "dice-5", category: "strategy" },
     blackjack: { label: "二十一点", icon: "spade", category: "strategy" },
+    fate_roulette: { label: "命运轮盘", icon: "crosshair", category: "strategy" },
+    liars_bar: { label: "骗子酒馆", icon: "wine", category: "strategy" },
     mastermind: { label: "珠玑妙算", icon: "gem", category: "deduction" },
     turtle_soup: { label: "海龟汤", icon: "help-circle", category: "deduction" },
     twenty_questions: { label: "20问", icon: "message-circle-question", category: "deduction" },
     draw_guess: { label: "你画我猜", icon: "palette", category: "deduction" },
+    old_maid: { label: "抽鬼牌", icon: "ghost", category: "party" },
+    custom_board: { label: "自定义冒险棋", icon: "map", category: "party" },
+    truth_or_dare: { label: "真心话大冒险", icon: "heart", category: "party" },
   };
 
   let rooms = [];
@@ -491,6 +504,85 @@
       const hints = Number.isFinite(progress.hints_used) ? ` · 提示 ${progress.hints_used}` : "";
       const heat = Number.isFinite(progress.heat) ? ` · 热度 ${progress.heat}%` : "";
       return `${mode} · ${statusPart}${hints}${heat}`;
+    }
+    if (room.game_type === "fate_roulette") {
+      const progress = room.fate_roulette_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const round = progress.round_number ? `第 ${progress.round_number} 轮 · ` : "";
+      const hp = Number.isFinite(progress.human_hp) && Number.isFinite(progress.bot_hp)
+        ? `HP ${progress.human_hp}:${progress.bot_hp}`
+        : "";
+      if (progress.phase === "finished") {
+        return `${round}已结算${hp ? ` · ${hp}` : ""}`;
+      }
+      const shells = Number.isFinite(progress.live_remaining) && Number.isFinite(progress.blank_remaining)
+        ? ` · 实弹 ${progress.live_remaining} 空弹 ${progress.blank_remaining}`
+        : Number.isFinite(progress.shells_remaining)
+        ? ` · 剩余 ${progress.shells_remaining} 发`
+        : "";
+      return `${round}${hp || `难度：${difficultyLabel(room.difficulty)}`}${shells}`;
+    }
+    if (room.game_type === "ludo") {
+      const progress = room.ludo_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const total = progress.planes_per_side || 2;
+      const arrived = Number.isFinite(progress.human_finished) && Number.isFinite(progress.bot_finished)
+        ? `已抵终点 玩家 ${progress.human_finished}/${total} · Bot ${progress.bot_finished}/${total}`
+        : "对局中";
+      const roll = Number(progress.last_roll) > 0 ? ` · 上骰 ${progress.last_roll}` : "";
+      return `难度：${difficultyLabel(room.difficulty)} · ${arrived}${roll}`;
+    }
+    if (room.game_type === "liars_bar") {
+      const progress = room.liars_bar_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const round = progress.round_number ? `第 ${progress.round_number} 轮 · ` : "";
+      const rank = progress.target_rank ? `目标 ${progress.target_rank}` : "进行中";
+      const cards = Number.isFinite(progress.human_card_count) && Number.isFinite(progress.bot_card_count)
+        ? ` · 剩牌 ${progress.human_card_count}:${progress.bot_card_count}`
+        : "";
+      const triggers = Number.isFinite(progress.human_triggers) && Number.isFinite(progress.bot_triggers)
+        ? ` · 扳机 ${progress.human_triggers}/6:${progress.bot_triggers}/6`
+        : "";
+      const extra = progress.phase === "reveal"
+        ? " · 开牌结算"
+        : Number(progress.pile_count) > 0
+        ? ` · 牌堆 ${progress.pile_count}`
+        : "";
+      return `${round}${rank}${cards}${triggers}${extra}`;
+    }
+    if (room.game_type === "old_maid") {
+      const progress = room.old_maid_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const pairs = Number.isFinite(progress.pairs_discarded) ? `已消 ${progress.pairs_discarded} 对` : "";
+      if (progress.finished) {
+        return `已结算${pairs ? ` · ${pairs}` : ""}`;
+      }
+      const counts = Number.isFinite(progress.human_card_count) && Number.isFinite(progress.bot_card_count)
+        ? `剩牌 玩家 ${progress.human_card_count} · Bot ${progress.bot_card_count}`
+        : "对局中";
+      return `难度：${difficultyLabel(room.difficulty)} · ${counts}${pairs ? ` · ${pairs}` : ""}`;
+    }
+    if (room.game_type === "custom_board") {
+      const progress = room.custom_board_progress;
+      if (!progress) return "自定义棋盘 · 等待开局";
+      const tpl = progress.template_name || "自定义棋盘";
+      const size = progress.board_size || 28;
+      const pos = Number.isFinite(progress.human_pos) && Number.isFinite(progress.bot_pos)
+        ? ` · 位置 玩家 ${progress.human_pos}/${size} · Bot ${progress.bot_pos}/${size}`
+        : "";
+      return `${tpl}${progress.finished ? " · 已结算" : pos}`;
+    }
+    if (room.game_type === "truth_or_dare") {
+      const progress = room.truth_or_dare_progress;
+      if (!progress) return "真心话大冒险 · 等待开局";
+      const tierMap = { chill: "轻松破冰", fun: "趣味脑洞", sweet: "轻甜心动", custom: "纯自定义" };
+      const tier = tierMap[progress.tier] || "轻松破冰";
+      const round = progress.round_number ? ` · 第 ${progress.round_number} 轮` : "";
+      const done = Number.isFinite(progress.completed_human) && Number.isFinite(progress.completed_bot)
+        ? ` · 打卡 玩家 ${progress.completed_human} · Bot ${progress.completed_bot}`
+        : "";
+      const skipped = Number(progress.skipped) > 0 ? ` · 跳过 ${progress.skipped}` : "";
+      return `${tier}${round}${done}${skipped}`;
     }
     return `棋力：${difficultyLabel(room.difficulty)}`;
   }
@@ -1581,7 +1673,7 @@
   }
 
   function updateSettingsFilterCounts() {
-    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0 };
+    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0, party: 0 };
     gameSettings.forEach((game) => {
       const cat = gameCategory(game.game_type);
       if (cat in counts) counts[cat] += 1;
