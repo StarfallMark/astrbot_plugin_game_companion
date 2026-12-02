@@ -684,10 +684,11 @@
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
+      const bName = host.botName ? host.botName() : (String(room?.bot_name || "").trim() || "Bot");
       ctx.textAlign = "left";
       ctx.fillStyle = gold;
       ctx.font = '700 17px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText("✦ Bot 伴侣赛后评语", 108, quoteY + 34);
+      ctx.fillText(`✦ ${bName} 赛后评语`, 108, quoteY + 34);
 
       ctx.fillStyle = textMain;
       ctx.font = '600 22px "Songti SC", "PingFang SC", serif';

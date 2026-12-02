@@ -1093,13 +1093,14 @@
       const qCount = Number(game?.question_count || 0);
       const maxQ = Number(game?.max_questions || 20);
       const heat = Math.max(0, Math.min(100, Number(game?.heat || 0)));
+      const bName = host.botName ? host.botName() : "Bot";
 
       document.getElementById("tqCategoryTag").textContent = isPlayerHost
-        ? "我来想词 · Bot 猜"
+        ? `我来想词 · ${bName} 猜`
         : (game?.category || "默契灵感");
       document.getElementById("tqHeading").textContent = isPlayerHost
-        ? "你在心里想一个词，一键给 Bot 反馈"
-        : "猜猜 Bot 心里在想什么";
+        ? `你在心里想一个词，一键给 ${bName} 反馈`
+        : `猜猜 ${bName} 心里在想什么`;
       document.getElementById("tqTurnPill").textContent = `第 ${qCount} / ${maxQ} 问`;
 
       const canSwitchMode = Boolean(
@@ -1119,12 +1120,12 @@
 
       // Starter clue & hints
       document.getElementById("tqClueLabel").textContent = isPlayerHost
-        ? (game?.last_bot_text ? "Bot 当前提问" : "玩法提示")
+        ? (game?.last_bot_text ? `${bName} 当前提问` : "玩法提示")
         : "开场线索";
       document.getElementById("tqStarterClue").textContent = !game
         ? "点击右侧「开始新一局」即可零延迟秒开 20 问。"
         : isPlayerHost
-        ? (game.last_bot_text || "在心里想好任意人/物/食物/地点，无需上传谜底！直接点下方快捷按钮回应 Bot 的提问。")
+        ? (game.last_bot_text || `在心里想好任意人/物/食物/地点，无需上传谜底！直接点下方快捷按钮回应 ${bName} 的提问。`)
         : (game.starter_clue || "试试从类别、大小或日常用途问起吧。");
 
       const hints = Array.isArray(game?.revealed_hints) ? game.revealed_hints : [];
@@ -1166,7 +1167,7 @@
 
       // Q&A history timeline
       const history = Array.isArray(game?.history) ? game.history : [];
-      const histKey = JSON.stringify({ history, processing: Boolean(game?.processing) });
+      const histKey = JSON.stringify({ history, processing: Boolean(game?.processing), bName, isPlayerHost });
       if (histKey !== lastTqHistoryKey) {
         lastTqHistoryKey = histKey;
         const list = document.getElementById("tqHistory");
@@ -1175,8 +1176,8 @@
           const empty = document.createElement("span");
           empty.className = "soup-empty";
           empty.textContent = isPlayerHost
-            ? "点击下方按钮开启互动，Bot 会逐步向你提问猜词。"
-            : "在下方或右侧聊天框提出第一个是非问题，或直接猜出答案！";
+            ? `点击下方按钮开启互动，${bName} 会逐步向你提问猜词。`
+            : "在下方输入框提出第一个是非问题，或直接猜出答案！（右侧聊天框可随时闲聊）";
           list.appendChild(empty);
         } else {
           const vLabels = {
@@ -1197,7 +1198,7 @@
             card.className = `soup-entry verdict-${vm.cls}`;
             const prompt = document.createElement("p");
             prompt.className = "prompt";
-            const actorLabel = entry.actor === "bot" ? "Bot" : entry.actor === "system" ? "系统" : "你";
+            const actorLabel = entry.actor === "bot" ? bName : entry.actor === "system" ? "系统" : "你";
             prompt.textContent = `${actorLabel}：${entry.text || ""}`;
             const respRow = document.createElement("div");
             respRow.className = "response-row";

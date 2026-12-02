@@ -263,6 +263,7 @@ class GameRoom:
     messages: list[dict[str, object]] = field(default_factory=list)
     next_message_id: int = 1
     chat_transcripts: dict[str, list[dict[str, str]]] = field(default_factory=dict)
+    bot_name: str = "Bot"
     close_reason: str = ""
     last_commentary_at: float = 0.0
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
@@ -331,6 +332,8 @@ class GameRoom:
                 if visitor.identity_confirmed and visitor.display_name.strip()
                 else "匿名观众"
             )
+        elif role == "bot":
+            sender_name = str(self.bot_name or "").strip()[:32] or "Bot"
         self.messages.append(
             {
                 "id": self.next_message_id,
@@ -484,6 +487,7 @@ class GameRoom:
             "turtle_soup_mode": self.turtle_soup_mode,
             "twenty_questions_mode": self.twenty_questions_mode,
             "difficulty": self.difficulty,
+            "bot_name": str(self.bot_name or "").strip()[:32] or "Bot",
             "visitors": [
                 item.public_snapshot(
                     is_player=item.token in player_tokens,

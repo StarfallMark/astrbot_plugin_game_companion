@@ -1381,6 +1381,16 @@
     return { easy: "简单", normal: "普通", hard: "困难" }[value] || "普通";
   }
 
+  function botDisplayName(currentRoom = room) {
+    const raw = String(currentRoom?.bot_name || "").trim();
+    return raw || "Bot";
+  }
+
+  function hasNamedBot(currentRoom = room) {
+    const raw = String(currentRoom?.bot_name || "").trim();
+    return Boolean(raw && raw !== "Bot");
+  }
+
   function gameLabel() {
     return {
       gomoku: "五子棋",
@@ -1660,13 +1670,20 @@
         ? `${room.visitor_display_name}（观众）`
         : `${room.visitor_number || "?"}号观众`)
       : `匿名观众（${room.visitor_number || "?"}号）`;
+    const bName = botDisplayName();
+    const namedBot = hasNamedBot();
+    const chatTitleEl = document.getElementById("chatPanelTitle");
+    if (chatTitleEl) chatTitleEl.textContent = namedBot ? bName : "Bot 对话";
+    const chatPanelEl = document.getElementById("chatPanel");
+    if (chatPanelEl) chatPanelEl.setAttribute("aria-label", namedBot ? `和 ${bName} 对话` : "Bot 对话");
+
     chatInput.placeholder = room.game_type === "turtle_soup"
-      ? "提问、给线索，或和 Bot 聊天"
+      ? `提问、给线索，或和 ${bName} 聊天`
       : room.game_type === "twenty_questions"
-      ? "提问、猜词，或和 Bot 聊天"
+      ? `和 ${bName} 闲聊或问规则（正式猜词请用左侧）`
       : (room.game_type === "truth_or_dare" || room.game_type === "custom_board")
-      ? "回复互动题目，或和 Bot 聊天"
-      : "和 Bot 说点什么";
+      ? `回复互动题目，或和 ${bName} 聊天`
+      : (namedBot ? `和 ${bName} 说点什么` : "和 Bot 说点什么");
     document.getElementById("chatSend").disabled = chatBusy;
 
     const typing = document.getElementById("chatTyping");
@@ -1677,18 +1694,18 @@
       typing.hidden = !botWorking;
       if (botWorking && typingText) {
         typingText.textContent = room.game?.preparing
-          ? "Bot 正在构思题目"
+          ? `${bName} 正在构思题目`
           : room.game_type === "draw_guess" && room.game?.processing
-          ? "Bot 正在端详你的画作"
+          ? `${bName} 正在端详你的画作`
           : room.game_type === "turtle_soup" && room.game?.processing
-          ? "Bot 正在核对线索"
+          ? `${bName} 正在核对线索`
           : room.game_type === "twenty_questions" && room.game?.processing
-          ? "Bot 正在思考线索"
-          : "Bot 正在组织回复";
+          ? `${bName} 正在思考线索`
+          : `${bName} 正在组织回复`;
       }
     }
     if (chatStatus) {
-      chatStatus.textContent = botWorking ? "Bot 思考中…" : "实时伴游对话";
+      chatStatus.textContent = botWorking ? `${bName} 思考中…` : "实时伴游对话";
     }
 
     const pigDice = room.game_type === "pig_dice";
@@ -1992,7 +2009,8 @@
 
   function renderMessages() {
     const messages = Array.isArray(room.messages) ? room.messages.slice(-60) : [];
-    const key = messages.map((m) => `${m.id || ""}|${m.role}|${m.message_type}|${m.content}`).join("\n");
+    const bName = botDisplayName();
+    const key = `${bName}\n` + messages.map((m) => `${m.id || ""}|${m.role}|${m.sender_name || ""}|${m.message_type}|${m.content}`).join("\n");
     if (key === lastMessagesKey) return;
     lastMessagesKey = key;
 
@@ -2002,7 +2020,7 @@
     if (!messages.length) {
       const empty = document.createElement("span");
       empty.className = "empty-message";
-      empty.textContent = "房间对话会显示在这里，随时可以和 Bot 聊聊局势。";
+      empty.textContent = `房间对话会显示在这里，随时可以和 ${bName} 聊聊局势。`;
       list.appendChild(empty);
       return;
     }
@@ -2014,7 +2032,8 @@
         const meta = document.createElement("span");
         meta.className = "message-meta";
         if (role === "bot") {
-          meta.textContent = "Bot 伴侣";
+          const botSender = String(message.sender_name || "").trim();
+          meta.textContent = botSender || bName;
         } else {
           const sender = String(message.sender_name || "匿名观众");
           meta.textContent = message.sender_number
@@ -5100,6 +5119,7 @@
     setButtonIcon,
     gameLabel,
     difficultyLabel,
+    botName: () => botDisplayName(),
   };
   v4Games = window.GameCompanionV4Games?.create(v4Host) || null;
   v5Games = window.GameCompanionV5Games?.create(v4Host) || null;

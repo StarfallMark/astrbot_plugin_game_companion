@@ -187,6 +187,7 @@ class RoomManager:
         difficulty: Difficulty,
         turtle_soup_mode: TurtleSoupMode = "bot_host",
         twenty_questions_mode: TwentyQuestionsMode = "bot_host",
+        bot_name: str = "Bot",
     ) -> GameRoom:
         """Create a room atomically under the source-wide quota."""
         self.require_game_enabled(game_type)
@@ -216,6 +217,7 @@ class RoomManager:
                 difficulty=difficulty,
                 turtle_soup_mode=turtle_soup_mode,
                 twenty_questions_mode=twenty_questions_mode,
+                bot_name=str(bot_name or "").strip()[:32] or "Bot",
             )
             self._configure_multiplayer(room)
             self.rooms[room_id] = room
@@ -927,9 +929,8 @@ class RoomManager:
                     room.game.record_bot_turn("question", opening, heat=10)
                     room.add_message(
                         "system",
-                        "新一局 20 问（你来想词、我来猜）开始，想好一样东西后用下方按钮回答我吧。",
+                        "新一局 20 问（你来想词、我来猜）开始，想好一样东西后用左侧按钮回答我吧。",
                     )
-                    room.add_message("bot", opening, message_type="game")
             elif isinstance(room.game, FateRouletteGame):
                 room.add_message(
                     "system",
@@ -1353,7 +1354,6 @@ class RoomManager:
                 raise ValueError("Bot 正在思考上一条提问")
             fast_entry = game.submit_fast_guess(cleaned)
             if fast_entry is not None:
-                room.add_message("bot", str(fast_entry["reply"]), message_type="game")
                 room.touch()
                 finished = game.finished
             else:
@@ -1386,7 +1386,6 @@ class RoomManager:
                 reply=reply,
                 solved=solved,
             )
-            room.add_message("bot", str(entry["reply"]), message_type="game")
             room.touch()
             finished = game.finished
         if finished:
@@ -1413,7 +1412,6 @@ class RoomManager:
             ):
                 raise ValueError("当前没有正在进行的 20 问")
             hint = room.game.request_hint()
-            room.add_message("bot", f"提示：{hint}", message_type="game")
             room.touch()
             return hint
 
@@ -1464,7 +1462,6 @@ class RoomManager:
             if room.game is not game or room.status != "active":
                 raise RuntimeError("房间状态已变化")
             entry = game.record_bot_turn(kind, text, heat=heat)
-            room.add_message("bot", str(entry["text"]), message_type="game")
             room.touch()
             return entry
 
@@ -1504,9 +1501,8 @@ class RoomManager:
                 room.game.record_bot_turn("question", opening, heat=10)
                 room.add_message(
                     "system",
-                    "20 问已切换为你来想词、我来猜！在心里想好一样东西并用下方按钮回答我吧。",
+                    "20 问已切换为你来想词、我来猜！在心里想好一样东西并用左侧按钮回答我吧。",
                 )
-                room.add_message("bot", opening, message_type="game")
             room.touch()
         await self._emit("game_switched", room, {"twenty_questions_mode": target})
 
@@ -2404,9 +2400,8 @@ class RoomManager:
                     room.game.record_bot_turn("question", opening, heat=10)
                     room.add_message(
                         "system",
-                        "新一局 20 问（你来想词、我来猜）开始，想好一样东西后回答我吧。",
+                        "新一局 20 问（你来想词、我来猜）开始，想好一样东西后用左侧按钮回答我吧。",
                     )
-                    room.add_message("bot", opening, message_type="game")
             elif isinstance(room.game, FateRouletteGame):
                 room.add_message(
                     "system",

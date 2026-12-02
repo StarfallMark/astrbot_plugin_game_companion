@@ -1373,18 +1373,19 @@
       document.getElementById("todChooseDare").disabled = !canAct;
 
       if (phase === "reveal" && g) {
+        const bName = host.botName ? host.botName() : "Bot";
         const shell = document.getElementById("todCardShell");
         const isDare = kind === "dare";
         shell.className = `tod-card-shell${isDare ? " is-dare" : ""}`;
         const badge = document.getElementById("todCardKindBadge");
         badge.className = `tod-kind-badge${isDare ? " is-dare" : ""}`;
         badge.textContent = isDare ? "大冒险 DARE" : "真心话 TRUTH";
-        document.getElementById("todCardTargetBadge").textContent = `本轮对象：${target === "bot" ? "Bot 伴侣" : "你"}`;
+        document.getElementById("todCardTargetBadge").textContent = `本轮对象：${target === "bot" ? bName : "你"}`;
         document.getElementById("todCardText").textContent = typeof g.current_card === "string"
           ? g.current_card
           : (g.current_card?.text || "请完成本轮挑战！");
         document.getElementById("todCardHint").textContent = target === "bot"
-          ? "Bot 已在右侧聊天室回应本轮题目，满意后点击「完成打卡」！"
+          ? `${bName} 已在右侧聊天室回应本轮题目，满意后点击「完成打卡」！`
           : "可在右侧聊天室回复你的回答或打卡，然后点击下方进入下一轮。";
       }
 

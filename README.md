@@ -189,4 +189,4 @@ node --check web/features_v4.js
 node --check pages/游戏管理台/manager.js
 ```
 
-最低支持 AstrBot `4.24.2`，当前开发与实机测试版本为 AstrBot `4.27.3`；需要 Python `3.12+`。插件版本为 `0.5.0`。
+最低支持 AstrBot `4.24.2`，当前开发与实机测试版本为 AstrBot `4.27.3`；需要 Python `3.12+`。插件版本为 `0.5.1`。

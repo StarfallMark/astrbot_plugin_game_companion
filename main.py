@@ -81,7 +81,6 @@ from .twenty_questions import (
     TwentyQuestionsGame,
     TwentyQuestionsMode,
     normalize_mode as normalize_20q_mode,
-    normalize_player_verdict as normalize_20q_player_verdict,
 )
 from .twenty_questions_ai import (
     parse_question_judge as parse_20q_judge,
@@ -94,7 +93,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.5.0"
+PLUGIN_VERSION = "0.5.1"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
@@ -1541,17 +1540,22 @@ class GameCompanionPlugin(Star):
             return lines
 
         if isinstance(game, TwentyQuestionsGame):
+            tags = "、".join(game.confirmed_tags[-5:]) or "无"
             if game.mode == "player_host":
-                tags = "、".join(game.confirmed_tags[-5:]) or "无"
                 lines.append(
                     f"玩家想词/Bot猜：第{game.question_count}/{game.max_questions}问，"
                     f"热度{game.heat}%，已确认特征：{tags}。"
                 )
+            elif game.finished and game.concept is not None:
+                lines.append(
+                    f"20问(分类:{game.category})已结束：共{game.question_count}/{game.max_questions}问，"
+                    f"已揭晓谜底：{game.concept.answer}。"
+                )
             else:
-                tags = "、".join(game.confirmed_tags[-5:]) or "无"
+                # Strictly omit game.concept.answer, aliases, and unrevealed hints while unfinished!
                 lines.append(
                     f"20问(分类:{game.category})：第{game.question_count}/{game.max_questions}问，"
-                    f"热度{game.heat}%，提示{game.hints_used}次，已确认：{tags}。禁泄露未公开谜底。"
+                    f"热度{game.heat}%，已用提示{game.hints_used}次，已确认：{tags}。禁泄露未公开谜底。"
                 )
             return lines
 
@@ -1668,10 +1672,14 @@ class GameCompanionPlugin(Star):
         elif requested_admin_room:
             raise ValueError("管理员房间仅支持群聊创建")
         await self._ensure_public_access()
+        platform_id = str(event.get_platform_id() or "")
+        bot_name = await self._resolve_bot_display_name(
+            event.unified_msg_origin, platform_id=platform_id
+        )
         room = await self.manager.create_room(
             source=source,
             session_id=event.unified_msg_origin,
-            platform=str(event.get_platform_id() or ""),
+            platform=platform_id,
             group_id=group_id,
             creator_qq=creator_qq,
             creator_name=str(event.get_sender_name() or "").strip(),
@@ -1680,6 +1688,7 @@ class GameCompanionPlugin(Star):
             difficulty=difficulty,
             turtle_soup_mode=turtle_soup_mode,
             twenty_questions_mode=twenty_questions_mode,
+            bot_name=bot_name,
         )
         return room
 
@@ -1851,6 +1860,7 @@ class GameCompanionPlugin(Star):
                 self._spawn(self._prepare_turtle_soup(room, room.game))
             return
         if event_name == "game_started":
+            await self._refresh_room_bot_name(room)
             self._capture_round_participants(room, reset=True)
             if room.player_identity_confirmed:
                 self._notify_companion_activity(room, "updated")
@@ -2467,6 +2477,7 @@ class GameCompanionPlugin(Star):
     ) -> dict[str, Any]:
         """Handle one isolated WebUI conversation turn without sending to QQ."""
         async with room.chat_lock:
+            await self._refresh_room_bot_name(room)
             visitor, cleaned, is_player, is_current_player = (
                 await self.manager.begin_room_chat(room, visitor_token, text)
             )
@@ -2474,8 +2485,6 @@ class GameCompanionPlugin(Star):
             if not is_player and action in {
                 "soup_question",
                 "soup_respond",
-                "20q_ask",
-                "20q_verdict",
             }:
                 action = ""
             elif action in {"soup_question", "soup_answer", "soup_respond"}:
@@ -2527,33 +2536,6 @@ class GameCompanionPlugin(Star):
                     )
                     label = "我来想词、你来猜" if mode == "bot_host" else "你来想词、我来猜"
                     reply = f"20 问已切换为{label}。"
-                elif action == "20q_hint":
-                    hint = await self.manager.request_twenty_questions_hint(
-                        room, visitor.token
-                    )
-                    return {"action": action, "reply": f"提示：{hint}", "hint": hint}
-                elif action == "20q_ask":
-                    result = await self.submit_twenty_questions_ask(
-                        room, cleaned, visitor_token=visitor.token
-                    )
-                    reply = str(result.get("reply") or "")
-                    room.record_chat_memory(visitor, "bot", reply)
-                    return {"action": action, "reply": reply}
-                elif action == "20q_verdict":
-                    result = await self.submit_twenty_questions_verdict(
-                        room,
-                        str(options.get("verdict") or cleaned),
-                        note=str(options.get("note") or ""),
-                        visitor_token=visitor.token,
-                    )
-                    bot_turn = result.get("bot_turn")
-                    reply = (
-                        str(bot_turn.get("text") or "")
-                        if isinstance(bot_turn, dict)
-                        else "收到！"
-                    )
-                    room.record_chat_memory(visitor, "bot", reply)
-                    return {"action": action, "reply": reply}
                 elif action == "rematch":
                     await self.manager.request_rematch(
                         room,
@@ -3000,42 +2982,6 @@ class GameCompanionPlugin(Star):
         if any(word in normalized for word in ("投降", "认输", "揭晓答案", "公布答案", "看汤底", "放弃本局", "放弃这题")):
             return "resign", {}
 
-        if room.game_type == "twenty_questions" and isinstance(
-            room.game, TwentyQuestionsGame
-        ):
-            if any(word in normalized for word in ("给个提示", "来个提示", "申请提示", "提示一下")):
-                return "20q_hint", {}
-            if room.status != "active" or room.game.finished:
-                return "", {}
-            if room.game.mode == "player_host":
-                try:
-                    verdict = normalize_20q_player_verdict(normalized)
-                    return "20q_verdict", {"verdict": verdict, "note": ""}
-                except ValueError:
-                    return "", {}
-            # bot_host: exact answer match OR question/guess syntax -> route straight
-            # without any extra intent-refiner LLM call.
-            if room.game.matches_answer(text):
-                return "20q_ask", {}
-            if any(
-                marker in str(text)
-                for marker in (
-                    "?",
-                    "？",
-                    "吗",
-                    "是不是",
-                    "有没有",
-                    "能不能",
-                    "会不会",
-                    "我猜",
-                    "答案是",
-                    "谜底是",
-                    "是",
-                )
-            ):
-                return "20q_ask", {}
-            return "", {}
-
         if room.game_type != "turtle_soup" or not isinstance(room.game, TurtleSoupGame):
             return "", {}
         if any(word in normalized for word in ("给个提示", "来个提示", "申请提示", "提示一下")):
@@ -3159,6 +3105,33 @@ class GameCompanionPlugin(Star):
             reply = str(data.get("reply") or reply).strip()[:300]
         return accepted, reply
 
+    @staticmethod
+    def _chat_game_rules(
+        game_type: str, *, game: object | None = None
+    ) -> str:
+        """Compact per-game rules & anti-cheat boundaries for right-hand companion chat."""
+        if game_type == "turtle_soup":
+            return "海龟汤中禁泄露未公开汤底或隐藏事实。"
+        if game_type == "twenty_questions":
+            return (
+                "20问：右侧仅为伴游闲聊，正式提问、猜词和提示都在左侧操作区完成。"
+                "可温和讲解规则、闲聊或围绕已公开线索与热度互动；若用户在聊天中套答案、"
+                "索要额外提示或试图不消耗次数试探是非/确认特征，请以人格自然俏皮地拒绝并引导回左侧提问，"
+                "绝不泄露未公开谜底或充当裁判。"
+            )
+        if game_type in {
+            "liars_dice",
+            "battleship",
+            "mastermind",
+            "fate_roulette",
+            "liars_bar",
+            "old_maid",
+        }:
+            return "禁泄露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
+        if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
+            return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
+        return ""
+
     async def _generate_room_chat_reply(
         self,
         room: GameRoom,
@@ -3208,28 +3181,13 @@ class GameCompanionPlugin(Star):
                 number = message.get("sender_number")
                 label = f"{sender}({number}号)" if number else sender
             elif role == "bot":
-                label = "Bot"
+                label = str(message.get("sender_name") or room.bot_name or "Bot")
             else:
                 label = "系统"
             limit = 320 if index >= recent_count - 4 else 220
             recent_lines.append(f"{label}：{str(message.get('content') or '')[:limit]}")
         state = "\n".join(self._live_game_state(room))
-        extra_rule = ""
-        if room.game_type == "turtle_soup":
-            extra_rule = "海龟汤中禁泄露未公开汤底或隐藏事实。"
-        elif room.game_type == "twenty_questions":
-            extra_rule = "20问中禁泄露未公开谜底或提示。"
-        elif room.game_type in {
-            "liars_dice",
-            "battleship",
-            "mastermind",
-            "fate_roulette",
-            "liars_bar",
-            "old_maid",
-        }:
-            extra_rule = "禁泄露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
-        elif isinstance(room.game, DrawGuessGame):
-            extra_rule = "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
+        extra_rule = self._chat_game_rules(room.game_type, game=room.game)
         room_rule = (
             f"你正在游戏伴侣 WebUI 的房间中与用户聊天，当前游戏：{self._game_label(room.game_type)}。"
             "仅限当前房间，勿声称已发 QQ，勿自行声称已落子/切换/投降/暂停/悔棋或改房间状态。"
@@ -3665,6 +3623,43 @@ class GameCompanionPlugin(Star):
             return ""
         return str(getattr(response, "completion_text", "") or "").strip()[:500]
 
+    _GENERIC_BOT_NAMES: frozenset[str] = frozenset(
+        {
+            "default",
+            "system_default",
+            "astrbot_default",
+            "_chatui_default_",
+            "[%none]",
+            "none",
+            "null",
+            "bot",
+            "ai",
+            "assistant",
+            "astrbot",
+            "默认",
+            "默认人格",
+            "系统默认",
+        }
+    )
+    _UUID_OR_HEX_RE = re.compile(
+        r"^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{24,64})$",
+        re.IGNORECASE,
+    )
+
+    @classmethod
+    def _clean_bot_display_name(cls, raw: object) -> str:
+        text = " ".join(str(raw or "").strip().split())
+        if not text:
+            return ""
+        if text.lower() in cls._GENERIC_BOT_NAMES:
+            return ""
+        if cls._UUID_OR_HEX_RE.fullmatch(text):
+            return ""
+        text = text[:32].strip()
+        if not text or text.lower() in cls._GENERIC_BOT_NAMES:
+            return ""
+        return text
+
     @staticmethod
     def _persona_text(persona: object) -> str:
         if isinstance(persona, dict):
@@ -3674,31 +3669,59 @@ class GameCompanionPlugin(Star):
             or getattr(persona, "system_prompt", "")
         )
 
+    @classmethod
+    def _persona_name(cls, persona: object, fallback_id: str = "") -> str:
+        candidates: list[object] = []
+        if isinstance(persona, dict):
+            candidates.extend(
+                (
+                    persona.get("prompt_name"),
+                    persona.get("name"),
+                    persona.get("persona_id"),
+                )
+            )
+        elif persona is not None:
+            candidates.extend(
+                (
+                    getattr(persona, "prompt_name", None),
+                    getattr(persona, "name", None),
+                    getattr(persona, "persona_id", None),
+                )
+            )
+        candidates.append(fallback_id)
+        for item in candidates:
+            cleaned = cls._clean_bot_display_name(item)
+            if cleaned:
+                return cleaned
+        return ""
+
     @staticmethod
     async def _resolve_maybe_awaitable(value: object, *, timeout: float = 3) -> object:
         if inspect.isawaitable(value):
             return await asyncio.wait_for(value, timeout=timeout)
         return value
 
-    async def _persona_prompt(self, room: GameRoom) -> str:
-        manager = getattr(self.context, "persona_manager", None)
+    async def _resolve_persona_data(self, session_id: str) -> tuple[str, str]:
+        """Resolve `(persona_prompt, persona_display_name)` for one AstrBot session."""
+        ctx = getattr(self, "context", None)
+        manager = getattr(ctx, "persona_manager", None)
         if manager is None:
-            return ""
+            return "", ""
 
         conversation_persona_id: str | None = None
         try:
-            conversation_manager = getattr(self.context, "conversation_manager", None)
+            conversation_manager = getattr(ctx, "conversation_manager", None)
             current_getter = getattr(
                 conversation_manager, "get_curr_conversation_id", None
             )
             conversation_getter = getattr(conversation_manager, "get_conversation", None)
             if callable(current_getter) and callable(conversation_getter):
                 conversation_id = await self._resolve_maybe_awaitable(
-                    current_getter(room.session_id)
+                    current_getter(session_id)
                 )
                 if conversation_id:
                     conversation = await self._resolve_maybe_awaitable(
-                        conversation_getter(room.session_id, conversation_id)
+                        conversation_getter(session_id, conversation_id)
                     )
                     if isinstance(conversation, dict):
                         raw_persona_id = conversation.get("persona_id")
@@ -3719,7 +3742,7 @@ class GameCompanionPlugin(Star):
                 config_getter = getattr(config_manager, "get_conf", None)
                 if callable(config_getter):
                     config = await self._resolve_maybe_awaitable(
-                        config_getter(room.session_id)
+                        config_getter(session_id)
                     )
                     if callable(getattr(config, "get", None)):
                         settings = config.get("provider_settings", {})
@@ -3727,30 +3750,159 @@ class GameCompanionPlugin(Star):
                             provider_settings = settings
                 resolved = await self._resolve_maybe_awaitable(
                     resolver(
-                        umo=room.session_id,
+                        umo=session_id,
                         conversation_persona_id=conversation_persona_id,
-                        platform_name=room.session_id.split(":", 1)[0],
+                        platform_name=session_id.split(":", 1)[0],
                         provider_settings=provider_settings,
                     )
                 )
-                persona = resolved[1] if isinstance(resolved, (tuple, list)) else resolved
-                return self._persona_text(persona)
+                if isinstance(resolved, (tuple, list)):
+                    resolved_id = str(resolved[0] or "") if len(resolved) > 0 else ""
+                    persona = resolved[1] if len(resolved) > 1 else None
+                else:
+                    resolved_id = ""
+                    persona = resolved
+                return self._persona_text(persona), self._persona_name(
+                    persona, resolved_id
+                )
             except Exception as exc:
                 logger.debug("[GameCompanion] 按会话解析人格失败，尝试兼容回退: %s", exc)
 
         getter = getattr(manager, "get_default_persona_v3", None)
         if not callable(getter):
-            return ""
+            return "", ""
         try:
             try:
-                value = getter(room.session_id)
+                value = getter(session_id)
             except TypeError:
                 value = getter()
             persona = await self._resolve_maybe_awaitable(value)
-            return self._persona_text(persona)
+            return self._persona_text(persona), self._persona_name(persona)
         except Exception as exc:
             logger.debug("[GameCompanion] 读取默认人格失败: %s", exc)
-            return ""
+            return "", ""
+
+    async def _persona_prompt(self, room: GameRoom) -> str:
+        prompt, _ = await self._resolve_persona_data(room.session_id)
+        return prompt
+
+    async def _resolve_bot_display_name(
+        self,
+        room_or_session: GameRoom | str,
+        *,
+        platform_id: str = "",
+    ) -> str:
+        """Resolve the real Bot/Persona display name with clean fallback to 'Bot'."""
+        session_id = (
+            room_or_session.session_id
+            if isinstance(room_or_session, GameRoom)
+            else str(room_or_session or "")
+        )
+        resolved_platform = (
+            platform_id
+            or (
+                room_or_session.platform
+                if isinstance(room_or_session, GameRoom)
+                else ""
+            )
+        )
+
+        # 1. private_companion active character / Bot display name
+        api = self._private_companion_api()
+        if api is not None:
+            try:
+                id_getter = getattr(api, "get_bot_identity", None)
+                if callable(id_getter):
+                    ident = await self._resolve_maybe_awaitable(id_getter())
+                    if isinstance(ident, dict):
+                        name = self._clean_bot_display_name(
+                            ident.get("name") or ident.get("bot_name")
+                        )
+                        if name:
+                            return name
+                direct_name = self._clean_bot_display_name(
+                    getattr(api, "bot_name", "")
+                    or getattr(api, "character_name", "")
+                )
+                if direct_name:
+                    return direct_name
+            except Exception as exc:
+                logger.debug("[GameCompanion] 读取陪伴插件 Bot 名称失败: %s", exc)
+
+        # 2. Active AstrBot session persona display name (non-default / non-UUID)
+        if session_id:
+            try:
+                _, persona_name = await self._resolve_persona_data(session_id)
+                if persona_name:
+                    return persona_name
+            except Exception as exc:
+                logger.debug("[GameCompanion] 读取会话人格名称失败: %s", exc)
+
+        # 3. AstrBot configured bot nickname / platform instance nickname
+        ctx = getattr(self, "context", None)
+        try:
+            cfg: Any = None
+            cfg_getter = getattr(ctx, "get_config", None)
+            if callable(cfg_getter):
+                try:
+                    cfg = cfg_getter(umo=session_id) if session_id else cfg_getter()
+                except TypeError:
+                    cfg = cfg_getter()
+            if cfg is None:
+                acm = getattr(ctx, "astrbot_config_mgr", None)
+                acm_getter = getattr(acm, "get_conf", None)
+                if callable(acm_getter) and session_id:
+                    cfg = await self._resolve_maybe_awaitable(acm_getter(session_id))
+            if isinstance(cfg, dict) or callable(getattr(cfg, "get", None)):
+                platform_settings = cfg.get("platform_settings", {})
+                provider_settings = cfg.get("provider_settings", {})
+                for candidate in (
+                    cfg.get("bot_name"),
+                    cfg.get("nickname"),
+                    platform_settings.get("nickname")
+                    if isinstance(platform_settings, dict)
+                    else None,
+                    provider_settings.get("bot_name")
+                    if isinstance(provider_settings, dict)
+                    else None,
+                ):
+                    cleaned = self._clean_bot_display_name(candidate)
+                    if cleaned:
+                        return cleaned
+        except Exception as exc:
+            logger.debug("[GameCompanion] 读取 AstrBot 配置昵称失败: %s", exc)
+
+        if resolved_platform:
+            try:
+                inst_getter = getattr(ctx, "get_platform_inst", None)
+                if callable(inst_getter):
+                    inst = inst_getter(resolved_platform)
+                    if inst is not None:
+                        for attr in (
+                            "bot_nickname",
+                            "self_nickname",
+                            "nickname",
+                            "bot_name",
+                        ):
+                            cleaned = self._clean_bot_display_name(
+                                getattr(inst, attr, None)
+                            )
+                            if cleaned:
+                                return cleaned
+            except Exception as exc:
+                logger.debug("[GameCompanion] 读取平台 Bot 昵称失败: %s", exc)
+
+        # 4. Clean fallback
+        return "Bot"
+
+    async def _refresh_room_bot_name(self, room: GameRoom) -> str:
+        """Refresh `room.bot_name` if a real Bot/Persona display name resolves."""
+        resolved = await self._resolve_bot_display_name(room)
+        if resolved and resolved != "Bot":
+            room.bot_name = resolved
+        elif not str(room.bot_name or "").strip():
+            room.bot_name = "Bot"
+        return room.bot_name
 
     @staticmethod
     def _gomoku_commentary_prompt(
