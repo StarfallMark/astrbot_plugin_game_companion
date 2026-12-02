@@ -4,6 +4,7 @@ import asyncio
 import base64
 import binascii
 import inspect
+import io
 import json
 import logging
 import re
@@ -65,7 +66,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.2.9"
+PLUGIN_VERSION = "0.3.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
@@ -267,6 +268,7 @@ class _RecentPrivateGameResult:
     room_id: str
     user_qq: str
     summary: str
+    brief: str = ""
     expires_at: float = 0.0
 
 
@@ -305,6 +307,7 @@ class GameCompanionPlugin(Star):
         self.allow_cloudflared_download = self._cfg_bool(
             "server.allow_cloudflared_download", True
         )
+        self.lite_ui_mode = self._cfg_bool("server.lite_ui_mode", False)
         self.log_level = self._cfg_str("logging.level", "inherit").lower() or "inherit"
         self._apply_log_level()
         self.trusted_browser_requested = self._cfg_bool(
@@ -664,22 +667,16 @@ class GameCompanionPlugin(Star):
 
     @filter.llm_tool(name="game_companion_create_room")
     async def create_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """仅在用户明确想和 Bot 玩游戏时创建可视化游戏房间。
+        """仅在用户明确想和 Bot 玩游戏时创建或复用可视化游戏房间；普通聊到游戏名勿调用。
 
-        难度必须由你结合当前人格、关系和用户请求自行决定，不能把难度选择交给网页用户。
-        支持 gomoku（五子棋）、xiangqi（中国象棋）、tictactoe（井字棋）、othello（黑白棋）、
-        turtle_soup（海龟汤）、pig_dice（贪心骰子）、draw_guess（你画我猜）
-        和 blackjack（二十一点，Bot 当庄家）。
-        不要因为普通聊天中偶然提到游戏名称就调用本工具。
-        当前 QQ 会话已有房间时只返回原房间入口；切换游戏、再来一局和其他局内操作
-        全部由用户进入 WebUI 后完成，不能在 QQ 中代替用户执行。
+        由你结合当前人格与用户请求决定难度。已有房间时只返回原入口；
+        切游戏、再来一局及其他局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): 游戏类型，只能是 gomoku、xiangqi、tictactoe、othello、turtle_soup、pig_dice、draw_guess 或 blackjack。
-            difficulty(string): 你决定使用的难度，只能是 easy、normal、hard；贪心骰子中分别表示稳健、均衡和大胆，二十一点中影响庄家软 17 规则。
-            turtle_soup_mode(string): 海龟汤玩法；bot_host 表示 Bot 出题玩家猜，player_host 表示玩家给线索 Bot 猜。非海龟汤时忽略。
-            admin_room(boolean): 仅当群聊中的游戏管理员明确要求创建管理员房间时传 true。普通群聊房间必须传 false；非游戏管理员不能创建管理员房间。
-            confirm_abandon(boolean): 切换游戏且当前局未结束时，用户是否已明确同意放弃本局。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/turtle_soup/pig_dice/draw_guess/blackjack。
+            difficulty(string): easy/normal/hard（骰子=稳健/均衡/大胆；21点=软17停/停/补）。
+            turtle_soup_mode(string): 海龟汤玩法 bot_host（Bot出题）或 player_host（玩家出题），其余忽略。
+            admin_room(boolean): 仅群聊游戏管理员明确要求管理员房间时传 true，其余传 false。
         """
         try:
             game_type = self._game_type(kwargs.get("game_type"))
@@ -708,58 +705,32 @@ class GameCompanionPlugin(Star):
             )
         except (ValueError, RuntimeError, PermissionError, OSError) as exc:
             return self._json_error(str(exc))
-        return json.dumps(
-            {
-                "ok": True,
-                "room_id": room.room_id,
-                "room_url": "" if link_delivered else url,
-                "link_delivered": link_delivered,
-                "game_type": room.game_type,
-                "difficulty": room.difficulty,
-                "admin_room": room.admin_room,
-                "turtle_soup_mode": room.turtle_soup_mode,
-                "reused_room": reused,
-                "restarted_game": restarted,
-                "entry_timeout_seconds": self.manager.empty_player_timeout,
-                "instruction": (
-                    "房间链接已由插件作为独立纯文字消息发送；正常延续人格聊天，"
-                    "不要复述、改写或重新生成链接。"
-                    if link_delivered
-                    else "已复用当前会话的原房间，不得关闭它或创建新房间；完整保留 room_url。"
-                    if reused
-                    else self._room_link_instruction(room)
-                ),
-            },
-            ensure_ascii=False,
+        result: dict[str, Any] = {
+            "ok": True,
+            "room_id": room.room_id,
+            "room_url": "" if link_delivered else url,
+            "link_delivered": link_delivered,
+            "game_type": room.game_type,
+            "difficulty": room.difficulty,
+        }
+        if room.admin_room:
+            result["admin_room"] = True
+        if room.game_type == "turtle_soup":
+            result["turtle_soup_mode"] = room.turtle_soup_mode
+        if reused:
+            result["reused_room"] = True
+        if restarted:
+            result["restarted_game"] = True
+        if not link_delivered and self.manager.empty_player_timeout:
+            result["entry_timeout_seconds"] = self.manager.empty_player_timeout
+        result["instruction"] = (
+            "链接已单独发送；按人格自然聊天，勿复述或改写链接。"
+            if link_delivered
+            else "已复用原房间，勿另建或关闭；完整保留 room_url。"
+            if reused
+            else self._room_link_instruction(room)
         )
-
-    @filter.llm_tool(name="game_companion_control_room")
-    async def control_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """引导用户到 WebUI 完成游戏房间操作。
-
-        QQ 只用于创建房间、取得入口和绑定身份。悔棋、暂停、继续、认输、再来一局、
-        切换游戏和结束房间均不能在 QQ 中执行。
-
-        Args:
-            action(string): status、undo、pause、resume、resign、rematch、switch_game、close。
-            room_id(string): 可选房间编号；当前会话只有一个房间时可以留空。
-        """
-        _ = event, kwargs
-        return self._json_error(
-            "游戏内操作已移至 WebUI，请打开当前房间后在 Bot 对话栏中操作"
-        )
-
-    @filter.llm_tool(name="game_companion_turtle_soup")
-    async def turtle_soup_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """引导用户到 WebUI 继续海龟汤问答。
-
-        Args:
-            action(string): Bot 出题模式使用 ask、answer、hint；玩家出题模式使用 respond 或 correct。
-            text(string): 问题、完整推理，或玩家给 Bot 的公开回答/线索。
-            room_id(string): 可选房间编号；当前会话只有一个房间时可以留空。
-        """
-        _ = event, kwargs
-        return self._json_error("海龟汤问答已移至 WebUI，请在房间的 Bot 对话栏中继续")
+        return json.dumps(result, ensure_ascii=False, separators=(",", ":"))
 
     @filter.command("游戏伴侣")
     async def game_companion_status(self, event: AstrMessageEvent):
@@ -914,9 +885,11 @@ class GameCompanionPlugin(Star):
 
         session_id = str(event.unified_msg_origin)
         lines: list[str] = []
+        active_room_ids: set[str] = set()
         for room in self.manager.for_session(session_id):
             if self._private_context_user(room) != sender_qq:
                 continue
+            active_room_ids.add(room.room_id)
             lines.append(self._private_qq_room_state(room))
 
         recent_results = getattr(self, "_recent_private_game_results", {})
@@ -924,6 +897,9 @@ class GameCompanionPlugin(Star):
         if recent is not None and recent.user_qq == sender_qq:
             if recent.expires_at and recent.expires_at <= time.time():
                 recent_results.pop(session_id, None)
+            elif recent.room_id in active_room_ids:
+                if recent.brief:
+                    lines.append(recent.brief)
             else:
                 lines.append(recent.summary)
         if not lines:
@@ -931,11 +907,9 @@ class GameCompanionPlugin(Star):
 
         context_lines = [
             "<game_companion_private_context>",
-            "以下是游戏插件为当前私聊用户提供的临时只读事实。仅在用户谈及当前或刚结束的游戏时使用；"
-            "无关话题不要主动提起。不得据此声称已在 QQ 中落子、投降、悔棋、切换游戏或改变房间状态，"
-            "所有游戏操作仍只能在 WebUI 完成。",
+            "私聊只读游戏事实：仅在用户谈及游戏时使用，勿主动提起；不得声称在 QQ 执行了游戏动作，所有游戏操作仍只能在 WebUI 完成。",
             *lines,
-            "这里不包含 WebUI 对话记录，也不得猜测未列出的棋局细节或海龟汤隐藏内容。",
+            "不含 WebUI 对话；勿猜测未列出的棋局细节或海龟汤隐藏内容。",
             "</game_companion_private_context>",
         ]
         req.system_prompt = (
@@ -962,18 +936,20 @@ class GameCompanionPlugin(Star):
     @classmethod
     def _private_qq_room_state(cls, room: GameRoom) -> str:
         status = {
-            "waiting": "等待用户绑定并进入玩家席",
-            "setup": "等待开始",
+            "waiting": "待入席",
+            "setup": "待开局",
             "active": "进行中",
-            "finished": "本局已结束，房间仍开放",
-            "rematch_pending": "等待 Bot 决定是否再来一局",
+            "finished": "本局已结束(房间开放)",
+            "rematch_pending": "待决定再来一局",
             "paused": "已暂停",
             "closed": "已关闭",
         }.get(room.status, room.status)
-        base = (
-            f"当前私聊房间：游戏={cls._game_label(room.game_type)}，状态={status}；"
-            f"该游戏在本房间累计{cls._private_score_text(room)}。"
+        score_part = (
+            f"；累计{cls._private_score_text(room)}"
+            if room.current_score.completed
+            else ""
         )
+        base = f"私聊房间：游戏={cls._game_label(room.game_type)}，状态={status}{score_part}。"
         game = room.game
         if game is None:
             return base
@@ -982,7 +958,7 @@ class GameCompanionPlugin(Star):
             bot = "黑" if game.bot_color == GOMOKU_BLACK else "白"
             turn = "玩家" if game.turn == game.human_color else "Bot"
             detail = (
-                f"玩家执{human}，Bot 执{bot}，黑方固定先手；已落子 {len(game.history)} 手"
+                f"玩家执{human}、Bot 执{bot}(黑先)，已走{len(game.history)}手"
                 + ("。" if game.finished else f"，当前轮到{turn}。")
             )
         elif isinstance(game, TicTacToeGame):
@@ -990,46 +966,52 @@ class GameCompanionPlugin(Star):
             bot = "X" if game.bot_mark == TICTACTOE_X else "O"
             turn = "玩家" if game.turn == game.human_mark else "Bot"
             detail = (
-                f"玩家执 {human}，Bot 执 {bot}，X 固定先手；已落子 {len(game.history)} 手"
+                f"玩家执 {human}、Bot 执 {bot}(X先)，已走{len(game.history)}手"
                 + ("。" if game.finished else f"，当前轮到{turn}。")
             )
         elif isinstance(game, OthelloGame):
             human = "黑" if game.human_color == OTHELLO_BLACK else "白"
             bot = "黑" if game.bot_color == OTHELLO_BLACK else "白"
             turn = "玩家" if game.turn == game.human_color else "Bot"
-            passed = (
-                "；上一手后对方无合法落子，已跳过"
-                if game.last_passed
-                else ""
-            )
+            passed = "，上步对方跳过" if game.last_passed else ""
             detail = (
-                f"玩家执{human}、Bot 执{bot}；黑方先行，黑 {game.black_count} 子、"
-                f"白 {game.white_count} 子，当前轮到{turn}{passed}。"
+                f"玩家执{human}、Bot 执{bot}(黑先)，黑{game.black_count}白{game.white_count}"
+                + ("。" if game.finished else f"，当前轮到{turn}{passed}。")
             )
         elif isinstance(game, XiangqiGame):
             human = "红" if game.human_side == XIANGQI_RED else "黑"
             bot = "红" if game.bot_side == XIANGQI_RED else "黑"
             turn = "玩家" if game.turn == game.human_side else "Bot"
             detail = (
-                f"玩家执{human}，Bot 执{bot}，红方固定先手；已走 {len(game.moves)} 手"
+                f"玩家执{human}、Bot 执{bot}(红先)，已走{len(game.moves)}手"
                 + ("。" if game.finished else f"，当前轮到{turn}。")
             )
         elif isinstance(game, PigDiceGame):
             turn = "玩家" if game.turn == "human" else "Bot"
             detail = (
-                f"玩家 {game.human_score} 分，Bot {game.bot_score} 分，目标 {game.target_score} 分；"
-                f"当前轮到{turn}，本回合暂存 {game.turn_total} 分。"
+                f"玩家 {game.human_score} 分，Bot {game.bot_score} 分(目标{game.target_score})，"
+                f"当前轮到{turn}，本回合暂存{game.turn_total}分。"
             )
         elif isinstance(game, DrawGuessGame):
             state = "已猜中" if game.solved else "已结束" if game.finished else "作画中"
-            detail = (
-                f"合作玩法，状态={state}；Bot 已猜 {len(game.guesses)}/{game.max_guesses} 次。"
+            detail = f"合作玩法，{state}，已猜{len(game.guesses)}/{game.max_guesses}次。"
+        elif isinstance(game, BlackjackGame):
+            upcard = game.dealer_upcard
+            dealer_info = (
+                f"庄家{game.dealer_total}点"
+                if game.finished or game.phase != "player_turns"
+                else f"庄家明牌{upcard.rank + upcard.suit if upcard else '未发'}"
             )
+            hands = "、".join(
+                f"{hand.value}点" + ("(21点)" if hand.blackjack else "")
+                for _num, hand in sorted(game.hands.items())
+            )
+            detail = f"Bot 庄家({dealer_info})，玩家手牌{hands or '无'}。"
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
-                f"玩法={mode}；公开回合 {game.turn_count} 次，提问 {game.question_count} 次，"
-                f"完整猜测 {game.answer_attempts} 次，已使用提示 {game.hints_used} 次。"
+                f"玩法={mode}；回合{game.turn_count}、问{game.question_count}、"
+                f"猜{game.answer_attempts}、提示{game.hints_used}。"
             )
         else:
             detail = ""
@@ -1039,82 +1021,90 @@ class GameCompanionPlugin(Star):
     def _private_score_text(room: GameRoom) -> str:
         score = room.current_score
         if room.game_type == "draw_guess":
-            return (
-                f"合作成功 {score.human_wins}、未完成 {score.bot_wins}、"
-                f"完成 {score.completed} 轮"
-            )
+            return f"合作成功{score.human_wins}、未完成{score.bot_wins}、共{score.completed}轮"
         if room.game_type == "turtle_soup":
-            return (
-                f"玩家侧计分 {score.human_wins}、Bot 侧计分 {score.bot_wins}、"
-                f"完成 {score.completed} 题"
-            )
-        return (
-            f"玩家胜 {score.human_wins}、Bot 胜 {score.bot_wins}、"
-            f"平局 {score.draws}、完成 {score.completed} 局"
-        )
+            return f"玩家{score.human_wins}、Bot{score.bot_wins}、共{score.completed}题"
+        return f"玩家胜{score.human_wins}、Bot胜{score.bot_wins}、平{score.draws}、共{score.completed}局"
 
     @staticmethod
-    def _live_game_state(room: GameRoom) -> list[str]:
+    def _current_player_label(room: GameRoom) -> str:
+        current_token = (
+            room.multiplayer.current_token
+            if room.multiplayer.enabled
+            else room.player_token
+        )
+        visitor = room.visitors.get(current_token)
+        if visitor is None:
+            return "未知"
+        if visitor.identity_confirmed and visitor.display_name:
+            return f"{visitor.display_name}({visitor.number}号)"
+        return f"{visitor.number}号"
+
+    @classmethod
+    def _live_game_state(cls, room: GameRoom) -> list[str]:
         game = room.game
         score = room.current_score
-        lines = [
-            f"本房间累计：玩家胜 {score.human_wins}，Bot 胜 {score.bot_wins}，"
-            f"平局 {score.draws}，已完成 {score.completed}。"
-        ]
+        lines: list[str] = []
+        if score.completed:
+            lines.append(f"房间累计：{cls._private_score_text(room)}。")
         if game is None:
-            lines.append("当前尚未开始具体一局。")
+            lines.append("尚未开局。")
             return lines
 
         if isinstance(game, PigDiceGame):
-            if game.human_score == game.bot_score:
-                advantage = "双方已存总分相同"
-            elif game.human_score > game.bot_score:
-                advantage = f"玩家已存总分领先 {game.human_score - game.bot_score} 分"
-            else:
-                advantage = f"Bot 已存总分领先 {game.bot_score - game.human_score} 分"
+            diff = game.human_score - game.bot_score
+            lead = (
+                "平分"
+                if diff == 0
+                else f"玩家领先{diff}"
+                if diff > 0
+                else f"Bot领先{-diff}"
+            )
             turn = "玩家" if game.turn == "human" else "Bot"
             lines.append(
-                f"实时状态：玩家已存 {game.human_score} 分，Bot 已存 {game.bot_score} 分，"
-                f"{advantage}；当前轮到{turn}，本回合暂存 {game.turn_total} 分，"
-                f"最近点数={game.last_roll or '无'}，目标 {game.target_score} 分。"
+                f"局面：玩家{game.human_score}分/Bot{game.bot_score}分({lead}，目标{game.target_score})，"
+                f"轮到{turn}，暂存{game.turn_total}分，近骰={game.last_roll or '无'}。"
             )
             return lines
 
         if isinstance(game, DrawGuessGame):
             state = (
-                "已经猜中"
+                "已猜中"
                 if game.solved
-                else "本轮已经结束"
+                else "已结束"
                 if game.finished
-                else "正在看图"
+                else "看图中"
                 if game.processing
-                else "等待玩家继续作画"
+                else "作画中"
             )
-            recent = "、".join(item["guess"] for item in game.guesses[-3:]) or "暂无"
+            recent = "、".join(item["guess"] for item in game.guesses[-3:])
+            recent_part = f"，近猜：{recent}" if recent else ""
             lines.append(
-                f"实时进度：{state}，Bot 已猜 {len(game.guesses)}/{game.max_guesses} 次，"
-                f"最近猜测：{recent}。这是合作玩法，不按双方对抗优劣描述。"
+                f"合作玩法：{state}，已猜{len(game.guesses)}/{game.max_guesses}次{recent_part}。"
             )
             return lines
 
         if isinstance(game, BlackjackGame):
             upcard = game.dealer_upcard
+            hidden = game.phase == "player_turns" and not game.finished
+            dealer_text = (
+                f"明牌{upcard.rank + upcard.suit if upcard else '未发'}(暗牌未翻)"
+                if hidden
+                else f"庄家{game.dealer_total}点"
+            )
             state_text = (
-                "本局已经结束"
+                "已结算"
                 if game.finished
-                else "庄家正在补牌"
+                else "庄家补牌中"
                 if game.phase == "dealer_turn"
-                else "玩家轮流要牌或停牌"
+                else "闲家操作中"
             )
             hands = "、".join(
-                f"{number}号{hand.value}点"
-                + ("（21点）" if hand.blackjack else "")
+                f"{number}号{hand.value}点" + ("(21)" if hand.blackjack else "")
                 for number, hand in sorted(game.hands.items())
-            ) or "暂无"
+            ) or "无"
             lines.append(
-                f"实时局面：Bot 是庄家，明牌{upcard.rank + upcard.suit if upcard else '未发'}，"
-                f"暗牌未公开；{state_text}。各家点数：{hands}。"
-                "庄家只按固定规则补牌，不能主观作弊。"
+                f"局面：Bot庄家({dealer_text})，{state_text}；闲家：{hands}。按规则补牌。"
             )
             return lines
 
@@ -1125,7 +1115,7 @@ class GameCompanionPlugin(Star):
             human_mark = "X" if game.human_mark == TICTACTOE_X else "O"
             turn = "X" if game.turn == TICTACTOE_X else "O"
             lines.append(
-                f"实时棋盘={board}；玩家执 {human_mark}，Bot 执 {bot_mark}，当前轮到 {turn}。"
+                f"棋盘={board}；玩家{human_mark}/Bot{bot_mark}，轮到{turn}。"
             )
             return lines
 
@@ -1136,9 +1126,8 @@ class GameCompanionPlugin(Star):
             bot = "黑" if game.bot_color == OTHELLO_BLACK else "白"
             turn = "玩家" if game.turn == game.human_color else "Bot"
             lines.append(
-                f"实时棋盘={board}；玩家执{human}，Bot 执{bot}；黑 {game.black_count} 子、"
-                f"白 {game.white_count} 子；当前轮到{turn}；当前可落子点数 {len(game.legal_moves())}。"
-                "黑白棋落子需夹住对方棋子，不能只按当前棋子数量判断胜负。"
+                f"棋盘={board}；玩家{human}/Bot{bot}，黑{game.black_count}白{game.white_count}，"
+                f"轮到{turn}，合法步{len(game.legal_moves())}。勿仅按子数判优劣。"
             )
             return lines
 
@@ -1150,41 +1139,29 @@ class GameCompanionPlugin(Star):
                 cell == game.bot_color for row in game.board for cell in row
             )
             turn = "玩家" if game.turn == game.human_color else "Bot"
-            facts = [
-                f"实时局面：玩家棋子 {human_stones}，Bot 棋子 {bot_stones}，当前轮到{turn}"
-            ]
-            human_tactical = game.tactical_state(game.human_color)
-            bot_tactical = game.tactical_state(game.bot_color)
-            tactical_labels = {
-                "four": "存在四子威胁",
-                "three": "存在三子潜力",
-                "win": "已经获胜",
-            }
-            if human_tactical:
-                facts.append(
-                    f"玩家{tactical_labels.get(human_tactical, human_tactical)}"
-                )
-            if bot_tactical:
-                facts.append(f"Bot {tactical_labels.get(bot_tactical, bot_tactical)}")
-            lines.append(
-                "；".join(facts) + "。局势只按已知威胁描述，不要仅凭棋子数判断优劣。"
-            )
+            facts = [f"玩家{human_stones}子/Bot{bot_stones}子，轮到{turn}"]
+            tactical_labels = {"four": "有四子威胁", "three": "有三子潜力", "win": "已胜"}
+            if human_tactical := game.tactical_state(game.human_color):
+                facts.append(f"玩家{tactical_labels.get(human_tactical, human_tactical)}")
+            if bot_tactical := game.tactical_state(game.bot_color):
+                facts.append(f"Bot{tactical_labels.get(bot_tactical, bot_tactical)}")
+            lines.append("局面：" + "，".join(facts) + "。")
             return lines
 
         if isinstance(game, XiangqiGame):
             values = {"a": 2, "b": 2, "n": 4, "r": 9, "c": 4, "p": 1, "k": 0}
-            red_material = sum(
-                values.get(piece.lower(), 0)
-                for row in game.board()
-                for piece in row
-                if piece != "." and piece.isupper()
-            )
-            black_material = sum(
-                values.get(piece.lower(), 0)
-                for row in game.board()
-                for piece in row
-                if piece != "." and piece.islower()
-            )
+            board = game.board()
+            red_material = 0
+            black_material = 0
+            for row in board:
+                for piece in row:
+                    if piece == ".":
+                        continue
+                    score_val = values.get(piece.lower(), 0)
+                    if piece.isupper():
+                        red_material += score_val
+                    else:
+                        black_material += score_val
             human_material = (
                 red_material if game.human_side == XIANGQI_RED else black_material
             )
@@ -1193,56 +1170,36 @@ class GameCompanionPlugin(Star):
             )
             difference = bot_material - human_material
             material = (
-                "材料大致相当"
+                "子力相当"
                 if abs(difference) <= 1
-                else f"Bot 材料领先 {difference}"
+                else f"Bot子力+{difference}"
                 if difference > 0
-                else f"玩家材料领先 {-difference}"
+                else f"玩家子力+{-difference}"
             )
             turn = "玩家" if game.turn == game.human_side else "Bot"
-            lines.append(
-                f"实时局面：当前轮到{turn}，已走 {len(game.moves)} 手，{material}。"
-                "材料只是局部参考，不等同于引擎胜率。"
-            )
+            lines.append(f"局面：轮到{turn}，已走{len(game.moves)}手，{material}。")
             return lines
 
         if isinstance(game, TurtleSoupGame):
+            current_label = cls._current_player_label(room)
             if game.mode == "player_host":
-                snapshot = room.public_snapshot()
-                current_number = snapshot.get("current_player_number")
-                current_name = snapshot.get("current_player_name")
-                current_label = (
-                    f"{current_name}（{current_number}号）"
-                    if current_name and current_number
-                    else f"{current_number}号" if current_number else "未知"
-                )
-                recent = [
-                    f"玩家线索/回答：{entry.prompt}；Bot {('猜测' if entry.bot_action == 'guess' else '提问')}：{entry.response}"
-                    for entry in game.entries[-2:]
-                    if entry.kind == "reverse"
-                ]
                 lines.append(
-                    f"实时进度：玩家出题、Bot 猜，公开回合 {game.turn_count} 次，"
-                    f"Bot 提问 {game.question_count} 次、猜测 {game.answer_attempts} 次，"
-                    f"当前轮到 {current_label} 玩家。Bot 不知道未公开汤底。"
+                    f"玩家出题/Bot猜：回合{game.turn_count}(问{game.question_count}/猜{game.answer_attempts})，"
+                    f"轮到{current_label}。Bot不知未公开答案。"
                 )
-                lines.extend(recent)
+                for entry in game.entries[-2:]:
+                    if entry.kind == "reverse":
+                        act = "猜" if entry.bot_action == "guess" else "问"
+                        lines.append(
+                            f"近轮：玩:{entry.prompt[:120]} | Bot({act}):{entry.response[:120]}"
+                        )
                 return lines
             puzzle = game.puzzle
             title = puzzle.title if puzzle else "出题中"
-            snapshot = room.public_snapshot()
-            current_number = snapshot.get("current_player_number")
-            current_name = snapshot.get("current_player_name")
-            current_label = (
-                f"{current_name}（{current_number}号）"
-                if current_name and current_number
-                else f"{current_number}号" if current_number else "未知"
-            )
             lines.append(
-                f"实时进度：题目《{title}》，提问 {game.question_count} 次，"
-                f"提示 {game.hints_used} 次，发现公开关键进度 {len(game.discovered_facts)}/"
-                f"{len(puzzle.key_facts) if puzzle else 0}，当前轮到 {current_label}。"
-                "不得推测或泄露隐藏汤底。"
+                f"题目《{title}》：问{game.question_count}次、提示{game.hints_used}次、"
+                f"进度{len(game.discovered_facts)}/{len(puzzle.key_facts) if puzzle else 0}，"
+                f"轮到{current_label}。禁推测或泄露未公开汤底。"
             )
         return lines
 
@@ -1479,6 +1436,8 @@ class GameCompanionPlugin(Star):
             self._capture_round_participants(room)
             return
         if event_name == "board_changed" and room.game is not None:
+            if room.game.finished:
+                return
             if room.game_type == "gomoku":
                 tactical_prompt = self._gomoku_commentary_prompt(room, payload)
             elif room.game_type == "tictactoe":
@@ -1489,7 +1448,7 @@ class GameCompanionPlugin(Star):
                 )
                 tactical = room.game.tactical_state(side)
                 tactical_prompt = {
-                    "fork": "井字棋盘面刚出现了双重威胁",
+                    "fork": "井字棋出现双重威胁，简短自然回应。",
                 }.get(tactical)
             elif room.game_type == "othello":
                 side = (
@@ -1499,14 +1458,13 @@ class GameCompanionPlugin(Star):
                 )
                 tactical = room.game.tactical_state(side)
                 tactical_prompt = {
-                    "major_capture": "黑白棋刚发生了一次较大的翻子",
-                    "win": "黑白棋刚结束一局",
+                    "major_capture": "黑白棋刚发生较大翻子，简短自然回应。",
                 }.get(tactical)
             else:
                 side = None
                 tactical = room.game.tactical_state(side)
                 tactical_prompt = {
-                    "major_capture": "棋盘上刚发生了一次重要吃子",
+                    "major_capture": "象棋刚发生重要吃子，简短自然回应。",
                 }.get(tactical)
             if tactical_prompt and (
                 time.time() - room.last_commentary_at >= self.commentary_cooldown
@@ -1516,6 +1474,7 @@ class GameCompanionPlugin(Star):
                     self._comment(
                         room,
                         tactical_prompt,
+                        include_memory=False,
                     )
                 )
             return
@@ -1524,8 +1483,8 @@ class GameCompanionPlugin(Star):
                 self._spawn(
                     self._comment(
                         room,
-                        "玩家刚通过提问触及了海龟汤的关键事实。请用当前人格简短回应，"
-                        "不要透露汤底或任何尚未公开的线索。",
+                        "玩家提问触及关键事实。简短回应，禁泄底或补线索。",
+                        include_memory=False,
                     )
                 )
             return
@@ -1534,8 +1493,8 @@ class GameCompanionPlugin(Star):
                 self._spawn(
                     self._comment(
                         room,
-                        "玩家提交的海龟汤推理已经接近答案但仍不完整。请简短鼓励，"
-                        "不要指出缺少的事实。",
+                        "玩家推理接近但尚不完整。简短鼓励，勿指出缺了什么。",
+                        include_memory=False,
                     )
                 )
             return
@@ -1548,6 +1507,8 @@ class GameCompanionPlugin(Star):
                 )
             return
         if event_name == "dice_changed":
+            if room.game is None or room.game.finished:
+                return
             action = str(payload.get("action") or "")
             actor = "玩家" if payload.get("actor") == "human" else "Bot"
             lost = int(payload.get("lost") or 0)
@@ -1555,11 +1516,11 @@ class GameCompanionPlugin(Star):
             rolls = int(payload.get("turn_rolls") or 0)
             key_event = ""
             if action == "bust" and lost >= 10:
-                key_event = f"{actor}掷出 1，本回合损失了 {lost} 分"
+                key_event = f"{actor}掷出1，丢了{lost}分"
             elif action == "roll" and rolls == 4:
-                key_event = f"{actor}已经连续成功掷了四次，仍在冒险"
-            elif action in {"hold", "win"} and banked >= 15:
-                key_event = f"{actor}一次存下了 {banked} 分"
+                key_event = f"{actor}连掷4次仍在冒险"
+            elif action == "hold" and banked >= 15:
+                key_event = f"{actor}一次存下{banked}分"
             if key_event and (
                 time.time() - room.last_commentary_at >= self.commentary_cooldown
             ):
@@ -1567,7 +1528,8 @@ class GameCompanionPlugin(Star):
                 self._spawn(
                     self._comment(
                         room,
-                        f"贪心骰子刚发生关键节点：{key_event}。请结合当前人格简短自然地回应。",
+                        f"贪心骰子节点：{key_event}。按人格简短自然回应。",
+                        include_memory=False,
                     )
                 )
             return
@@ -1580,7 +1542,7 @@ class GameCompanionPlugin(Star):
             self._spawn(
                 self._comment(
                     room,
-                    f"{game_label}本局结果是：{result}。请用当前人格简短回应。",
+                    f"{game_label}终局：{result}。简短自然回应。",
                 )
             )
             return
@@ -1615,55 +1577,43 @@ class GameCompanionPlugin(Star):
             human = "黑" if game.human_color == GOMOKU_BLACK else "白"
             bot = "黑" if game.bot_color == GOMOKU_BLACK else "白"
             first = "玩家" if game.human_color == GOMOKU_BLACK else "Bot"
-            facts = (
-                f"玩家执{human}，Bot 执{bot}；五子棋固定由黑方先手，因此本局由{first}先行。"
-            )
+            facts = f"玩家执{human}，Bot 执{bot}；黑方先手，由{first}先行。"
         elif isinstance(game, XiangqiGame):
             human = "红" if game.human_side == XIANGQI_RED else "黑"
             bot = "红" if game.bot_side == XIANGQI_RED else "黑"
             first = "玩家" if game.human_side == XIANGQI_RED else "Bot"
-            facts = (
-                f"玩家执{human}，Bot 执{bot}；中国象棋固定由红方先手，因此本局由{first}先行。"
-            )
+            facts = f"玩家执{human}，Bot 执{bot}；红方先手，由{first}先行。"
         elif isinstance(game, TicTacToeGame):
             human = "X" if game.human_mark == TICTACTOE_X else "O"
             bot = "X" if game.bot_mark == TICTACTOE_X else "O"
             first = "玩家" if game.human_mark == TICTACTOE_X else "Bot"
-            facts = f"玩家执 {human}，Bot 执 {bot}；井字棋固定由 X 先手，因此本局由{first}先行。"
+            facts = f"玩家执 {human}，Bot 执 {bot}；X 先手，由{first}先行。"
         elif isinstance(game, OthelloGame):
             human = "黑" if game.human_color == OTHELLO_BLACK else "白"
             bot = "黑" if game.bot_color == OTHELLO_BLACK else "白"
             first = "玩家" if game.human_color == OTHELLO_BLACK else "Bot"
-            facts = (
-                f"玩家执{human}，Bot 执{bot}；黑白棋固定由黑方先行，因此本局由{first}先行。"
-                "双方每步需夹住并翻转至少一枚对方棋子，无合法步时自动跳过；"
-                "棋盘填满或双方都无合法步时，棋子较多者获胜。"
-            )
+            facts = f"玩家执{human}，Bot 执{bot}；黑方先行，由{first}先行。"
         elif isinstance(game, PigDiceGame):
             first = "玩家" if game.turn == "human" else "Bot"
-            facts = f"本局随机先手结果已经确定，由{first}先掷，目标是先得到 {game.target_score} 分。"
+            facts = f"随机先手结果已经确定，由{first}先掷，目标是先得到 {game.target_score} 分。"
         elif isinstance(game, DrawGuessGame):
             facts = (
-                f"这是合作玩法：用户始终作画，Bot 始终猜图，Bot 不参与绘画；限时 {game.duration_seconds} 秒，"
-                f"Bot 最多猜 {game.max_guesses} 次。"
+                f"合作玩法：用户始终作画，Bot 始终猜图，Bot 不参与绘画；"
+                f"限时{game.duration_seconds}秒，最多猜{game.max_guesses}次。"
             )
         elif isinstance(game, BlackjackGame):
-            facts = (
-                f"本局 Bot 是庄家，{len(game.hands)} 位闲家各持一手牌；"
-                "闲家先决定要牌或停牌，全部完成后庄家才翻开暗牌并按规则补牌。"
-            )
+            facts = f"Bot 庄家，{len(game.hands)}位闲家先要牌/停牌，随后庄家补牌结算。"
         elif isinstance(game, TurtleSoupGame):
             facts = (
-                "新题已经准备完成，由 Bot 出题、玩家提问。"
+                "新题已就绪，Bot 出题、玩家提问。"
                 if game.mode == "bot_host"
-                else "当前由玩家提供公开线索，Bot 负责提问和猜测。"
+                else "玩家提供公开线索，Bot 提问猜测。"
             )
         else:
-            facts = f"新的一局{cls._game_label(room.game_type)}已经开始。"
+            facts = f"新的一局{cls._game_label(room.game_type)}已开始。"
         return (
-            f"{cls._game_label(room.game_type)}开局事实：{facts}"
-            "请严格依据这些事实，用当前人格简短自然地说一句开场话；"
-            "不得说反双方身份、颜色、标记或先后手，也不要复述完整规则。"
+            f"{cls._game_label(room.game_type)}开局：{facts}"
+            "严格按此事实说一句简短开场话；不得说反双方身份、颜色、标记或先后手，勿复述规则。"
         )
 
     @staticmethod
@@ -1737,11 +1687,30 @@ class GameCompanionPlugin(Star):
         user_qq = self._private_context_user(room)
         if not user_qq:
             return
+        self._prune_expired_private_results()
+        brief = (
+            f"上局结果：{self._game_label(room.game_type)}，"
+            f"{self._round_result_text(room, payload, reveal_answer=False)}。"
+        )
         self._recent_private_game_results[room.session_id] = _RecentPrivateGameResult(
             room_id=room.room_id,
             user_qq=user_qq,
             summary=self._private_result_summary(room, payload),
+            brief=brief,
         )
+
+    def _prune_expired_private_results(self) -> None:
+        recent_results = getattr(self, "_recent_private_game_results", None)
+        if not isinstance(recent_results, dict) or not recent_results:
+            return
+        now = time.time()
+        expired = [
+            session_id
+            for session_id, item in recent_results.items()
+            if item.expires_at and item.expires_at <= now
+        ]
+        for session_id in expired:
+            recent_results.pop(session_id, None)
 
     def _finalize_private_game_result(self, room: GameRoom) -> None:
         recent = getattr(self, "_recent_private_game_results", {}).get(room.session_id)
@@ -1762,7 +1731,9 @@ class GameCompanionPlugin(Star):
                 await self.manager.begin_room_chat(room, visitor_token, text)
             )
             action, options = self._room_chat_action(room, cleaned)
-            if action in {"soup_question", "soup_answer", "soup_respond"}:
+            if not is_player and action in {"soup_question", "soup_respond"}:
+                action = ""
+            elif action in {"soup_question", "soup_answer", "soup_respond"}:
                 action = await self._refine_turtle_chat_action(
                     room, cleaned, proposed_action=action
                 )
@@ -1913,22 +1884,24 @@ class GameCompanionPlugin(Star):
             provider = self.context.get_using_provider(room.session_id)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             raise RuntimeError("当前会话没有可用的视觉模型")
-        previous = "、".join(item["guess"] for item in game.guesses) or "暂无"
+        previous = "、".join(item["guess"] for item in game.guesses)
         prompt = (
-            "请观察这张用户在白色画布上的简笔画，猜一个最可能的中文词语。"
-            "只回答一个答案，不解释，不列举候选，不复述任务。"
-            f"此前已经猜过且不正确的答案：{previous}。不要重复这些答案。"
+            f"看图猜一个中文词语，只输出该词。勿重复已猜错的：{previous}。"
+            if previous
+            else "看图猜一个中文词语，只输出该词。"
         )
         system_prompt = (
-            "你正在玩你画我猜。隐藏答案绝不会提供给你，必须只根据图片判断。"
-            "输出一个简短中文名词或成语；不要使用斜杠、顿号或逗号列出多个答案。"
+            "你在玩你画我猜，只看图猜一个简短中文名词或成语；勿解释，勿列多个答案。"
+        )
+        optimized_image = await asyncio.to_thread(
+            self._optimize_drawing_image, image_data_url
         )
         try:
             response = await asyncio.wait_for(
                 provider.text_chat(
                     prompt=prompt,
                     system_prompt=system_prompt,
-                    image_urls=[image_data_url],
+                    image_urls=[optimized_image],
                 ),
                 timeout=45,
             )
@@ -1972,6 +1945,59 @@ class GameCompanionPlugin(Star):
         ):
             raise ValueError("WebP 画布图片签名无效")
         return image
+
+    @staticmethod
+    def _optimize_drawing_image(image_data_url: str, *, max_side: int = 384) -> str:
+        """Downscale oversized sketches and prefer compact WebP to cut vision tokens."""
+        match = re.fullmatch(
+            r"data:image/(png|webp);base64,([A-Za-z0-9+/]+={0,2})",
+            str(image_data_url or "").strip(),
+        )
+        if not match:
+            return image_data_url
+        try:
+            from PIL import Image, ImageOps
+        except ImportError:
+            return image_data_url
+        fmt, encoded = match.group(1), match.group(2)
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+            with Image.open(io.BytesIO(raw)) as opened:
+                if opened.width <= 0 or opened.height <= 0 or opened.width * opened.height > 4_096_000:
+                    return image_data_url
+                img = ImageOps.exif_transpose(opened)
+                width, height = img.size
+                needs_resize = max(width, height) > max_side
+                if not needs_resize and fmt == "webp":
+                    return image_data_url
+                if img.mode in {"RGBA", "LA"} or (
+                    img.mode == "P" and "transparency" in img.info
+                ):
+                    rgba = img.convert("RGBA")
+                    canvas = Image.new("RGB", rgba.size, (255, 255, 255))
+                    canvas.paste(rgba, mask=rgba.split()[-1])
+                    rgb = canvas
+                else:
+                    rgb = img.convert("RGB")
+                if needs_resize:
+                    rgb.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+                buf = io.BytesIO()
+                out_mime = "webp"
+                try:
+                    rgb.save(buf, format="WEBP", quality=72, method=4)
+                except Exception:
+                    buf = io.BytesIO()
+                    out_mime = "png"
+                    rgb.save(buf, format="PNG", optimize=True)
+                optimized = buf.getvalue()
+                if not needs_resize and len(optimized) >= len(raw):
+                    return image_data_url
+                return (
+                    f"data:image/{out_mime};base64,"
+                    + base64.b64encode(optimized).decode("ascii")
+                )
+        except Exception:
+            return image_data_url
 
     @staticmethod
     def _room_chat_action(
@@ -2062,6 +2088,41 @@ class GameCompanionPlugin(Star):
             return "soup_question", {}
         return "", {}
 
+    _REVERSE_DIRECT_VERDICTS: frozenset[str] = frozenset(
+        {
+            "是",
+            "是的",
+            "对",
+            "对的",
+            "没错",
+            "正确",
+            "否",
+            "不是",
+            "不对",
+            "没有",
+            "不",
+            "无关",
+            "不相关",
+            "没关系",
+            "不重要",
+            "部分正确",
+            "部分对",
+            "一半对",
+            "差不多",
+            "接近",
+            "接近了",
+            "有关系",
+            "有关",
+            "不算",
+            "是也不是",
+            "是又不是",
+            "yes",
+            "no",
+            "irrelevant",
+            "partial",
+        }
+    )
+
     async def _refine_turtle_chat_action(
         self, room: GameRoom, text: str, *, proposed_action: str
     ) -> str:
@@ -2069,34 +2130,41 @@ class GameCompanionPlugin(Star):
         game = room.game
         if not isinstance(game, TurtleSoupGame):
             return proposed_action
+        # Explicit answer prefixes are unambiguous; avoid an extra LLM round-trip.
+        if proposed_action == "soup_answer":
+            return "soup_answer"
         mode = game.mode
+        if mode == "player_host" and proposed_action == "soup_respond" and game.turn_count > 0:
+            compact = re.sub(r"[\s，。！!？?、~～]", "", str(text or "").lower())
+            if compact in self._REVERSE_DIRECT_VERDICTS:
+                return "soup_respond"
         allowed = (
             {"chat", "soup_respond"}
             if mode == "player_host"
             else {"chat", "soup_question", "soup_answer"}
         )
         puzzle_surface = (
-            game.puzzle.surface if mode == "bot_host" and game.puzzle is not None else ""
+            game.puzzle.surface[:220]
+            if mode == "bot_host" and game.puzzle is not None
+            else ""
         )
-        public_entries = []
-        for entry in game.entries[-6:]:
-            public_entries.append(
-                {
-                    "prompt": entry.prompt,
-                    "response": entry.response,
-                    "kind": entry.kind,
-                }
-            )
+        recent_lines = [
+            f"{entry.prompt[:70]}→{entry.response[:70]}"
+            for entry in game.entries[-3:]
+        ]
         system_prompt = (
-            "你只负责判断一条 WebUI 消息是海龟汤游戏输入还是普通闲聊。"
-            "不得回答消息，不得推测汤底，只输出一个允许的动作名称。"
+            "分类器：判断消息是海龟汤游戏输入还是普通闲聊。"
+            "不回答、不推理，只输出一个允许动作名。"
         )
-        choices = "、".join(sorted(allowed))
-        prompt = (
-            f"玩法={mode}；允许动作={choices}；汤面={puzzle_surface or '玩家出题，Bot 只看公开线索'}；"
-            f"最近公开回合={json.dumps(public_entries, ensure_ascii=False)}；消息={text}\n"
-            "与当前汤题、Bot 最近问题或公开线索无关的内容必须判为 chat。"
-        )
+        choices = "/".join(sorted(allowed))
+        parts = [f"模式={mode}，可选={choices}"]
+        if puzzle_surface:
+            parts.append(f"汤面={puzzle_surface}")
+        if recent_lines:
+            parts.append("近轮：" + "；".join(recent_lines))
+        parts.append(f"消息={json.dumps(text[:240], ensure_ascii=False)}")
+        parts.append("与当前汤题或线索无关一律输出 chat。")
+        prompt = "\n".join(parts)
         try:
             raw = await self._call_room_model(
                 room, system_prompt=system_prompt, prompt=prompt, timeout=15
@@ -2104,26 +2172,25 @@ class GameCompanionPlugin(Star):
         except RuntimeError:
             return proposed_action
         normalized = raw.strip().lower().strip("`'\" 。")
+        if normalized == "chat":
+            return ""
         return normalized if normalized in allowed else proposed_action
 
     async def _decide_ui_undo(
         self, room: GameRoom, visitor: Visitor
     ) -> tuple[bool, str]:
+        _ = visitor
         raw = await self._generate_persona_text(
             room,
-            "玩家在房间对话中请求悔棋。结合当前人格决定是否同意，只输出 JSON："
-            '{"accept":true或false,"reply":"一句简短自然回复"}。',
+            '玩家请求悔棋。按人格决定是否同意，只输出JSON：{"accept":true,"reply":"简短自然回复"}。',
+            include_memory=False,
         )
         accepted = True
         reply = "这次可以，退回上一轮。"
-        for candidate in re.findall(r"\{.*?\}", raw or "", re.DOTALL):
-            try:
-                data = json.loads(candidate)
-            except json.JSONDecodeError:
-                continue
+        data = extract_json_object(raw or "")
+        if data is not None:
             accepted = bool(data.get("accept"))
             reply = str(data.get("reply") or reply).strip()[:300]
-            break
         return accepted, reply
 
     async def _generate_room_chat_reply(
@@ -2146,36 +2213,62 @@ class GameCompanionPlugin(Star):
             else "匿名观众"
         )
         public_name = (
-            visitor.display_name if visitor.identity_confirmed and visitor.display_name else "匿名观众"
+            visitor.display_name
+            if visitor.identity_confirmed and visitor.display_name
+            else "匿名观众"
         )
+        # Exclude the trailing copy of the current user message just appended by
+        # begin_room_chat so the model never sees the current utterance twice.
+        history_pool = list(room.messages)
+        if (
+            history_pool
+            and history_pool[-1].get("role") == "user"
+            and history_pool[-1].get("sender_number") == visitor.number
+            and str(history_pool[-1].get("content") or "") == text
+        ):
+            history_pool.pop()
+        same_game = [
+            msg
+            for msg in history_pool
+            if not msg.get("game_type") or msg.get("game_type") == room.game_type
+        ]
+        selected_history = same_game[-8:]
         recent_lines: list[str] = []
-        for message in room.messages[-16:]:
+        recent_count = len(selected_history)
+        for index, message in enumerate(selected_history):
             role = str(message.get("role") or "system")
             if role == "user":
                 sender = str(message.get("sender_name") or "匿名观众")
                 number = message.get("sender_number")
-                label = f"{sender}（{number}号）" if number else sender
+                label = f"{sender}({number}号)" if number else sender
             elif role == "bot":
                 label = "Bot"
             else:
                 label = "系统"
-            recent_lines.append(f"{label}：{str(message.get('content') or '')[:500]}")
+            limit = 320 if index >= recent_count - 4 else 220
+            recent_lines.append(f"{label}：{str(message.get('content') or '')[:limit]}")
         state = "\n".join(self._live_game_state(room))
-        system_prompt = (
-            f"{persona}\n\n{scene}\n\n{memory}\n\n"
-            f"你正在游戏伴侣 WebUI 的房间中与用户聊天，当前游戏是{self._game_label(room.game_type)}。"
-            "这里的聊天只属于当前房间，不得声称已向 QQ 发消息。保持原有人格、关系和自然语气。"
-            "系统会在模型调用前执行有权限的游戏指令；你不能自行声称已经落子、切换游戏、投降、"
-            "暂停、悔棋或改变房间状态。海龟汤中绝不能透露未公开的汤底或隐藏事实。"
-        ).strip()
-        prompt = (
-            f"当前发言者：{public_name}（{visitor.number}号），身份={identity}，"
-            f"是否当前回合玩家={'是' if is_current_player else '否'}。\n"
-            f"当前公开游戏状态：\n{state}\n\n"
-            "房间最近公开对话：\n"
-            + ("\n".join(recent_lines) or "暂无")
-            + f"\n\n请只回复当前这条消息：{text}"
+        extra_rule = ""
+        if room.game_type == "turtle_soup":
+            extra_rule = "海龟汤中禁泄露未公开汤底或隐藏事实。"
+        elif isinstance(room.game, DrawGuessGame):
+            extra_rule = "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
+        room_rule = (
+            f"你正在游戏伴侣 WebUI 的房间中与用户聊天，当前游戏：{self._game_label(room.game_type)}。"
+            "仅限当前房间，勿声称已发 QQ，勿自行声称已落子/切换/投降/暂停/悔棋或改房间状态。"
+            f"{extra_rule}保持原有人格与自然语气。"
         )
+        system_prompt = "\n\n".join(
+            part for part in (persona, scene, memory, room_rule) if part
+        )
+        prompt_parts = [
+            f"发言者：{public_name}({visitor.number}号)，身份={identity}，是否当前回合玩家={'是' if is_current_player else '否'}。",
+            f"状态：\n{state}",
+        ]
+        if recent_lines:
+            prompt_parts.append("近聊：\n" + "\n".join(recent_lines))
+        prompt_parts.append(f"只回复此条：{text}")
+        prompt = "\n\n".join(prompt_parts)
         try:
             return (
                 await self._call_room_model(
@@ -2210,8 +2303,8 @@ class GameCompanionPlugin(Star):
                         "user_id": visitor.qq,
                         "group_id": room.group_id,
                     },
-                    top_k=4,
-                    max_chars=1800,
+                    top_k=3,
+                    max_chars=900,
                     retrieval_profile="companion",
                 )
                 or ""
@@ -2239,8 +2332,12 @@ class GameCompanionPlugin(Star):
             logger.debug("[GameCompanion] 读取 WebUI 发言者陪伴场景失败: %s", exc)
             return ""
 
-    async def _comment(self, room: GameRoom, prompt: str) -> None:
-        text = await self._generate_persona_text(room, prompt)
+    async def _comment(
+        self, room: GameRoom, prompt: str, *, include_memory: bool = True
+    ) -> None:
+        text = await self._generate_persona_text(
+            room, prompt, include_memory=include_memory
+        )
         if not text or room.status == "closed":
             return
         room.add_message("bot", text)
@@ -2248,26 +2345,27 @@ class GameCompanionPlugin(Star):
     async def _decide_rematch(
         self, room: GameRoom, *, visitor: Visitor | None = None
     ) -> None:
+        difficulty_hint = (
+            "difficulty=稳健/均衡/大胆风险倾向。"
+            if room.game_type == "pig_dice"
+            else "difficulty: easy/normal庄家软17停牌，hard软17补牌。"
+            if room.game_type == "blackjack"
+            else "接受时可按人格与胜负重选difficulty。"
+        )
         raw = await self._generate_persona_text(
             room,
-            "玩家在网页申请再来一局。请结合当前人格决定是否接受，只输出 JSON："
-            '{"accept":true或false,"difficulty":"easy/normal/hard","reply":"一句自然回复"}。'
-            "如果接受，可以根据人格和此前胜负重新选择本局棋力；贪心骰子中 difficulty "
-            "分别代表稳健、均衡和大胆的风险倾向；二十一点中 easy/normal 庄家软 17 停牌，"
-            "hard 庄家软 17 继续补牌。",
+            "玩家申请再来一局。按人格决定是否接受，只输出JSON："
+            '{"accept":true,"difficulty":"easy/normal/hard","reply":"简短自然回复"}。'
+            + difficulty_hint,
         )
         accept = True
         reply = "那就再来一局。"
         difficulty: Difficulty = room.difficulty
-        for candidate in re.findall(r"\{.*?\}", raw or "", re.DOTALL):
-            try:
-                data = json.loads(candidate)
-            except json.JSONDecodeError:
-                continue
+        data = extract_json_object(raw or "")
+        if data is not None:
             accept = bool(data.get("accept"))
             reply = str(data.get("reply") or reply).strip()[:300]
             difficulty = self._difficulty(data.get("difficulty") or room.difficulty)
-            break
         if room.room_id not in self.manager.rooms:
             return
         applied = await self.manager.resolve_rematch(
@@ -2287,7 +2385,7 @@ class GameCompanionPlugin(Star):
         if game.mode != "bot_host":
             return
         recent = list(room.turtle_soup_recent_signatures)
-        persona = await self._persona_prompt(room)
+        persona = (await self._persona_prompt(room))[:1500]
         last_error = ""
         for attempt in range(1, 4):
             try:
@@ -2299,7 +2397,7 @@ class GameCompanionPlugin(Star):
                 if persona:
                     system_prompt = (
                         f"{persona}\n\n{system_prompt}\n"
-                        "人格只影响叙事气质，不得把真实用户、私人记忆或生活场景写进题目。"
+                        "人格仅影响叙事气质，禁写入真实用户/私人记忆/生活场景。"
                     )
                 raw = await self._call_room_model(
                     room, system_prompt=system_prompt, prompt=prompt, timeout=35
@@ -2537,33 +2635,38 @@ class GameCompanionPlugin(Star):
             return
         intro = await self._generate_persona_text(
             room,
-            "玩家刚申请了一次海龟汤提示。请用当前人格说一句很短的引子，"
-            "不要猜测或补充任何线索。",
+            "玩家申请了提示。用当前人格说一句极短引子，勿猜测或补线索。",
+            include_memory=False,
         )
         text = f"{intro}\n提示：{hint}" if intro else f"提示：{hint}"
         room.add_message("bot", text)
         if visitor is not None:
             room.record_chat_memory(visitor, "bot", text)
 
-    async def _generate_persona_text(self, room: GameRoom, prompt: str) -> str:
+    async def _generate_persona_text(
+        self, room: GameRoom, prompt: str, *, include_memory: bool = True
+    ) -> str:
         provider = self.context.get_using_provider(room.session_id)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             return ""
         persona = await self._persona_prompt(room)
-        memory = await self._memory_context(room, prompt)
+        memory = await self._memory_context(room, prompt) if include_memory else ""
         companion_scene = self._companion_scene_prompt(room)
         role_constraint = ""
         if isinstance(room.game, DrawGuessGame):
             role_constraint = (
-                "你画我猜中的角色固定为：用户始终负责作画，你（Bot）始终负责看图猜答案。"
-                "你没有参与绘画，任何时候都不得声称自己画得好或不好。"
+                "角色固定：用户始终负责作画，你（Bot）始终负责看图猜答案，"
+                "未参与绘画，不得声称自己画得好或不好。"
             )
-        system_prompt = (
-            f"{persona}\n\n{companion_scene}\n\n{memory}\n\n"
-            f"你正在与用户通过游戏伴侣 WebUI 玩{self._game_label(room.game_type)}。保持原有人格和关系语气，"
-            "只回应当前游戏事件，不输出规则说明或格式标签。"
-            f"{role_constraint}海龟汤中绝不能猜测或泄露尚未公开的汤底。"
-        ).strip()
+        elif room.game_type == "turtle_soup":
+            role_constraint = "海龟汤中禁猜测或泄露未公开汤底。"
+        event_rule = (
+            f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
+            f"只回应当前事件，勿输出规则说明或格式标签。{role_constraint}"
+        )
+        system_prompt = "\n\n".join(
+            part for part in (persona, companion_scene, memory, event_rule) if part
+        )
         try:
             response = await asyncio.wait_for(
                 provider.text_chat(prompt=prompt, system_prompt=system_prompt),
@@ -2730,8 +2833,8 @@ class GameCompanionPlugin(Star):
                         "user_id": room.player_qq or room.creator_qq,
                         "group_id": room.group_id,
                     },
-                    top_k=4,
-                    max_chars=1800,
+                    top_k=2,
+                    max_chars=700,
                     retrieval_profile="companion",
                 )
                 or ""
@@ -2834,13 +2937,13 @@ class GameCompanionPlugin(Star):
     def _chat_memory_excerpt(transcript: list[dict[str, str]]) -> str:
         """Build a bounded per-user excerpt without mixing other visitors' speech."""
         parts: list[str] = []
-        for entry in transcript[-12:]:
-            content = " ".join(str(entry.get("content") or "").split())[:140]
+        for entry in transcript[-8:]:
+            content = " ".join(str(entry.get("content") or "").split())[:110]
             if not content:
                 continue
             label = "用户" if entry.get("role") == "user" else "Bot"
             parts.append(f"{label}：{content}")
-        return "；".join(parts)[:1600]
+        return "；".join(parts)[:900]
 
     @staticmethod
     def _memory_participant_qqs(room: GameRoom) -> list[str]:
@@ -3080,12 +3183,12 @@ class GameCompanionPlugin(Star):
         transcript = room.chat_transcripts.get(str(qq or ""), [])
         lines: list[str] = []
         for entry in transcript[-6:]:
-            content = " ".join(str(entry.get("content") or "").split())[:180]
+            content = " ".join(str(entry.get("content") or "").split())[:120]
             if not content:
                 continue
             role = "用户" if entry.get("role") == "user" else "Bot"
             lines.append(f"{role}：{content}")
-        return "\n".join(lines)[:900]
+        return "\n".join(lines)[:600]
 
     def _register_companion_invite_ability(self) -> bool:
         if not self.companion_invites_enabled:
@@ -3188,15 +3291,15 @@ class GameCompanionPlugin(Star):
             if self.manager.game_enabled(game_type)
         )
         details = (
-            f"最近和该用户玩的游戏是{last_game}，当前余味是：{tone}。"
+            f"最近玩过{last_game}，余味：{tone}。"
             if active_afterglow and last_game and tone
-            else f"可以从{games}中按人格和用户偏好自然挑一种。"
+            else f"可从{games}中按人格自然挑一种。"
         )
         return {
             "ok": True,
             "context": (
-                "请按当前人格向该用户发出一次轻松、可拒绝的游戏邀请。"
-                f"{details}只表达邀请，不创建房间、不生成链接；等用户明确接受后再由正常对话工具创建。"
+                "按当前人格发出一次轻松、可拒绝的游戏邀请。"
+                f"{details}仅表达邀请，勿建房或生成链接；用户同意后再调用工具。"
             ),
             "summary": "想邀请用户一起玩游戏",
             "status": "已形成游戏邀请动机",
@@ -3261,6 +3364,7 @@ class GameCompanionPlugin(Star):
             while True:
                 await asyncio.sleep(2)
                 await self.manager.sweep_expired()
+                self._prune_expired_private_results()
                 self._schedule_tunnel_recovery()
                 self._register_companion_invite_ability()
         except asyncio.CancelledError:
@@ -3303,33 +3407,26 @@ class GameCompanionPlugin(Star):
             )
 
     def _room_link_instruction(self, room: GameRoom) -> str:
-        instruction = "最终回复必须完整保留 room_url；"
+        parts = ["完整保留 room_url"]
         if room.admin_room:
-            instruction += "这是管理员审核房间，访客需要由管理员在游戏管理台安排玩家。"
+            parts.append("管理员审核房，由管理员在管理台安排玩家")
         else:
-            bind_hint = (
-                "在原群聊中 @Bot 发送"
-                if room.source == "group"
-                else "在原私聊中发送"
-            )
-            instruction += (
-                f"提醒用户打开页面后查看一次性 QQ 绑定令牌，并{bind_hint}“绑定玩家 令牌”，"
-                "绑定成功后再点击加入玩家席。"
-            )
+            bind_hint = "原群 @Bot 发" if room.source == "group" else "原私聊发"
+            parts.append(f"进页查看令牌并{bind_hint}“绑定玩家 令牌”后再入席")
         if room.game_type == "turtle_soup":
-            instruction += "说明玩家进入玩家席后由 Bot 准备题目。"
+            parts.append("入席后由 Bot 准备题目")
         elif room.game_type == "pig_dice":
-            instruction += "说明玩家进入玩家席后直接开始，先手由系统随机决定。"
+            parts.append("入席即开局，先手随机")
         elif room.game_type == "draw_guess":
-            instruction += "说明玩家进入玩家席后在网页画布作画，并手动点击让 Bot 猜。"
+            parts.append("入席后网页作画并点击让 Bot 猜")
+        elif room.game_type == "blackjack":
+            parts.append("入席后发牌对庄")
         else:
-            instruction += "说明玩家进入后可选择执棋方。"
+            parts.append("入席后选执棋方")
         timeout = self.manager.empty_player_timeout
         if timeout:
-            instruction += (
-                f"明确提醒玩家在 {timeout} 秒内进入玩家席，否则房间会自动销毁。"
-            )
-        return instruction
+            parts.append(f"需在 {timeout} 秒内入席否则销毁")
+        return "；".join(parts) + "。"
 
     def _register_page_api(self) -> None:
         register_api = getattr(self.context, "register_web_api", None)
@@ -3392,6 +3489,7 @@ class GameCompanionPlugin(Star):
                     "public_base_url": self.public_base_url,
                     "external_base_url": self.external_base_url,
                     "access_host": self.access_host,
+                    "lite_ui_mode": getattr(self, "lite_ui_mode", False),
                 },
                 "tunnel": self.quick_tunnel.status(),
                 "xiangqi_engine": self.xiangqi_engine.status(),

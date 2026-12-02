@@ -1,11 +1,23 @@
 (() => {
   "use strict";
 
-  const body = document.getElementById("roomsBody");
+  const THEME_STORAGE_KEY = "game-companion:theme";
+  const PERF_STORAGE_KEY = "game-companion:perf";
+  const SERVICES_COLLAPSED_KEY = "game-companion:services-collapsed";
+
+  const roomsGrid = document.getElementById("roomsGrid");
   const emptyState = document.getElementById("emptyState");
+  const filterEmptyState = document.getElementById("filterEmptyState");
   const assignDialog = document.getElementById("assignDialog");
   const confirmDialog = document.getElementById("confirmDialog");
   const toast = document.getElementById("toast");
+  const toastIcon = document.getElementById("toastIcon");
+  const toastText = document.getElementById("toastText");
+  const roomSearchInput = document.getElementById("roomSearch");
+  const clearRoomSearchBtn = document.getElementById("clearRoomSearch");
+  const servicesDock = document.getElementById("servicesDock");
+  const servicesCollapse = document.getElementById("servicesCollapse");
+
   const gameOptions = [
     ["gomoku", "五子棋"],
     ["xiangqi", "中国象棋"],
@@ -16,25 +28,230 @@
     ["draw_guess", "你画我猜"],
     ["blackjack", "二十一点"],
   ];
+
+  const gameMeta = {
+    gomoku: { label: "五子棋", icon: "grid-3x3" },
+    xiangqi: { label: "中国象棋", icon: "crown" },
+    tictactoe: { label: "井字棋", icon: "grid-3x3" },
+    othello: { label: "黑白棋", icon: "circle-dot" },
+    turtle_soup: { label: "海龟汤", icon: "help-circle" },
+    pig_dice: { label: "贪心骰子", icon: "dice-5" },
+    draw_guess: { label: "你画我猜", icon: "palette" },
+    blackjack: { label: "二十一点", icon: "spade" },
+  };
+
   let rooms = [];
   let tunnel = {};
   let cloudflared = {};
   let xiangqiEngine = {};
+  let serverInfo = {};
   let enabledGames = {};
   let gameSettings = [];
+  let savedSettingsSnapshot = {};
+  let activeFilter = "all";
+  let searchQuery = "";
+  let lastRenderedSignature = "";
+  let activeAssignRoom = null;
   let toastTimer = 0;
   let refreshTimer = 0;
+  let themeTransitionTimer = 0;
   let confirmResolver = null;
+  let isFetchingRooms = false;
+  let hasLoadedRoomsOnce = false;
+  let perfServerApplied = false;
 
   function icons() {
     if (window.lucide?.createIcons) window.lucide.createIcons();
   }
 
-  function showToast(message) {
+  function safeStorageGet(key) {
+    try {
+      return window.localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function safeStorageSet(key, value) {
+    try {
+      window.localStorage.setItem(key, value);
+    } catch {
+      // Ignore storage failures inside sandboxed iframes.
+    }
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  }
+
+  function isLitePerf() {
+    return document.documentElement.dataset.perf === "lite";
+  }
+
+  function shouldAnimate() {
+    return !isLitePerf() && !prefersReducedMotion();
+  }
+
+  function applyPerfMode(mode) {
+    const normalized = mode === "lite" ? "lite" : "full";
+    const isLite = normalized === "lite";
+    document.documentElement.dataset.perf = normalized;
+    const toggle = document.getElementById("perfToggle");
+    if (toggle) {
+      toggle.setAttribute("aria-pressed", String(isLite));
+      toggle.classList.toggle("is-lite-active", isLite);
+      toggle.title = isLite
+        ? "切换华丽模式（开启完整动效）"
+        : "切换精简模式（关闭光效与重动画）";
+      toggle.setAttribute("aria-label", isLite ? "切换华丽模式" : "切换精简模式");
+      toggle.innerHTML = `<i data-lucide="${isLite ? "zap" : "sparkles"}"></i>`;
+      icons();
+    }
+  }
+
+  function initPerfMode() {
+    const saved = safeStorageGet(PERF_STORAGE_KEY);
+    if (saved === "lite" || saved === "full") {
+      applyPerfMode(saved);
+    } else if (prefersReducedMotion()) {
+      applyPerfMode("lite");
+    } else {
+      applyPerfMode("full");
+    }
+    window.addEventListener("storage", (event) => {
+      if (event.key === PERF_STORAGE_KEY && (event.newValue === "lite" || event.newValue === "full")) {
+        applyPerfMode(event.newValue);
+      }
+    });
+  }
+
+  function togglePerfMode() {
+    const next = isLitePerf() ? "full" : "lite";
+    safeStorageSet(PERF_STORAGE_KEY, next);
+    applyPerfMode(next);
+    showToast(
+      next === "lite"
+        ? "已切换为精简模式（关闭模糊与重动画）"
+        : "已切换为华丽模式（开启完整光效与动效）",
+      "info",
+    );
+  }
+
+  function triggerThemeTransition() {
+    if (!shouldAnimate()) return;
+    window.clearTimeout(themeTransitionTimer);
+    document.documentElement.classList.add("is-theme-transitioning");
+    const toggle = document.getElementById("themeToggle");
+    if (toggle) {
+      toggle.classList.remove("is-theme-switching");
+      void toggle.offsetWidth;
+      toggle.classList.add("is-theme-switching");
+    }
+    themeTransitionTimer = window.setTimeout(() => {
+      document.documentElement.classList.remove("is-theme-transitioning");
+      if (toggle) toggle.classList.remove("is-theme-switching");
+    }, 380);
+  }
+
+  function applyTheme(theme, { animate = false } = {}) {
+    const normalized = theme === "light" ? "light" : "dark";
+    if (animate && document.documentElement.dataset.theme !== normalized) {
+      triggerThemeTransition();
+    }
+    document.documentElement.dataset.theme = normalized;
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+      themeMeta.setAttribute("content", normalized === "light" ? "#eef3ef" : "#0b1116");
+    }
+    const toggle = document.getElementById("themeToggle");
+    if (toggle) {
+      const isLight = normalized === "light";
+      toggle.setAttribute("aria-pressed", String(isLight));
+      toggle.title = isLight ? "切换星夜琉璃深色主题" : "切换晴岚玉瓷浅色主题";
+      toggle.innerHTML = `<i data-lucide="${isLight ? "moon" : "sun"}"></i>`;
+      icons();
+    }
+  }
+
+  function initTheme() {
+    applyTheme(safeStorageGet(THEME_STORAGE_KEY) || "dark", { animate: false });
+    window.addEventListener("storage", (event) => {
+      if (event.key === THEME_STORAGE_KEY && event.newValue) {
+        applyTheme(event.newValue, { animate: true });
+      }
+    });
+  }
+
+  function toggleTheme() {
+    const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+    safeStorageSet(THEME_STORAGE_KEY, next);
+    applyTheme(next, { animate: true });
+  }
+
+  function applyServicesCollapsed(collapsed) {
+    if (!servicesDock) return;
+    servicesDock.classList.toggle("is-collapsed", collapsed);
+    if (servicesCollapse) {
+      servicesCollapse.inert = collapsed;
+      servicesCollapse.setAttribute("aria-hidden", String(collapsed));
+    }
+    const btn = document.getElementById("toggleServices");
+    const label = document.getElementById("toggleServicesLabel");
+    if (btn) btn.setAttribute("aria-expanded", String(!collapsed));
+    if (label) label.textContent = collapsed ? "展开详情" : "收起详情";
+  }
+
+  function animatePanelEnter(panelEl) {
+    if (!panelEl || !shouldAnimate()) return;
+    panelEl.classList.remove("is-panel-entering");
+    void panelEl.offsetWidth;
+    panelEl.classList.add("is-panel-entering");
+  }
+
+  function applyCardStagger(card, index) {
+    if (!shouldAnimate()) return;
+    const slot = Math.min(index + 1, 8);
+    card.classList.add("is-card-enter", `stagger-${slot}`);
+  }
+
+  function initServicesDock() {
+    applyServicesCollapsed(safeStorageGet(SERVICES_COLLAPSED_KEY) === "1");
+  }
+
+  function showToast(message, tone = "info") {
     window.clearTimeout(toastTimer);
-    toast.textContent = message;
+    const iconName = tone === "success"
+      ? "check-circle-2"
+      : tone === "error"
+      ? "alert-circle"
+      : "info";
+    toast.className = `toast is-${tone}`;
+    toastIcon.innerHTML = `<i data-lucide="${iconName}"></i>`;
+    toastText.textContent = message;
     toast.hidden = false;
-    toastTimer = window.setTimeout(() => { toast.hidden = true; }, 2600);
+    icons();
+    toastTimer = window.setTimeout(() => { toast.hidden = true; }, 2800);
+  }
+
+  async function copyText(text, successMessage) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const helper = document.createElement("textarea");
+        helper.value = text;
+        helper.setAttribute("readonly", "");
+        helper.className = "sr-only";
+        document.body.appendChild(helper);
+        helper.select();
+        document.execCommand("copy");
+        document.body.removeChild(helper);
+      }
+      showToast(successMessage, "success");
+    } catch {
+      showToast("复制失败，请手动选中复制", "error");
+    }
   }
 
   function resolveConfirmation(accepted) {
@@ -48,6 +265,11 @@
     if (confirmResolver) resolveConfirmation(false);
     document.getElementById("confirmTitle").textContent = title;
     document.getElementById("confirmMessage").textContent = message;
+    const iconWrap = document.getElementById("confirmIconWrap");
+    if (iconWrap) {
+      iconWrap.className = `dialog-icon ${danger ? "icon-danger" : "icon-gold"}`;
+      iconWrap.innerHTML = `<i data-lucide="${danger ? "alert-triangle" : "info"}"></i>`;
+    }
     const proceed = document.getElementById("confirmProceed");
     proceed.querySelector("span").textContent = label;
     proceed.classList.toggle("danger", danger);
@@ -56,10 +278,29 @@
     return new Promise((resolve) => { confirmResolver = resolve; });
   }
 
+  function detectPluginBridge() {
+    if (window.AstrBotPluginPage?.apiGet && window.AstrBotPluginPage?.apiPost) {
+      return window.AstrBotPluginPage;
+    }
+    try {
+      if (
+        window.parent &&
+        window.parent !== window &&
+        window.parent.AstrBotPluginPage?.apiGet &&
+        window.parent.AstrBotPluginPage?.apiPost
+      ) {
+        return window.parent.AstrBotPluginPage;
+      }
+    } catch {
+      // Cross-origin parent frame; ignore safely.
+    }
+    return null;
+  }
+
   async function bridge() {
     for (let index = 0; index < 60; index += 1) {
-      const candidate = window.AstrBotPluginPage;
-      if (candidate?.apiGet && candidate?.apiPost) {
+      const candidate = detectPluginBridge();
+      if (candidate) {
         if (candidate.ready) await candidate.ready();
         return candidate;
       }
@@ -79,13 +320,40 @@
 
   function statusLabel(status) {
     return {
-      waiting: "等待玩家", setup: "等待开局", active: "对局中", paused: "已暂停",
-      finished: "本局结束", rematch_pending: "等待回应", closed: "已关闭",
+      waiting: "等待玩家",
+      setup: "等待开局",
+      active: "对局中",
+      paused: "已暂停",
+      finished: "本局结束",
+      rematch_pending: "等待回应",
+      closed: "已关闭",
     }[status] || status || "未知";
+  }
+
+  function difficultyLabel(difficulty) {
+    return { easy: "简单", normal: "普通", hard: "困难" }[difficulty] || "普通";
+  }
+
+  function gameLabel(gameType) {
+    return gameMeta[gameType]?.label || gameType || "游戏";
+  }
+
+  function gameIcon(gameType) {
+    return gameMeta[gameType]?.icon || "gamepad-2";
   }
 
   function limitLabel(value) {
     return Number(value) === 0 ? "无限制" : `上限 ${value}`;
+  }
+
+  function formatRelativeTime(epochSeconds) {
+    const ts = Number(epochSeconds);
+    if (!Number.isFinite(ts) || ts <= 0) return "";
+    const diff = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+    if (diff < 15) return "刚刚活跃";
+    if (diff < 60) return `${diff} 秒前活跃`;
+    if (diff < 3600) return `${Math.floor(diff / 60)} 分钟前活跃`;
+    return `${Math.floor(diff / 3600)} 小时前活跃`;
   }
 
   function createText(tag, text, className = "") {
@@ -95,250 +363,673 @@
     return node;
   }
 
-  function actionButton(icon, title, action, room, className = "") {
+  function isUserInteracting() {
+    if (assignDialog.open || confirmDialog.open) return true;
+    const active = document.activeElement;
+    return Boolean(active && active.classList?.contains("game-select"));
+  }
+
+  function roomProgressText(room) {
+    if (room.game_type === "turtle_soup") {
+      const progress = room.turtle_soup_progress;
+      const phase = progress?.phase === "preparing"
+        ? "出题中"
+        : (progress?.processing
+          ? "判断中"
+          : `提问 ${progress?.question_count || 0} · 提示 ${progress?.hints_used || 0}`);
+      const soupMode = room.turtle_soup_mode === "player_host" ? "玩家出题" : "Bot 出题";
+      return `${soupMode} · 难度：${difficultyLabel(room.difficulty)} · ${phase}`;
+    }
+    if (room.game_type === "pig_dice") {
+      const progress = room.pig_dice_progress;
+      const style = { cautious: "稳健", balanced: "均衡", bold: "大胆" }[progress?.risk_style] || "均衡";
+      const score = progress
+        ? `玩家 ${progress.human_score} · Bot ${progress.bot_score} · 本回合 ${progress.turn_total}`
+        : "等待开局";
+      return `风格：${style} · ${score}`;
+    }
+    if (room.game_type === "draw_guess") {
+      const progress = room.draw_guess_progress;
+      const detail = progress
+        ? `${progress.processing ? "Bot 看图中" : progress.solved ? "已猜中" : progress.timed_out ? "已超时" : `剩余 ${progress.remaining_seconds} 秒`} · 猜测 ${progress.guess_count}/${progress.max_guesses}`
+        : "等待开局";
+      return `难度：${difficultyLabel(room.difficulty)} · ${detail}`;
+    }
+    if (room.game_type === "blackjack") {
+      const progress = room.blackjack_progress;
+      const phase = progress?.finished
+        ? "已结算"
+        : progress?.phase === "dealer_turn"
+        ? "庄家补牌中"
+        : `闲家 ${progress?.hand_count || 0} 手`;
+      return `难度：${difficultyLabel(room.difficulty)} · ${phase}`;
+    }
+    return `棋力：${difficultyLabel(room.difficulty)}`;
+  }
+
+  function matchesFilters(room) {
+    if (activeFilter === "active" && room.status !== "active") return false;
+    if (activeFilter === "group" && room.source !== "group") return false;
+    if (activeFilter === "private" && room.source !== "private") return false;
+
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return true;
+
+    const haystack = [
+      room.room_id,
+      room.group_id,
+      room.creator_name,
+      room.creator_qq,
+      room.game_type,
+      gameLabel(room.game_type),
+      statusLabel(room.status),
+      room.player_qq,
+      ...(room.visitors || []).flatMap((v) => [
+        String(v.number || ""),
+        v.display_name || "",
+        v.player_qq || "",
+      ]),
+    ].filter(Boolean).join(" ").toLowerCase();
+    return haystack.includes(query);
+  }
+
+  function updateFilterCounts() {
+    const counts = {
+      all: rooms.length,
+      active: rooms.filter((r) => r.status === "active").length,
+      group: rooms.filter((r) => r.source === "group").length,
+      private: rooms.filter((r) => r.source === "private").length,
+    };
+    Object.entries(counts).forEach(([key, count]) => {
+      const node = document.querySelector(`[data-filter-count="${key}"]`);
+      if (node) node.textContent = String(count);
+    });
+  }
+
+  function actionButton(icon, label, action, room, className = "") {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = `row-button ${className}`;
-    button.title = title;
-    button.setAttribute("aria-label", title);
-    button.innerHTML = `<i data-lucide="${icon}"></i>`;
+    button.className = `row-button ${className}`.trim();
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.innerHTML = `<i data-lucide="${icon}"></i><span>${label}</span>`;
     button.addEventListener("click", () => runRoomAction(room.room_id, action));
     return button;
   }
 
-  function renderRooms() {
-    body.replaceChildren();
-    emptyState.hidden = rooms.length > 0;
-    rooms.forEach((room) => {
-      const row = document.createElement("tr");
-      const identity = document.createElement("td");
-      identity.append(createText("strong", room.room_id, "room-code"));
-      identity.append(createText("small", room.admin_room ? "管理员房间" : "普通房间"));
+  function buildVisitorChip(room, visitor) {
+    const chip = document.createElement("span");
+    chip.className = [
+      "visitor",
+      visitor.online ? "online" : "",
+      visitor.is_player ? "player" : "",
+      visitor.is_current_player ? "current" : "",
+    ].filter(Boolean).join(" ");
 
-      const game = document.createElement("td");
-      const gameSelect = document.createElement("select");
-      gameSelect.className = "game-select";
-      gameSelect.title = "切换游戏";
-      gameOptions.forEach(([value, label]) => {
-        if (enabledGames[value] === false && room.game_type !== value) return;
-        const option = document.createElement("option");
-        option.value = value;
-        option.textContent = enabledGames[value] === false ? `${label}（已关闭）` : label;
-        option.selected = room.game_type === value;
-        gameSelect.appendChild(option);
-      });
-      gameSelect.addEventListener("change", async () => {
-        const target = gameSelect.value;
-        const active = ["active", "paused"].includes(room.status);
-        if (active && !await confirmAction({
-          title: "放弃当前对局",
-          message: "当前对局尚未结束。切换游戏将放弃本局，但会保留房间、玩家和比分。",
-          label: "放弃并切换",
-          danger: true,
-        })) {
-          gameSelect.value = room.game_type;
-          return;
-        }
-        gameSelect.disabled = true;
+    const dot = document.createElement("span");
+    dot.className = "visitor-dot";
+    dot.setAttribute("aria-hidden", "true");
+    chip.appendChild(dot);
+
+    const visitorLabel = visitor.display_name
+      ? `${visitor.display_name}（${visitor.number}号）`
+      : `${visitor.number}号`;
+    chip.appendChild(createText("span", visitorLabel, "visitor-name"));
+
+    if (visitor.player_qq) {
+      chip.appendChild(createText("span", `QQ ${visitor.player_qq}`, "visitor-qq"));
+    }
+
+    if (visitor.is_current_player) {
+      chip.appendChild(createText("span", "当前", "visitor-role-tag is-turn"));
+    } else if (visitor.is_player) {
+      chip.appendChild(createText("span", "玩家", "visitor-role-tag"));
+    } else {
+      chip.appendChild(createText("span", "观众", "visitor-role-tag"));
+    }
+
+    const tools = document.createElement("span");
+    tools.className = "visitor-tools";
+
+    if (!visitor.is_player || !visitor.player_qq) {
+      const assignBtn = document.createElement("button");
+      assignBtn.type = "button";
+      assignBtn.className = "visitor-kick is-assign";
+      assignBtn.title = visitor.is_player
+        ? `为 ${visitor.number} 号绑定 QQ`
+        : `安排 ${visitor.number} 号入座玩家席`;
+      assignBtn.setAttribute("aria-label", assignBtn.title);
+      assignBtn.innerHTML = '<i data-lucide="user-check"></i>';
+      assignBtn.addEventListener("click", () => openAssign(room, visitor.number));
+      tools.appendChild(assignBtn);
+    }
+
+    if (visitor.is_player) {
+      const demote = document.createElement("button");
+      demote.type = "button";
+      demote.className = "visitor-kick";
+      demote.title = `将 ${visitor.number} 号移到观众席`;
+      demote.setAttribute("aria-label", demote.title);
+      demote.innerHTML = '<i data-lucide="user-round-minus"></i>';
+      demote.addEventListener("click", async () => {
         try {
           await endpoint("POST", "room/action", {
             room_id: room.room_id,
-            action: "switch_game",
-            game_type: target,
-            confirm_abandon: active,
+            action: "demote",
+            visitor_number: visitor.number,
           });
-          showToast("房间游戏已切换");
-          await loadRooms();
+          showToast(`已将 ${visitor.number} 号移至观众席`, "success");
+          await loadRooms({ force: true });
         } catch (error) {
-          gameSelect.value = room.game_type;
-          gameSelect.disabled = false;
-          showToast(error?.message || "切换失败");
+          showToast(error?.message || "移出玩家席失败", "error");
         }
       });
-      game.appendChild(gameSelect);
+      tools.appendChild(demote);
+    }
 
-      const origin = document.createElement("td");
-      origin.append(createText("strong", room.source === "group" ? `群聊 ${room.group_id || ""}` : "私聊"));
-      origin.append(createText("small", `${room.creator_name || "创建者"} · ${room.creator_qq || "未知 QQ"}`));
-
-      const members = document.createElement("td");
-      const visitorList = document.createElement("div");
-      visitorList.className = "visitor-list";
-      (room.visitors || []).forEach((visitor) => {
-        const chip = document.createElement("span");
-        chip.className = `visitor ${visitor.online ? "online" : ""} ${visitor.is_player ? "player" : ""}`;
-        const dot = document.createElement("i");
-        const visitorLabel = visitor.display_name
-          ? `${visitor.display_name}（${visitor.number}号）`
-          : `${visitor.number}号`;
-        chip.append(dot, document.createTextNode(`${visitorLabel}${visitor.player_qq ? ` · QQ ${visitor.player_qq}` : ""}${visitor.is_player ? " · 玩家" : ""}${visitor.is_current_player ? " · 当前" : ""}`));
-        if (visitor.is_player) {
-          const demote = document.createElement("button");
-          demote.type = "button";
-          demote.className = "visitor-kick";
-          demote.title = `将 ${visitor.number} 号移到观众席`;
-          demote.setAttribute("aria-label", demote.title);
-          demote.innerHTML = '<i data-lucide="user-round-minus"></i>';
-          demote.addEventListener("click", async () => {
-            try {
-              await endpoint("POST", "room/action", {
-                room_id: room.room_id, action: "demote", visitor_number: visitor.number,
-              });
-              await loadRooms();
-            } catch (error) {
-              showToast(error?.message || "移出玩家席失败");
-            }
-          });
-          chip.appendChild(demote);
-        }
-        const kick = document.createElement("button");
-        kick.type = "button";
-        kick.className = "visitor-kick";
-        kick.title = `移出 ${visitor.number} 号`;
-        kick.setAttribute("aria-label", `移出 ${visitor.number} 号`);
-        kick.innerHTML = '<i data-lucide="x"></i>';
-        kick.addEventListener("click", async () => {
-          if (!await confirmAction({
-            title: "移出访客",
-            message: `确认将 ${visitor.number} 号移出房间？多人游戏会在仍有其他玩家时继续。`,
-            label: "确认移出",
-            danger: true,
-          })) return;
-          try {
-            await endpoint("POST", "room/action", {
-              room_id: room.room_id, action: "kick", visitor_number: visitor.number,
-            });
-            await loadRooms();
-          } catch (error) {
-            showToast(error?.message || "移出失败");
-          }
+    const kick = document.createElement("button");
+    kick.type = "button";
+    kick.className = "visitor-kick is-danger";
+    kick.title = `移出 ${visitor.number} 号`;
+    kick.setAttribute("aria-label", `移出 ${visitor.number} 号`);
+    kick.innerHTML = '<i data-lucide="x"></i>';
+    kick.addEventListener("click", async () => {
+      if (!await confirmAction({
+        title: "移出访客",
+        message: `确认将 ${visitor.number} 号移出房间？多人游戏会在仍有其他玩家时继续。`,
+        label: "确认移出",
+        danger: true,
+      })) return;
+      try {
+        await endpoint("POST", "room/action", {
+          room_id: room.room_id,
+          action: "kick",
+          visitor_number: visitor.number,
         });
-        chip.appendChild(kick);
-        visitorList.appendChild(chip);
-      });
-      members.appendChild(visitorList);
-
-      const player = document.createElement("td");
-      const playerNumbers = Array.isArray(room.player_numbers) ? room.player_numbers : [];
-      const playerLabels = Array.isArray(room.player_labels) ? room.player_labels : [];
-      player.append(createText("strong", playerLabels.length ? playerLabels.join("、") : playerNumbers.length ? playerNumbers.map((number) => `${number}号`).join("、") : "未安排"));
-      player.append(createText("small", room.player_capacity > 1 || room.player_capacity === 0
-        ? `${playerNumbers.length} / ${room.player_capacity || "不限"} 席`
-        : (room.player_qq ? `QQ ${room.player_qq}` : "尚未绑定 QQ")));
-
-      const state = document.createElement("td");
-      state.append(createText("span", statusLabel(room.status), `status ${room.status}`));
-      if (room.game_type === "turtle_soup") {
-        const progress = room.turtle_soup_progress;
-        const phase = progress?.phase === "preparing"
-          ? "出题中"
-          : (progress?.processing ? "判断中" : `提问 ${progress?.question_count || 0} · 提示 ${progress?.hints_used || 0}`);
-        const soupMode = room.turtle_soup_mode === "player_host" ? "玩家出题" : "Bot 出题";
-        state.append(createText("small", `${soupMode} · 难度：${{ easy: "简单", normal: "普通", hard: "困难" }[room.difficulty] || "普通"} · ${phase}`));
-      } else if (room.game_type === "pig_dice") {
-        const progress = room.pig_dice_progress;
-        const style = { cautious: "稳健", balanced: "均衡", bold: "大胆" }[progress?.risk_style] || "均衡";
-        const score = progress
-          ? `玩家 ${progress.human_score} · Bot ${progress.bot_score} · 本回合 ${progress.turn_total}`
-          : "等待开局";
-        state.append(createText("small", `风格：${style} · ${score}`));
-      } else if (room.game_type === "draw_guess") {
-        const progress = room.draw_guess_progress;
-        const detail = progress
-          ? `${progress.processing ? "Bot 看图中" : progress.solved ? "已猜中" : progress.timed_out ? "已超时" : `剩余 ${progress.remaining_seconds} 秒`} · 猜测 ${progress.guess_count}/${progress.max_guesses}`
-          : "等待开局";
-        state.append(createText("small", `难度：${{ easy: "简单", normal: "普通", hard: "困难" }[room.difficulty] || "普通"} · ${detail}`));
-      } else if (room.game_type === "blackjack") {
-        const progress = room.blackjack_progress;
-        const phase = progress?.finished
-          ? "已结算"
-          : progress?.phase === "dealer_turn"
-          ? "庄家补牌中"
-          : `闲家 ${progress?.hand_count || 0} 手`;
-        state.append(createText("small", `难度：${{ easy: "简单", normal: "普通", hard: "困难" }[room.difficulty] || "普通"} · ${phase}`));
-      } else {
-        state.append(createText("small", `棋力：${{ easy: "简单", normal: "普通", hard: "困难" }[room.difficulty] || "普通"}`));
+        showToast(`已移出 ${visitor.number} 号访客`, "success");
+        await loadRooms({ force: true });
+      } catch (error) {
+        showToast(error?.message || "移出失败", "error");
       }
+    });
+    tools.appendChild(kick);
 
-      const actions = document.createElement("td");
-      const actionList = document.createElement("div");
-      actionList.className = "row-actions";
-      const assign = document.createElement("button");
-      assign.type = "button";
-      assign.className = "row-button";
-      assign.title = "安排玩家";
-      assign.setAttribute("aria-label", "安排玩家");
-      assign.innerHTML = '<i data-lucide="user-check"></i>';
-      assign.addEventListener("click", () => openAssign(room));
-      actionList.appendChild(assign);
-      if (room.status === "active") actionList.appendChild(actionButton("pause", "暂停", "pause", room));
-      if (room.status === "paused") actionList.appendChild(actionButton("play", "继续", "resume", room));
-      actionList.appendChild(actionButton("x", "关闭房间", "close", room, "danger"));
-      actions.appendChild(actionList);
-      row.append(identity, game, origin, members, player, state, actions);
-      body.appendChild(row);
+    chip.appendChild(tools);
+    return chip;
+  }
+
+  function buildRoomCard(room) {
+    const card = document.createElement("article");
+    card.className = `room-card status-${room.status || "waiting"}`;
+    card.dataset.roomId = room.room_id;
+
+    // 1. Header: Game icon, room identity, mode, origin, live status badge
+    const header = document.createElement("header");
+    header.className = "room-card-header";
+
+    const identityGroup = document.createElement("div");
+    identityGroup.className = "room-identity-group";
+
+    const badge = document.createElement("span");
+    badge.className = `game-badge game-${room.game_type}`;
+    badge.setAttribute("aria-hidden", "true");
+    badge.innerHTML = `<i data-lucide="${gameIcon(room.game_type)}"></i>`;
+    identityGroup.appendChild(badge);
+
+    const titleStack = document.createElement("div");
+    titleStack.className = "room-title-stack";
+
+    const titleRow = document.createElement("div");
+    titleRow.className = "room-title-row";
+    titleRow.appendChild(createText("span", gameLabel(room.game_type), "room-game-name"));
+
+    const codeBtn = document.createElement("button");
+    codeBtn.type = "button";
+    codeBtn.className = "room-code";
+    codeBtn.title = "点击复制房间号";
+    codeBtn.append(createText("span", room.room_id));
+    const copyIcon = document.createElement("i");
+    copyIcon.dataset.lucide = "copy";
+    codeBtn.appendChild(copyIcon);
+    codeBtn.addEventListener("click", () => copyText(room.room_id, `已复制房间号 ${room.room_id}`));
+    titleRow.appendChild(codeBtn);
+
+    const modePill = document.createElement("span");
+    modePill.className = `room-mode-pill ${room.admin_room ? "is-admin" : ""}`;
+    if (room.admin_room) {
+      modePill.innerHTML = '<i data-lucide="shield-check"></i><span>管理员房间</span>';
+    } else {
+      modePill.textContent = "普通房间";
+    }
+    titleRow.appendChild(modePill);
+    titleStack.appendChild(titleRow);
+
+    const originLine = document.createElement("div");
+    originLine.className = "room-origin-line";
+    const sourceText = room.source === "group" ? `群聊 ${room.group_id || ""}`.trim() : "私聊房间";
+    originLine.appendChild(createText("span", sourceText, "origin-source"));
+    originLine.appendChild(createText("span", "·", "origin-sep"));
+    originLine.appendChild(createText(
+      "span",
+      `${room.creator_name || "创建者"} (${room.creator_qq || "未知 QQ"})`,
+    ));
+    titleStack.appendChild(originLine);
+
+    identityGroup.appendChild(titleStack);
+    header.appendChild(identityGroup);
+    header.appendChild(createText("span", statusLabel(room.status), `status ${room.status}`));
+    card.appendChild(header);
+
+    // 2. Safe operational telemetry strip (strictly NO hidden board/move/answer leaks)
+    const telemetry = document.createElement("div");
+    telemetry.className = "room-telemetry";
+
+    const telemetryMain = document.createElement("div");
+    telemetryMain.className = "telemetry-main";
+    telemetryMain.appendChild(createText("span", roomProgressText(room)));
+    telemetry.appendChild(telemetryMain);
+
+    const telemetryMeta = document.createElement("div");
+    telemetryMeta.className = "telemetry-meta";
+    const score = room.scores?.[room.game_type];
+    if (score && Number(score.games) > 0) {
+      const scoreText = score.draws
+        ? `战绩 ${score.human} 胜 ${score.bot} 负 ${score.draws} 平`
+        : `战绩 ${score.human} 胜 ${score.bot} 负`;
+      telemetryMeta.appendChild(createText("span", scoreText, "telemetry-score"));
+    }
+    const relTime = formatRelativeTime(room.last_activity_at);
+    if (relTime) {
+      telemetryMeta.appendChild(createText("span", relTime));
+    }
+    if (telemetryMeta.childNodes.length) {
+      telemetry.appendChild(telemetryMeta);
+    }
+    card.appendChild(telemetry);
+
+    // 3. Player seat & visitor management block
+    const peopleBlock = document.createElement("div");
+    peopleBlock.className = "room-people-block";
+
+    const playerNumbers = Array.isArray(room.player_numbers) ? room.player_numbers : [];
+    const playerLabels = Array.isArray(room.player_labels) ? room.player_labels : [];
+    const seatSummaryBar = document.createElement("div");
+    seatSummaryBar.className = "seat-summary-bar";
+
+    const seatInfo = document.createElement("div");
+    seatInfo.className = "seat-summary-info";
+    seatInfo.appendChild(createText("span", "玩家席", "seat-label"));
+
+    const seatText = playerLabels.length
+      ? playerLabels.join("、")
+      : playerNumbers.length
+      ? playerNumbers.map((number) => `${number}号`).join("、")
+      : "未安排";
+    seatInfo.appendChild(createText(
+      "span",
+      seatText,
+      `seat-occupants ${playerNumbers.length ? "" : "is-unassigned"}`.trim(),
+    ));
+
+    const isMulti = room.player_capacity > 1 || room.player_capacity === 0;
+    const seatMetaText = isMulti
+      ? `${playerNumbers.length} / ${room.player_capacity || "不限"} 席`
+      : (room.player_qq ? `QQ ${room.player_qq}` : "尚未绑定 QQ");
+    seatInfo.appendChild(createText(
+      "span",
+      seatMetaText,
+      `seat-meta-pill ${!isMulti && !room.player_qq ? "is-unbound" : ""}`.trim(),
+    ));
+    seatSummaryBar.appendChild(seatInfo);
+
+    const visitors = Array.isArray(room.visitors) ? room.visitors : [];
+    const onlineCount = visitors.filter((v) => v.online).length;
+    seatSummaryBar.appendChild(createText(
+      "span",
+      `房内 ${visitors.length} 人 · 在线 ${onlineCount}`,
+      "seat-label",
+    ));
+    peopleBlock.appendChild(seatSummaryBar);
+
+    if (room.admin_room && !playerNumbers.length) {
+      const callout = document.createElement("div");
+      callout.className = "admin-callout";
+      const copy = document.createElement("span");
+      copy.className = "admin-callout-copy";
+      copy.innerHTML = '<i data-lucide="shield"></i><span>审核房等待管理员安排玩家席</span>';
+      callout.appendChild(copy);
+      if (visitors.length) {
+        const quickBtn = document.createElement("button");
+        quickBtn.type = "button";
+        quickBtn.className = "secondary-button compact btn-shimmer";
+        quickBtn.textContent = "立即安排";
+        quickBtn.addEventListener("click", () => openAssign(room));
+        callout.appendChild(quickBtn);
+      }
+      peopleBlock.appendChild(callout);
+    }
+
+    const visitorList = document.createElement("div");
+    visitorList.className = "visitor-list";
+    if (!visitors.length) {
+      visitorList.appendChild(createText("span", "等待访客打开房间链接进入…", "visitor-empty"));
+    } else {
+      visitors.forEach((visitor) => visitorList.appendChild(buildVisitorChip(room, visitor)));
+    }
+    peopleBlock.appendChild(visitorList);
+    card.appendChild(peopleBlock);
+
+    // 4. Footer: Game switcher + Room lifecycle buttons
+    const footer = document.createElement("footer");
+    footer.className = "room-card-footer";
+
+    const switchWrap = document.createElement("label");
+    switchWrap.className = "room-game-switch";
+    switchWrap.appendChild(createText("span", "切换游戏"));
+
+    const gameSelect = document.createElement("select");
+    gameSelect.className = "game-select";
+    gameSelect.title = "切换游戏";
+    gameSelect.setAttribute("aria-label", `切换房间 ${room.room_id} 的游戏`);
+    gameOptions.forEach(([value, label]) => {
+      if (enabledGames[value] === false && room.game_type !== value) return;
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = enabledGames[value] === false ? `${label}（已关闭）` : label;
+      option.selected = room.game_type === value;
+      gameSelect.appendChild(option);
+    });
+    gameSelect.addEventListener("change", async () => {
+      const target = gameSelect.value;
+      const active = ["active", "paused"].includes(room.status);
+      if (active && !await confirmAction({
+        title: "放弃当前对局",
+        message: "当前对局尚未结束。切换游戏将放弃本局，但会保留房间、玩家和比分。",
+        label: "放弃并切换",
+        danger: true,
+      })) {
+        gameSelect.value = room.game_type;
+        return;
+      }
+      gameSelect.disabled = true;
+      try {
+        await endpoint("POST", "room/action", {
+          room_id: room.room_id,
+          action: "switch_game",
+          game_type: target,
+          confirm_abandon: active,
+        });
+        showToast(`房间 ${room.room_id} 已切换为${gameLabel(target)}`, "success");
+        await loadRooms({ force: true });
+      } catch (error) {
+        gameSelect.value = room.game_type;
+        gameSelect.disabled = false;
+        showToast(error?.message || "切换失败", "error");
+      }
+    });
+    switchWrap.appendChild(gameSelect);
+    footer.appendChild(switchWrap);
+
+    const actionList = document.createElement("div");
+    actionList.className = "row-actions";
+
+    const assign = document.createElement("button");
+    assign.type = "button";
+    assign.className = `row-button btn-shimmer ${room.admin_room && !playerNumbers.length ? "is-accent" : ""}`.trim();
+    assign.title = "安排玩家";
+    assign.setAttribute("aria-label", "安排玩家");
+    assign.innerHTML = '<i data-lucide="user-check"></i><span>安排玩家</span>';
+    assign.disabled = !visitors.length;
+    assign.addEventListener("click", () => openAssign(room));
+    actionList.appendChild(assign);
+
+    if (room.status === "active") {
+      actionList.appendChild(actionButton("pause", "暂停", "pause", room));
+    }
+    if (room.status === "paused") {
+      actionList.appendChild(actionButton("play", "继续", "resume", room, "is-accent"));
+    }
+    actionList.appendChild(actionButton("trash-2", "关闭房间", "close", room, "danger"));
+    footer.appendChild(actionList);
+
+    card.appendChild(footer);
+    return card;
+  }
+
+  function renderRooms(forceRebuild = false, { animate = false } = {}) {
+    updateFilterCounts();
+    const visibleRooms = rooms.filter(matchesFilters);
+    const visibleCountNode = document.getElementById("roomsVisibleCount");
+    if (visibleCountNode) visibleCountNode.textContent = String(visibleRooms.length);
+
+    const hasRooms = rooms.length > 0;
+    const hasVisible = visibleRooms.length > 0;
+    const wasEmptyHidden = emptyState.hidden;
+    const wasFilterEmptyHidden = filterEmptyState.hidden;
+    emptyState.hidden = hasRooms;
+    filterEmptyState.hidden = !hasRooms || hasVisible;
+    if (animate && shouldAnimate()) {
+      if (wasEmptyHidden && !emptyState.hidden) {
+        emptyState.classList.remove("is-entering");
+        void emptyState.offsetWidth;
+        emptyState.classList.add("is-entering");
+      }
+      if (wasFilterEmptyHidden && !filterEmptyState.hidden) {
+        filterEmptyState.classList.remove("is-entering");
+        void filterEmptyState.offsetWidth;
+        filterEmptyState.classList.add("is-entering");
+      }
+    }
+    roomsGrid.hidden = !hasVisible;
+    roomsGrid.classList.toggle("single-room", visibleRooms.length === 1);
+
+    const signature = JSON.stringify({
+      activeFilter,
+      searchQuery,
+      enabledGames,
+      visibleRooms,
+    });
+    if (!forceRebuild && signature === lastRenderedSignature) {
+      return;
+    }
+    lastRenderedSignature = signature;
+
+    roomsGrid.replaceChildren();
+    visibleRooms.forEach((room, index) => {
+      const card = buildRoomCard(room);
+      if (animate) applyCardStagger(card, index);
+      roomsGrid.appendChild(card);
     });
     icons();
+  }
+
+  function updateQuotaBar(barId, count, limit) {
+    const bar = document.getElementById(barId);
+    if (!bar) return;
+    const numericLimit = Number(limit) || 0;
+    if (numericLimit > 0) {
+      bar.max = numericLimit;
+      bar.value = Math.min(count, numericLimit);
+    } else {
+      bar.max = Math.max(count, 4);
+      bar.value = count;
+    }
   }
 
   function renderMetrics(data) {
     const groupRooms = rooms.filter((room) => room.source === "group");
     const privateRooms = rooms.filter((room) => room.source === "private");
+    const activeGames = rooms.filter((room) => room.status === "active").length;
+    const waitingGames = rooms.filter((room) => ["waiting", "setup"].includes(room.status)).length;
+    const totalVisitors = rooms.reduce((sum, room) => sum + (room.visitors || []).length, 0);
     const online = rooms.reduce(
       (count, room) => count + (room.visitors || []).filter((visitor) => visitor.online).length,
       0,
     );
-    document.getElementById("roomCount").textContent = rooms.length;
-    document.getElementById("groupCount").textContent = groupRooms.length;
-    document.getElementById("privateCount").textContent = privateRooms.length;
-    document.getElementById("visitorCount").textContent = online;
+    const seatedCount = rooms.reduce(
+      (count, room) => count + (Array.isArray(room.player_numbers) ? room.player_numbers.length : 0),
+      0,
+    );
+
+    document.getElementById("roomCount").textContent = String(rooms.length);
+    document.getElementById("groupCount").textContent = String(groupRooms.length);
+    document.getElementById("privateCount").textContent = String(privateRooms.length);
+    document.getElementById("visitorCount").textContent = String(online);
     document.getElementById("groupLimit").textContent = limitLabel(data.limits?.group);
     document.getElementById("privateLimit").textContent = limitLabel(data.limits?.private);
+
+    updateQuotaBar("groupQuotaBar", groupRooms.length, data.limits?.group);
+    updateQuotaBar("privateQuotaBar", privateRooms.length, data.limits?.private);
+
+    const activeSummary = document.getElementById("activeGamesSummary");
+    if (activeSummary) {
+      if (!rooms.length) {
+        activeSummary.textContent = "暂无进行中对局";
+      } else {
+        const parts = [];
+        if (activeGames) parts.push(`${activeGames} 局对局中`);
+        if (waitingGames) parts.push(`${waitingGames} 局等待中`);
+        const other = rooms.length - activeGames - waitingGames;
+        if (other > 0) parts.push(`${other} 局其他状态`);
+        activeSummary.textContent = parts.join(" · ");
+      }
+    }
+
+    const seatedSummary = document.getElementById("seatedSummary");
+    if (seatedSummary) {
+      seatedSummary.textContent = `已入座 ${seatedCount} 席 · 房内共 ${totalVisitors} 人`;
+    }
+
+    const tabRoomsCount = document.getElementById("tabRoomsCount");
+    if (tabRoomsCount) tabRoomsCount.textContent = String(rooms.length);
+
+    const gameKeys = Object.keys(enabledGames);
+    if (gameKeys.length) {
+      const enabledCount = gameKeys.filter((k) => enabledGames[k] !== false).length;
+      const tabGamesCount = document.getElementById("tabGamesCount");
+      if (tabGamesCount) tabGamesCount.textContent = `${enabledCount}/${gameKeys.length}`;
+    }
+  }
+
+  function renderReadinessPills() {
+    const emptyReadiness = document.getElementById("emptyReadiness");
+    if (!emptyReadiness) return;
+    emptyReadiness.replaceChildren();
+
+    const hasFixedUrl = Boolean(serverInfo.public_base_url || serverInfo.external_base_url);
+    const tunnelReady = hasFixedUrl || Boolean(tunnel.running);
+    const tunnelText = hasFixedUrl
+      ? "公网地址已配置"
+      : tunnel.running
+      ? "临时公网已就绪"
+      : tunnel.installed
+      ? "Tunnel 待命"
+      : "未安装 cloudflared";
+    const tunnelChip = createText(
+      "span",
+      tunnelText,
+      `mini-status-chip ${tunnelReady ? "online" : tunnel.installed ? "" : "warn"}`.trim(),
+    );
+
+    const engineReady = Boolean(xiangqiEngine.available);
+    const engineText = engineReady
+      ? `Pikafish ${xiangqiEngine.running ? "运行中" : "已就绪"}`
+      : "Pikafish 未安装";
+    const engineChip = createText(
+      "span",
+      engineText,
+      `mini-status-chip ${engineReady ? "online" : xiangqiEngine.error ? "error" : "warn"}`.trim(),
+    );
+
+    emptyReadiness.append(tunnelChip, engineChip);
   }
 
   function renderService(data) {
     const badge = document.getElementById("serviceBadge");
     const action = document.getElementById("tunnelAction");
+    const urlNode = document.getElementById("tunnelUrl");
+    const urlBar = document.getElementById("tunnelUrlBar");
+    const copyBtn = document.getElementById("copyTunnelUrl");
+    const summaryChip = document.getElementById("tunnelSummaryChip");
+
+    serverInfo = data.server || {};
     tunnel = data.tunnel || {};
     cloudflared = tunnel;
-    if (data.server?.public_base_url || data.server?.external_base_url) {
-      badge.textContent = data.server?.public_base_url ? "固定 HTTPS" : "自定义外部地址";
+
+    if (!perfServerApplied && !safeStorageGet(PERF_STORAGE_KEY) && serverInfo.lite_ui_mode === true) {
+      perfServerApplied = true;
+      applyPerfMode("lite");
+    }
+
+    let activeUrl = "";
+    if (serverInfo.public_base_url || serverInfo.external_base_url) {
+      badge.textContent = serverInfo.public_base_url ? "固定 HTTPS" : "自定义外部地址";
       badge.className = "service-badge online";
       action.disabled = true;
       action.querySelector("span").textContent = "固定地址已配置";
-      document.getElementById("tunnelUrl").textContent = data.server.public_base_url || data.server.external_base_url;
+      activeUrl = serverInfo.public_base_url || serverInfo.external_base_url;
+      if (summaryChip) {
+        summaryChip.textContent = `通道 · ${badge.textContent}`;
+        summaryChip.className = "mini-status-chip online";
+      }
     } else if (tunnel.running) {
       badge.textContent = "临时公网已开启";
       badge.className = "service-badge online";
       action.disabled = rooms.length > 0;
       action.dataset.running = "true";
       action.querySelector("span").textContent = rooms.length ? "活动房间使用中" : "停止临时访问";
-      document.getElementById("tunnelUrl").textContent = tunnel.url || "";
+      activeUrl = tunnel.url || "";
+      if (summaryChip) {
+        summaryChip.textContent = "Tunnel · 运行中";
+        summaryChip.className = "mini-status-chip online";
+      }
     } else {
-      badge.textContent = data.server?.running ? "仅本机" : "按需启动";
+      badge.textContent = serverInfo.running ? "仅本机" : "按需启动";
       badge.className = "service-badge";
       action.disabled = !tunnel.installed;
       action.dataset.running = "false";
       action.querySelector("span").textContent = tunnel.installed ? "启动临时访问" : "未安装 cloudflared";
-      document.getElementById("tunnelUrl").textContent = "";
+      if (summaryChip) {
+        summaryChip.textContent = tunnel.installed ? "Tunnel · 待命" : "Tunnel · 未安装";
+        summaryChip.className = `mini-status-chip ${tunnel.error ? "error" : tunnel.installed ? "" : "warn"}`.trim();
+      }
     }
+
+    urlNode.textContent = activeUrl;
+    urlNode.title = activeUrl;
+    if (urlBar) urlBar.classList.toggle("is-inactive", !activeUrl);
+    if (copyBtn) copyBtn.hidden = !activeUrl;
+
     renderCloudflared(cloudflared);
+    renderReadinessPills();
   }
 
   function renderCloudflared(data) {
     const badge = document.getElementById("cloudflaredBadge");
     const detail = document.getElementById("cloudflaredDetail");
+    const meta = document.getElementById("cloudflaredMeta");
     const action = document.getElementById("cloudflaredAction");
     if (!badge || !detail || !action) return;
+
     if (data.installed) {
       badge.textContent = data.running ? "运行中" : "已安装";
       badge.className = "service-badge online";
-      const source = { configured: "手动路径", system: "系统 PATH", managed: "插件托管", bundled: "插件目录" }[data.source] || "已发现";
+      const source = {
+        configured: "手动路径",
+        system: "系统 PATH",
+        managed: "插件托管",
+        bundled: "插件目录",
+      }[data.source] || "已发现";
       detail.textContent = `${source} · ${data.path || data.platform || ""}`;
+      detail.title = detail.textContent;
     } else {
       badge.textContent = "未安装";
-      badge.className = data.error ? "service-badge error" : "service-badge";
+      badge.className = data.error ? "service-badge error" : "service-badge warn";
       detail.textContent = data.error || `适用版本：${data.platform || "自动检测"}`;
+      detail.title = detail.textContent;
+    }
+    if (meta) {
+      meta.textContent = `平台：${data.platform || "自动检测"}`;
     }
     action.disabled = !data.allow_download || Boolean(data.configured_path);
     action.title = data.configured_path
@@ -351,24 +1042,68 @@
     const badge = document.getElementById("engineBadge");
     const detail = document.getElementById("engineDetail");
     const action = document.getElementById("engineAction");
+    const versionTag = document.getElementById("engineVersionTag");
+    const modeTag = document.getElementById("engineModeTag");
+    const platformTag = document.getElementById("enginePlatformTag");
+    const summaryChip = document.getElementById("engineSummaryChip");
+
     if (xiangqiEngine.available) {
       badge.textContent = xiangqiEngine.running ? "运行中" : "已安装";
       badge.className = "service-badge online";
       const version = xiangqiEngine.version || "版本未知";
       detail.textContent = `${version} · ${xiangqiEngine.path || xiangqiEngine.platform || ""}`;
+      detail.title = detail.textContent;
+      if (versionTag) versionTag.textContent = `版本 ${version}`;
+      if (summaryChip) {
+        summaryChip.textContent = `Pikafish · ${xiangqiEngine.running ? "运行中" : "已安装"}`;
+        summaryChip.className = "mini-status-chip online";
+      }
     } else {
       badge.textContent = "未安装";
-      badge.className = xiangqiEngine.error ? "service-badge error" : "service-badge";
+      badge.className = xiangqiEngine.error ? "service-badge error" : "service-badge warn";
       detail.textContent = xiangqiEngine.error || `适用版本：${xiangqiEngine.platform || "自动检测"}`;
+      detail.title = detail.textContent;
+      if (versionTag) versionTag.textContent = "尚未安装";
+      if (summaryChip) {
+        summaryChip.textContent = "Pikafish · 未安装";
+        summaryChip.className = `mini-status-chip ${xiangqiEngine.error ? "error" : "warn"}`;
+      }
     }
+
+    if (modeTag) {
+      modeTag.textContent = xiangqiEngine.configured
+        ? "手动配置路径"
+        : xiangqiEngine.managed || xiangqiEngine.available
+        ? "插件托管"
+        : xiangqiEngine.auto_download
+        ? "自动下载已开"
+        : "手动确认安装";
+    }
+    if (platformTag) {
+      platformTag.textContent = `平台：${xiangqiEngine.platform || "自动检测"}`;
+    }
+
     action.disabled = !xiangqiEngine.allow_download || xiangqiEngine.configured;
     action.title = xiangqiEngine.configured
       ? "当前使用插件配置中指定的引擎"
       : (xiangqiEngine.allow_download ? "从 Pikafish 官方发行版安装或更新" : "插件配置已禁止下载");
+    renderReadinessPills();
   }
 
-  async function loadRooms() {
+  async function loadRooms({ force = false, manual = false } = {}) {
     window.clearTimeout(refreshTimer);
+    if (!force && isUserInteracting()) {
+      const syncPill = document.getElementById("syncPill");
+      if (syncPill) syncPill.classList.add("is-paused");
+      refreshTimer = window.setTimeout(() => loadRooms({ force: false }), 2500);
+      return;
+    }
+
+    const refreshBtn = document.getElementById("refreshAction");
+    if (manual && refreshBtn) refreshBtn.classList.add("is-spinning");
+    if (isFetchingRooms && !force) return;
+    isFetchingRooms = true;
+
     try {
       const data = await endpoint("GET", "rooms");
       rooms = Array.isArray(data.rooms) ? data.rooms : [];
@@ -376,35 +1111,78 @@
       renderMetrics(data);
       renderService(data);
       renderEngine(data);
-      renderRooms();
+      renderRooms(force, { animate: !hasLoadedRoomsOnce });
+      hasLoadedRoomsOnce = true;
+      const syncPill = document.getElementById("syncPill");
+      if (syncPill) syncPill.className = "sync-pill";
       document.getElementById("lastUpdated").textContent = `更新于 ${new Date().toLocaleTimeString()}`;
-      refreshTimer = window.setTimeout(loadRooms, 2500);
+      refreshTimer = window.setTimeout(() => loadRooms({ force: false }), 2500);
     } catch (error) {
-      document.getElementById("serviceBadge").textContent = "读取失败";
-      document.getElementById("serviceBadge").className = "service-badge error";
-      showToast(error?.message || "无法读取房间状态");
-      refreshTimer = window.setTimeout(loadRooms, 5000);
+      const badge = document.getElementById("serviceBadge");
+      badge.textContent = "读取失败";
+      badge.className = "service-badge error";
+      const syncPill = document.getElementById("syncPill");
+      if (syncPill) syncPill.className = "sync-pill is-error";
+      showToast(error?.message || "无法读取房间状态", "error");
+      refreshTimer = window.setTimeout(() => loadRooms({ force: false }), 5000);
+    } finally {
+      isFetchingRooms = false;
+      if (manual && refreshBtn) {
+        window.setTimeout(() => refreshBtn.classList.remove("is-spinning"), 320);
+      }
     }
   }
 
-  function openAssign(room) {
+  function openAssign(room, preferredVisitorNumber = null) {
+    activeAssignRoom = room;
     const select = document.getElementById("assignVisitor");
     select.replaceChildren();
-    (room.visitors || []).forEach((visitor) => {
+    const visitors = Array.isArray(room.visitors) ? room.visitors : [];
+    visitors.forEach((visitor) => {
       const option = document.createElement("option");
-      option.value = visitor.number;
-      option.textContent = `${visitor.display_name ? `${visitor.display_name}（${visitor.number}号）` : `${visitor.number}号`}${visitor.online ? " · 在线" : " · 离线"}`;
+      option.value = String(visitor.number);
+      const role = visitor.is_player ? " · 玩家" : " · 观众";
+      const presence = visitor.online ? "在线" : "离线";
+      const base = visitor.display_name
+        ? `${visitor.display_name}（${visitor.number}号）`
+        : `${visitor.number}号`;
+      option.textContent = `${base} · ${presence}${role}`;
+      if (preferredVisitorNumber !== null && Number(visitor.number) === Number(preferredVisitorNumber)) {
+        option.selected = true;
+      }
       select.appendChild(option);
     });
+
     const syncQq = () => {
-      const selected = (room.visitors || []).find((visitor) => String(visitor.number) === select.value);
+      const selected = visitors.find((visitor) => String(visitor.number) === select.value);
       document.getElementById("assignQq").value = selected?.player_qq || "";
     };
     select.onchange = syncQq;
+
     document.getElementById("assignRoomId").value = room.room_id;
     document.getElementById("assignRoomLabel").textContent = `房间 ${room.room_id}`;
+
+    const meta = document.getElementById("assignRoomMeta");
+    if (meta) {
+      const isMulti = room.player_capacity > 1 || room.player_capacity === 0;
+      const seatInfo = isMulti
+        ? `多人席位 (${(room.player_numbers || []).length}/${room.player_capacity || "不限"})`
+        : "单人玩家席";
+      meta.textContent = `${gameLabel(room.game_type)} · ${seatInfo} · ${room.admin_room ? "管理员房间" : "普通房间"}`;
+    }
+
+    const quickFill = document.getElementById("assignQuickFill");
+    const creatorQqLabel = document.getElementById("assignCreatorQqLabel");
+    const hasNumericCreator = /^\d+$/.test(String(room.creator_qq || "").trim());
+    if (quickFill && creatorQqLabel) {
+      quickFill.hidden = !hasNumericCreator;
+      if (hasNumericCreator) {
+        creatorQqLabel.textContent = `填入创建者 QQ：${room.creator_qq}`;
+      }
+    }
+
     syncQq();
-    document.getElementById("confirmAssign").disabled = !(room.visitors || []).length;
+    document.getElementById("confirmAssign").disabled = !visitors.length;
     assignDialog.showModal();
     icons();
   }
@@ -414,18 +1192,26 @@
     const visitorNumber = Number(document.getElementById("assignVisitor").value);
     const playerQq = document.getElementById("assignQq").value.trim();
     if (!/^\d+$/.test(playerQq)) {
-      showToast("请输入有效的玩家 QQ 号");
+      showToast("请输入有效的玩家 QQ 号", "error");
+      document.getElementById("assignQq").focus();
       return;
     }
+    const submitBtn = document.getElementById("confirmAssign");
+    submitBtn.disabled = true;
     try {
       await endpoint("POST", "room/action", {
-        action: "assign", room_id: roomId, visitor_number: visitorNumber, player_qq: playerQq,
+        action: "assign",
+        room_id: roomId,
+        visitor_number: visitorNumber,
+        player_qq: playerQq,
       });
       assignDialog.close();
-      showToast("玩家已安排");
-      await loadRooms();
+      showToast(`已将 ${visitorNumber} 号安排至玩家席`, "success");
+      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "安排失败");
+      showToast(error?.message || "安排失败", "error");
+    } finally {
+      submitBtn.disabled = false;
     }
   }
 
@@ -438,21 +1224,32 @@
     })) return;
     try {
       await endpoint("POST", "room/action", { room_id: roomId, action });
-      showToast("操作已完成");
-      await loadRooms();
+      const labels = {
+        pause: "房间已暂停",
+        resume: "房间已继续",
+        close: "房间已关闭并销毁",
+      };
+      showToast(labels[action] || "操作已完成", "success");
+      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "操作失败");
+      showToast(error?.message || "操作失败", "error");
     }
   }
 
   async function toggleTunnel() {
     const action = tunnel.running ? "tunnel/stop" : "tunnel/start";
+    const btn = document.getElementById("tunnelAction");
+    btn.disabled = true;
+    btn.classList.add("is-loading");
     try {
       await endpoint("POST", action);
-      showToast(tunnel.running ? "临时公网访问已停止" : "临时公网访问已启动");
-      await loadRooms();
+      showToast(tunnel.running ? "临时公网访问已停止" : "临时公网访问已启动", "success");
+      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "无法切换访问通道");
+      showToast(error?.message || "无法切换访问通道", "error");
+      await loadRooms({ force: true });
+    } finally {
+      btn.classList.remove("is-loading");
     }
   }
 
@@ -464,14 +1261,16 @@
     })) return;
     const action = document.getElementById("engineAction");
     action.disabled = true;
+    action.classList.add("is-loading");
     action.querySelector("span").textContent = "正在安装";
     try {
       await endpoint("POST", "xiangqi/install");
-      showToast("Pikafish 已安装并通过启动检查");
-      await loadRooms();
+      showToast("Pikafish 已安装并通过启动检查", "success");
+      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "引擎安装失败");
+      showToast(error?.message || "引擎安装失败", "error");
     } finally {
+      action.classList.remove("is-loading");
       action.querySelector("span").textContent = "安装 / 更新";
       action.disabled = !xiangqiEngine.allow_download || xiangqiEngine.configured;
     }
@@ -485,17 +1284,70 @@
     })) return;
     const action = document.getElementById("cloudflaredAction");
     action.disabled = true;
+    action.classList.add("is-loading");
     action.querySelector("span").textContent = "正在下载";
     try {
       await endpoint("POST", "cloudflared/install");
-      showToast("cloudflared 已安装");
-      await loadRooms();
+      showToast("cloudflared 已安装", "success");
+      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "cloudflared 下载失败");
+      showToast(error?.message || "cloudflared 下载失败", "error");
     } finally {
+      action.classList.remove("is-loading");
       action.querySelector("span").textContent = "下载 / 更新";
       action.disabled = !cloudflared.allow_download || Boolean(cloudflared.configured_path);
     }
+  }
+
+  function snapshotCurrentSettings() {
+    const state = {};
+    document.querySelectorAll("#gameSettingsGrid [data-game][data-setting]").forEach((input) => {
+      const gameType = input.dataset.game;
+      state[gameType] ||= {};
+      state[gameType][input.dataset.setting] = input.dataset.type === "bool"
+        ? Boolean(input.checked)
+        : String(input.value);
+    });
+    return state;
+  }
+
+  function updateSettingsDirtyState() {
+    const current = snapshotCurrentSettings();
+    let totalDirty = 0;
+    let enabledCount = 0;
+    const totalGames = Object.keys(current).length;
+
+    Object.entries(current).forEach(([gameType, values]) => {
+      if (values.enabled) enabledCount += 1;
+      const saved = savedSettingsSnapshot[gameType] || {};
+      let cardDirtyCount = 0;
+      Object.entries(values).forEach(([key, val]) => {
+        if (saved[key] !== val) cardDirtyCount += 1;
+      });
+      totalDirty += cardDirtyCount;
+
+      const card = document.querySelector(`.game-setting-card[data-game="${gameType}"]`);
+      if (card) {
+        card.classList.toggle("is-dirty", cardDirtyCount > 0);
+        const note = card.querySelector(".card-dirty-note");
+        if (note) note.textContent = cardDirtyCount > 0 ? `${cardDirtyCount} 项未保存` : "";
+      }
+    });
+
+    const summary = document.getElementById("settingsEnabledSummary");
+    if (summary && totalGames) summary.textContent = `已开放 ${enabledCount} / ${totalGames}`;
+
+    const tabGamesCount = document.getElementById("tabGamesCount");
+    if (tabGamesCount && totalGames) tabGamesCount.textContent = `${enabledCount}/${totalGames}`;
+
+    const dirtyIndicator = document.getElementById("dirtyIndicator");
+    const dirtyCountText = document.getElementById("dirtyCountText");
+    if (dirtyIndicator && dirtyCountText) {
+      dirtyIndicator.hidden = totalDirty === 0;
+      dirtyCountText.textContent = `有 ${totalDirty} 项未保存更改`;
+    }
+    const saveBtn = document.getElementById("saveSettingsAction");
+    if (saveBtn) saveBtn.classList.toggle("has-dirty", totalDirty > 0);
   }
 
   function settingInput(game, field) {
@@ -527,7 +1379,7 @@
       wrapper.appendChild(input);
     } else {
       const control = document.createElement("div");
-      control.className = "setting-control";
+      control.className = `setting-control ${field.unit ? "" : "no-unit"}`.trim();
       input = document.createElement("input");
       input.type = field.type === "int" ? "number" : "text";
       input.value = field.value ?? "";
@@ -542,27 +1394,44 @@
       if (field.unit) control.appendChild(createText("span", field.unit, "setting-unit"));
       wrapper.appendChild(control);
     }
+
     input.dataset.game = game.game_type;
     input.dataset.setting = field.key;
     input.dataset.type = field.type;
     input.dataset.default = JSON.stringify(field.default);
+    input.addEventListener("input", updateSettingsDirtyState);
+    input.addEventListener("change", updateSettingsDirtyState);
+
     if (field.hint) wrapper.appendChild(createText("small", field.hint, "setting-hint"));
     return wrapper;
   }
 
-  function renderSettings(data) {
+  function renderSettings(data, { animate = false } = {}) {
     gameSettings = Array.isArray(data.games) ? data.games : [];
     const grid = document.getElementById("gameSettingsGrid");
     grid.replaceChildren();
-    gameSettings.forEach((game) => {
+
+    gameSettings.forEach((game, index) => {
       const card = document.createElement("article");
       card.className = `game-setting-card ${game.enabled ? "enabled" : "disabled"}`;
       card.dataset.game = game.game_type;
+      if (animate) applyCardStagger(card, index);
 
       const header = document.createElement("header");
+      const headLeft = document.createElement("div");
+      headLeft.className = "game-setting-head";
+
+      const badge = document.createElement("span");
+      badge.className = `game-badge game-${game.game_type}`;
+      badge.setAttribute("aria-hidden", "true");
+      badge.innerHTML = `<i data-lucide="${gameIcon(game.game_type)}"></i>`;
+      headLeft.appendChild(badge);
+
       const identity = document.createElement("div");
       identity.append(createText("h3", game.label));
       identity.append(createText("p", game.description));
+      headLeft.appendChild(identity);
+
       const toggle = document.createElement("label");
       toggle.className = "game-toggle";
       const enabled = document.createElement("input");
@@ -575,28 +1444,45 @@
         card.classList.toggle("enabled", enabled.checked);
         card.classList.toggle("disabled", !enabled.checked);
         toggle.querySelector("strong").textContent = enabled.checked ? "已开启" : "已关闭";
+        updateSettingsDirtyState();
       });
-      toggle.append(enabled, createText("span", "", "switch-track"), createText("strong", enabled.checked ? "已开启" : "已关闭"));
-      header.append(identity, toggle);
+      toggle.append(
+        enabled,
+        createText("span", "", "switch-track"),
+        createText("strong", enabled.checked ? "已开启" : "已关闭"),
+      );
+      header.append(headLeft, toggle);
       card.appendChild(header);
 
       const fields = document.createElement("div");
       fields.className = "setting-fields";
       (game.fields || []).forEach((field) => fields.appendChild(settingInput(game, field)));
       if (!(game.fields || []).length) {
-        fields.appendChild(createText("p", "此游戏当前没有额外数值设置。", "no-settings"));
+        const empty = document.createElement("p");
+        empty.className = "no-settings";
+        empty.innerHTML = '<i data-lucide="sparkles"></i><span>此游戏当前没有额外数值设置，棋力由 Bot 人格自动决定。</span>';
+        fields.appendChild(empty);
       }
       card.appendChild(fields);
+
+      const cardFooter = document.createElement("div");
+      cardFooter.className = "setting-card-footer";
+      cardFooter.appendChild(createText("span", "", "card-dirty-note"));
 
       const reset = document.createElement("button");
       reset.type = "button";
       reset.className = "text-button";
-      reset.textContent = "恢复本游戏默认值";
+      reset.innerHTML = '<i data-lucide="rotate-ccw"></i><span>恢复本游戏默认值</span>';
       reset.addEventListener("click", () => resetGameSettings(game.game_type));
-      card.appendChild(reset);
+      cardFooter.appendChild(reset);
+
+      card.appendChild(cardFooter);
       grid.appendChild(card);
     });
+
     document.getElementById("settingsNotice").textContent = data.notice || "";
+    savedSettingsSnapshot = snapshotCurrentSettings();
+    updateSettingsDirtyState();
     icons();
   }
 
@@ -611,7 +1497,8 @@
       if (input.type === "checkbox") input.checked = Boolean(value);
       else input.value = value ?? "";
     });
-    showToast("已恢复默认值，点击保存后生效");
+    updateSettingsDirtyState();
+    showToast("已恢复默认值，点击保存后生效", "info");
   }
 
   function collectSettings() {
@@ -630,15 +1517,17 @@
     return { games };
   }
 
-  async function loadSettings() {
+  async function loadSettings({ animate = false } = {}) {
     const action = document.getElementById("reloadSettingsAction");
     action.disabled = true;
+    action.classList.add("is-loading");
     try {
-      renderSettings(await endpoint("GET", "settings"));
+      renderSettings(await endpoint("GET", "settings"), { animate });
     } catch (error) {
-      showToast(error?.message || "无法读取游戏配置");
+      showToast(error?.message || "无法读取游戏配置", "error");
     } finally {
       action.disabled = false;
+      action.classList.remove("is-loading");
     }
   }
 
@@ -647,11 +1536,11 @@
     action.disabled = true;
     try {
       const data = await endpoint("POST", "settings/update", collectSettings());
-      renderSettings(data);
-      showToast("游戏配置已保存");
-      await loadRooms();
+      renderSettings(data, { animate: false });
+      showToast("游戏配置已保存", "success");
+      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "游戏配置保存失败");
+      showToast(error?.message || "游戏配置保存失败", "error");
     } finally {
       action.disabled = false;
     }
@@ -659,33 +1548,117 @@
 
   function showPanel(panel) {
     const settings = panel === "settings";
-    document.getElementById("roomsPanel").hidden = settings;
-    document.getElementById("settingsPanel").hidden = !settings;
+    const roomsPanel = document.getElementById("roomsPanel");
+    const settingsPanel = document.getElementById("settingsPanel");
+    const changed = roomsPanel.hidden !== settings;
+    roomsPanel.hidden = settings;
+    settingsPanel.hidden = !settings;
     document.querySelectorAll(".manager-tab").forEach((tab) => {
       tab.classList.toggle("active", tab.dataset.panel === panel);
       tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
     });
-    if (settings) loadSettings();
+    if (changed) {
+      animatePanelEnter(settings ? settingsPanel : roomsPanel);
+    }
+    if (settings) loadSettings({ animate: true });
   }
 
-  document.getElementById("refreshAction").addEventListener("click", loadRooms);
+  function setActiveFilter(filter) {
+    activeFilter = filter;
+    document.querySelectorAll(".filter-pill").forEach((pill) => {
+      pill.classList.toggle("active", pill.dataset.filter === filter);
+    });
+    renderRooms(true, { animate: true });
+  }
+
+  // Event bindings
+  document.getElementById("refreshAction").addEventListener("click", () => loadRooms({ force: true, manual: true }));
+  document.getElementById("perfToggle").addEventListener("click", togglePerfMode);
+  document.getElementById("themeToggle").addEventListener("click", toggleTheme);
   document.getElementById("tunnelAction").addEventListener("click", toggleTunnel);
   document.getElementById("engineAction").addEventListener("click", installEngine);
   document.getElementById("cloudflaredAction").addEventListener("click", installCloudflared);
   document.getElementById("saveSettingsAction").addEventListener("click", saveSettings);
-  document.getElementById("reloadSettingsAction").addEventListener("click", loadSettings);
+  document.getElementById("reloadSettingsAction").addEventListener("click", () => loadSettings({ animate: false }));
+
+  document.getElementById("toggleServices").addEventListener("click", () => {
+    const next = !servicesDock.classList.contains("is-collapsed");
+    safeStorageSet(SERVICES_COLLAPSED_KEY, next ? "1" : "0");
+    applyServicesCollapsed(next);
+  });
+
+  document.getElementById("copyTunnelUrl").addEventListener("click", () => {
+    const text = document.getElementById("tunnelUrl").textContent.trim();
+    if (text) copyText(text, "公网访问地址已复制");
+  });
+
   document.querySelectorAll(".manager-tab").forEach((tab) => {
     tab.addEventListener("click", () => showPanel(tab.dataset.panel));
   });
+
+  document.querySelectorAll(".filter-pill").forEach((pill) => {
+    pill.addEventListener("click", () => setActiveFilter(pill.dataset.filter));
+  });
+
+  roomSearchInput.addEventListener("input", () => {
+    searchQuery = roomSearchInput.value;
+    clearRoomSearchBtn.hidden = !searchQuery;
+    renderRooms(true, { animate: true });
+  });
+
+  clearRoomSearchBtn.addEventListener("click", () => {
+    roomSearchInput.value = "";
+    searchQuery = "";
+    clearRoomSearchBtn.hidden = true;
+    roomSearchInput.focus();
+    renderRooms(true, { animate: true });
+  });
+
+  document.getElementById("resetRoomFilters").addEventListener("click", () => {
+    roomSearchInput.value = "";
+    searchQuery = "";
+    clearRoomSearchBtn.hidden = true;
+    setActiveFilter("all");
+  });
+
+  document.getElementById("assignUseCreatorQq").addEventListener("click", () => {
+    const qq = String(activeAssignRoom?.creator_qq || "").trim();
+    if (!/^\d+$/.test(qq)) return;
+    const input = document.getElementById("assignQq");
+    input.value = qq;
+    input.focus();
+  });
+
+  document.getElementById("assignQq").addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      confirmAssign();
+    }
+  });
+
   document.getElementById("confirmAssign").addEventListener("click", confirmAssign);
   document.getElementById("confirmProceed").addEventListener("click", () => resolveConfirmation(true));
+
+  assignDialog.addEventListener("click", (event) => {
+    if (event.target === assignDialog) assignDialog.close();
+  });
+
+  confirmDialog.addEventListener("click", (event) => {
+    if (event.target === confirmDialog) resolveConfirmation(false);
+  });
+
   confirmDialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     resolveConfirmation(false);
   });
+
   confirmDialog.addEventListener("close", () => {
     if (confirmResolver) resolveConfirmation(false);
   });
+
+  initPerfMode();
+  initTheme();
+  initServicesDock();
   icons();
-  loadRooms();
+  loadRooms({ force: true });
 })();

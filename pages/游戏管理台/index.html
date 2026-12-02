@@ -1,117 +1,294 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark" data-perf="full">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light dark" />
-  <title>游戏管理台</title>
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" content="#0b1116" />
+  <title>游戏管理台 · 游戏伴侣</title>
   <link rel="stylesheet" href="./manager.css" />
 </head>
 <body>
+  <div class="ambient-backdrop" aria-hidden="true">
+    <span class="aurora aurora-jade"></span>
+    <span class="aurora aurora-gold"></span>
+    <span class="aurora aurora-teal"></span>
+    <span class="ambient-grid"></span>
+  </div>
+
   <main class="manager-shell">
     <header class="manager-header">
       <div class="title-group">
-        <span class="title-icon"><i data-lucide="gamepad-2"></i></span>
-        <div>
-          <span class="eyebrow">游戏伴侣</span>
+        <span class="title-icon" aria-hidden="true">
+          <i data-lucide="gamepad-2"></i>
+        </span>
+        <div class="title-text">
+          <span class="eyebrow">游戏伴侣 · 运行控制台</span>
           <h1>游戏管理台</h1>
         </div>
       </div>
+
       <div class="service-actions">
         <span id="serviceBadge" class="service-badge">检查中</span>
-        <button id="tunnelAction" class="secondary-button" type="button" disabled>
+        <button id="tunnelAction" class="secondary-button btn-shimmer" type="button" disabled>
           <i data-lucide="radio-tower"></i><span>临时公网访问</span>
         </button>
-        <button id="refreshAction" class="icon-button" type="button" title="刷新" aria-label="刷新">
+        <button id="perfToggle" class="icon-button" type="button" title="切换精简模式（关闭光效与重动画）" aria-label="切换精简模式" aria-pressed="false">
+          <i data-lucide="sparkles"></i>
+        </button>
+        <button id="themeToggle" class="icon-button" type="button" title="切换晴岚玉瓷浅色主题" aria-label="切换明暗主题" aria-pressed="false">
+          <i data-lucide="sun"></i>
+        </button>
+        <button id="refreshAction" class="icon-button" type="button" title="立即刷新" aria-label="立即刷新">
           <i data-lucide="refresh-cw"></i>
         </button>
       </div>
     </header>
 
-    <nav class="manager-tabs" role="tablist" aria-label="管理台页面">
-      <button class="manager-tab active" data-panel="rooms" type="button" role="tab" aria-selected="true">
-        <i data-lucide="layout-dashboard"></i><span>房间管理</span>
-      </button>
-      <button class="manager-tab" data-panel="settings" type="button" role="tab" aria-selected="false">
-        <i data-lucide="sliders-horizontal"></i><span>游戏配置</span>
-      </button>
-    </nav>
-
-    <div id="roomsPanel">
-    <section class="metrics" aria-label="房间概况">
-      <div><span>活动房间</span><strong id="roomCount">0</strong></div>
-      <div><span>群聊房间</span><strong id="groupCount">0</strong><small id="groupLimit">上限 1</small></div>
-      <div><span>私聊房间</span><strong id="privateCount">0</strong><small id="privateLimit">上限 1</small></div>
-      <div><span>在线访客</span><strong id="visitorCount">0</strong></div>
-    </section>
-
-    <section class="engine-bar" aria-label="中国象棋引擎">
-      <div class="engine-identity">
-        <span class="engine-icon"><i data-lucide="cpu"></i></span>
-        <div>
-          <strong>中国象棋引擎</strong>
-          <span id="engineDetail">正在检查 Pikafish</span>
-        </div>
-      </div>
-      <div class="engine-actions">
-        <span id="engineBadge" class="service-badge">检查中</span>
-        <button id="engineAction" class="secondary-button" type="button" disabled>
-          <i data-lucide="download"></i><span>安装 / 更新</span>
+    <div class="workspace-bar">
+      <nav class="manager-tabs" role="tablist" aria-label="管理台页面">
+        <button class="manager-tab active" data-panel="rooms" type="button" role="tab" aria-selected="true">
+          <i data-lucide="layout-dashboard"></i>
+          <span>房间管理</span>
+          <span id="tabRoomsCount" class="tab-count">0</span>
         </button>
-      </div>
-    </section>
-
-    <section class="engine-bar" aria-label="Cloudflare Tunnel">
-      <div class="engine-identity">
-        <span class="engine-icon"><i data-lucide="radio-tower"></i></span>
-        <div>
-          <strong>Cloudflare Tunnel</strong>
-          <span id="cloudflaredDetail">正在检查 cloudflared</span>
-        </div>
-      </div>
-      <div class="engine-actions">
-        <span id="cloudflaredBadge" class="service-badge">检查中</span>
-        <button id="cloudflaredAction" class="secondary-button" type="button" disabled>
-          <i data-lucide="download"></i><span>下载 / 更新</span>
+        <button class="manager-tab" data-panel="settings" type="button" role="tab" aria-selected="false">
+          <i data-lucide="sliders-horizontal"></i>
+          <span>游戏配置</span>
+          <span id="tabGamesCount" class="tab-count">8/8</span>
         </button>
-      </div>
-    </section>
+      </nav>
 
-    <section class="rooms-section">
-      <header class="section-header">
-        <div>
-          <h2>全部房间</h2>
+      <div class="sync-meta">
+        <span id="syncPill" class="sync-pill">
+          <span class="sync-dot" aria-hidden="true"></span>
           <span id="lastUpdated">尚未读取</span>
-        </div>
-        <span id="tunnelUrl" class="tunnel-url"></span>
-      </header>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>房间</th>
-              <th>游戏</th>
-              <th>来源与创建者</th>
-              <th>房内成员</th>
-              <th>玩家席</th>
-              <th>状态</th>
-              <th class="actions-column">操作</th>
-            </tr>
-          </thead>
-          <tbody id="roomsBody"></tbody>
-        </table>
-        <div id="emptyState" class="empty-state" hidden>
-          <i data-lucide="inbox"></i>
-          <strong>当前没有活动房间</strong>
-        </div>
+        </span>
       </div>
-    </section>
+    </div>
+
+    <div id="roomsPanel" class="rooms-panel">
+      <section class="metrics" aria-label="房间概况">
+        <article class="metric-card metric-total">
+          <div class="metric-head">
+            <span class="metric-label">活动房间</span>
+            <span class="metric-icon icon-jade" aria-hidden="true"><i data-lucide="layout-grid"></i></span>
+          </div>
+          <div class="metric-value">
+            <strong id="roomCount">0</strong>
+          </div>
+          <small id="activeGamesSummary" class="metric-sub">暂无进行中对局</small>
+        </article>
+
+        <article class="metric-card metric-group">
+          <div class="metric-head">
+            <span class="metric-label">群聊房间</span>
+            <span class="metric-icon icon-info" aria-hidden="true"><i data-lucide="users"></i></span>
+          </div>
+          <div class="metric-value">
+            <strong id="groupCount">0</strong>
+            <small id="groupLimit">上限 1</small>
+          </div>
+          <progress id="groupQuotaBar" class="quota-bar quota-info" value="0" max="1" aria-label="群聊房间配额"></progress>
+        </article>
+
+        <article class="metric-card metric-private">
+          <div class="metric-head">
+            <span class="metric-label">私聊房间</span>
+            <span class="metric-icon icon-gold" aria-hidden="true"><i data-lucide="message-circle"></i></span>
+          </div>
+          <div class="metric-value">
+            <strong id="privateCount">0</strong>
+            <small id="privateLimit">上限 1</small>
+          </div>
+          <progress id="privateQuotaBar" class="quota-bar quota-gold" value="0" max="1" aria-label="私聊房间配额"></progress>
+        </article>
+
+        <article class="metric-card metric-visitors">
+          <div class="metric-head">
+            <span class="metric-label">在线访客</span>
+            <span class="metric-icon icon-emerald" aria-hidden="true"><i data-lucide="activity"></i></span>
+          </div>
+          <div class="metric-value">
+            <strong id="visitorCount">0</strong>
+          </div>
+          <small id="seatedSummary" class="metric-sub">已入座 0 席</small>
+        </article>
+      </section>
+
+      <section id="servicesDock" class="services-dock" aria-label="运行通道与引擎状态">
+        <header class="services-dock-header">
+          <div class="services-dock-left">
+            <span class="dock-heading">
+              <i data-lucide="server"></i>
+              <h2>通道与引擎</h2>
+            </span>
+            <div class="dock-summary-chips">
+              <span id="tunnelSummaryChip" class="mini-status-chip">Tunnel · 检查中</span>
+              <span id="engineSummaryChip" class="mini-status-chip">Pikafish · 检查中</span>
+            </div>
+          </div>
+          <button id="toggleServices" class="ghost-button" type="button" aria-expanded="true" aria-controls="servicesCollapse">
+            <span id="toggleServicesLabel">收起详情</span>
+            <i data-lucide="chevron-up"></i>
+          </button>
+        </header>
+
+        <div id="servicesCollapse" class="services-collapse">
+          <div class="services-collapse-inner">
+            <div id="servicesGrid" class="services-grid">
+              <article class="service-card" aria-label="Cloudflare Tunnel">
+                <div class="service-card-top">
+                  <div class="engine-identity">
+                    <span class="engine-icon icon-teal" aria-hidden="true"><i data-lucide="radio-tower"></i></span>
+                    <div class="engine-copy">
+                      <strong>Cloudflare Tunnel</strong>
+                      <span id="cloudflaredDetail" class="engine-detail">正在检查 cloudflared</span>
+                    </div>
+                  </div>
+                  <span id="cloudflaredBadge" class="service-badge">检查中</span>
+                </div>
+
+                <div id="tunnelUrlBar" class="tunnel-url-bar is-inactive">
+                  <i data-lucide="globe"></i>
+                  <span id="tunnelUrl" class="tunnel-url" data-placeholder="公网访问通道未开启"></span>
+                  <button id="copyTunnelUrl" class="mini-icon-button" type="button" title="复制公网地址" aria-label="复制公网地址" hidden>
+                    <i data-lucide="copy"></i>
+                  </button>
+                </div>
+
+                <div class="service-card-footer">
+                  <span id="cloudflaredMeta" class="service-meta-tag">自动检测平台</span>
+                  <button id="cloudflaredAction" class="secondary-button compact btn-shimmer" type="button" disabled>
+                    <i data-lucide="download"></i><span>下载 / 更新</span>
+                  </button>
+                </div>
+              </article>
+
+              <article class="service-card" aria-label="中国象棋引擎">
+                <div class="service-card-top">
+                  <div class="engine-identity">
+                    <span class="engine-icon icon-gold" aria-hidden="true"><i data-lucide="cpu"></i></span>
+                    <div class="engine-copy">
+                      <strong>中国象棋引擎 · Pikafish</strong>
+                      <span id="engineDetail" class="engine-detail">正在检查 Pikafish</span>
+                    </div>
+                  </div>
+                  <span id="engineBadge" class="service-badge">检查中</span>
+                </div>
+
+                <div class="engine-meta-bar">
+                  <span id="engineVersionTag" class="service-meta-pill">等待检测</span>
+                  <span id="engineModeTag" class="service-meta-pill">托管模式</span>
+                </div>
+
+                <div class="service-card-footer">
+                  <span id="enginePlatformTag" class="service-meta-tag">自动检测平台</span>
+                  <button id="engineAction" class="secondary-button compact btn-shimmer" type="button" disabled>
+                    <i data-lucide="download"></i><span>安装 / 更新</span>
+                  </button>
+                </div>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="rooms-section" aria-label="全部房间">
+        <header class="section-header">
+          <div class="section-title-block">
+            <div class="section-heading-row">
+              <h2>全部房间</h2>
+              <span id="roomsVisibleCount" class="count-pill">0</span>
+            </div>
+            <span class="privacy-note">
+              <i data-lucide="eye-off"></i>
+              <span>隐私隔离：仅展示运行态与席位，不显示隐藏棋盘、步序或海龟汤汤底</span>
+            </span>
+          </div>
+
+          <div class="rooms-controls">
+            <div class="filter-pills" role="group" aria-label="按条件筛选房间">
+              <button type="button" class="filter-pill active" data-filter="all">
+                <span>全部</span><em data-filter-count="all">0</em>
+              </button>
+              <button type="button" class="filter-pill" data-filter="active">
+                <span>对局中</span><em data-filter-count="active">0</em>
+              </button>
+              <button type="button" class="filter-pill" data-filter="group">
+                <span>群聊</span><em data-filter-count="group">0</em>
+              </button>
+              <button type="button" class="filter-pill" data-filter="private">
+                <span>私聊</span><em data-filter-count="private">0</em>
+              </button>
+            </div>
+
+            <label class="search-box">
+              <i data-lucide="search"></i>
+              <input id="roomSearch" type="search" placeholder="搜索房号、群号、创建者或游戏…" aria-label="搜索房间" autocomplete="off" />
+              <button id="clearRoomSearch" class="search-clear" type="button" title="清除搜索" aria-label="清除搜索" hidden>
+                <i data-lucide="x"></i>
+              </button>
+            </label>
+          </div>
+        </header>
+
+        <div class="rooms-surface">
+          <div id="roomsGrid" class="rooms-grid" aria-live="polite"></div>
+
+          <div id="emptyState" class="empty-state" hidden>
+            <svg class="empty-illustration" viewBox="0 0 260 156" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="emptyBoardGrad" x1="48" y1="22" x2="212" y2="134" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" class="svg-stop-accent" />
+                  <stop offset="100%" class="svg-stop-gold" />
+                </linearGradient>
+                <linearGradient id="emptyPlateGrad" x1="62" y1="30" x2="198" y2="128" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" class="svg-stop-plate-a" />
+                  <stop offset="100%" class="svg-stop-plate-b" />
+                </linearGradient>
+              </defs>
+              <ellipse cx="130" cy="80" rx="108" ry="56" class="svg-orbit-outer" stroke-dasharray="4 6" />
+              <ellipse cx="130" cy="80" rx="76" ry="38" class="svg-orbit-inner" />
+              <rect x="64" y="30" width="132" height="96" rx="18" fill="url(#emptyPlateGrad)" stroke="url(#emptyBoardGrad)" stroke-width="1.5" />
+              <path d="M90 52H170M90 78H170M90 104H170M104 42V114M130 42V114M156 42V114" class="svg-grid-line" stroke-width="1" stroke-linecap="round" />
+              <circle cx="104" cy="52" r="7.5" class="svg-stone-jade" />
+              <circle cx="130" cy="78" r="9" class="svg-stone-gold" />
+              <circle cx="156" cy="78" r="7" class="svg-stone-jade-soft" />
+              <circle cx="156" cy="104" r="6" class="svg-stone-muted" />
+              <circle cx="44" cy="48" r="4" class="svg-spark-accent" />
+              <circle cx="218" cy="108" r="5" class="svg-spark-gold" />
+              <path d="M214 34L216.5 39.5L222 42L216.5 44.5L214 50L211.5 44.5L206 42L211.5 39.5Z" class="svg-spark-accent" />
+              <path d="M46 112L47.8 116.2L52 118L47.8 119.8L46 124L44.2 119.8L40 118L44.2 116.2Z" class="svg-spark-gold" />
+            </svg>
+            <strong>当前没有活动房间</strong>
+            <p class="empty-desc">在 QQ 群聊或私聊中发起对局后，活动房间会实时出现在此面板，可随时查看状态、安排玩家席与切换游戏。</p>
+            <div id="emptyReadiness" class="empty-readiness"></div>
+          </div>
+
+          <div id="filterEmptyState" class="empty-state compact-empty" hidden>
+            <span class="empty-icon-wrap" aria-hidden="true"><i data-lucide="search"></i></span>
+            <strong>没有符合筛选条件的房间</strong>
+            <p class="empty-desc">可以切换上方状态标签，或清空搜索关键词以查看全部房间。</p>
+            <button id="resetRoomFilters" class="secondary-button" type="button">
+              <i data-lucide="rotate-ccw"></i><span>重置筛选</span>
+            </button>
+          </div>
+        </div>
+      </section>
     </div>
 
     <section id="settingsPanel" class="settings-panel" hidden>
       <header class="settings-header">
-        <div>
-          <span class="eyebrow">新房间与新一局</span>
+        <div class="settings-title-block">
+          <div class="settings-eyebrow-row">
+            <span class="eyebrow">新房间与新一局</span>
+            <span id="settingsEnabledSummary" class="count-pill">已开放 8 / 8</span>
+            <span id="dirtyIndicator" class="dirty-badge" hidden>
+              <span class="dirty-dot" aria-hidden="true"></span>
+              <span id="dirtyCountText">有未保存更改</span>
+            </span>
+          </div>
           <h2>游戏配置</h2>
           <p id="settingsNotice">正在读取配置</p>
         </div>
@@ -119,7 +296,7 @@
           <button id="reloadSettingsAction" class="secondary-button" type="button">
             <i data-lucide="rotate-ccw"></i><span>重新读取</span>
           </button>
-          <button id="saveSettingsAction" class="primary-button" type="button">
+          <button id="saveSettingsAction" class="primary-button btn-shimmer" type="button">
             <i data-lucide="save"></i><span>保存配置</span>
           </button>
         </div>
@@ -131,26 +308,37 @@
   <dialog id="assignDialog">
     <form method="dialog" id="assignForm">
       <header>
-        <div>
-          <span class="eyebrow">安排玩家</span>
-          <h2 id="assignRoomLabel">房间</h2>
+        <div class="dialog-title-group">
+          <span class="dialog-icon icon-jade" aria-hidden="true"><i data-lucide="user-check"></i></span>
+          <div>
+            <span class="eyebrow">安排玩家 · 席位绑定</span>
+            <h2 id="assignRoomLabel">房间</h2>
+          </div>
         </div>
         <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
         </button>
       </header>
+      <p id="assignRoomMeta" class="dialog-submeta"></p>
       <input id="assignRoomId" type="hidden" />
-      <label>
-        <span>房间序号</span>
+      <label class="dialog-field">
+        <span>选择房间访客</span>
         <select id="assignVisitor" required></select>
       </label>
-      <label>
+      <label class="dialog-field">
         <span>玩家 QQ 号</span>
-        <input id="assignQq" type="text" inputmode="numeric" pattern="[0-9]+" autocomplete="off" required />
+        <input id="assignQq" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="请输入纯数字 QQ 号" autocomplete="off" required />
+        <small class="field-hint">绑定后该访客将获得此房间的玩家席位与独立身份上下文。</small>
       </label>
+      <div id="assignQuickFill" class="quick-fill-row" hidden>
+        <button id="assignUseCreatorQq" class="chip-action-button" type="button">
+          <i data-lucide="sparkles"></i>
+          <span id="assignCreatorQqLabel">填入创建者 QQ</span>
+        </button>
+      </div>
       <footer>
         <button class="secondary-button" value="cancel" type="submit">取消</button>
-        <button id="confirmAssign" class="primary-button" value="default" type="button">
+        <button id="confirmAssign" class="primary-button btn-shimmer" value="default" type="button">
           <i data-lucide="user-check"></i><span>确认安排</span>
         </button>
       </footer>
@@ -160,9 +348,12 @@
   <dialog id="confirmDialog">
     <form method="dialog" id="confirmForm">
       <header>
-        <div>
-          <span class="eyebrow">请确认操作</span>
-          <h2 id="confirmTitle">确认</h2>
+        <div class="dialog-title-group">
+          <span id="confirmIconWrap" class="dialog-icon icon-gold" aria-hidden="true"><i data-lucide="alert-triangle"></i></span>
+          <div>
+            <span class="eyebrow">请确认操作</span>
+            <h2 id="confirmTitle">确认</h2>
+          </div>
         </div>
         <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
@@ -171,14 +362,18 @@
       <p id="confirmMessage" class="dialog-message"></p>
       <footer>
         <button class="secondary-button" value="cancel" type="submit">取消</button>
-        <button id="confirmProceed" class="primary-button" value="default" type="button">
+        <button id="confirmProceed" class="primary-button btn-shimmer" value="default" type="button">
           <i data-lucide="check"></i><span>确认</span>
         </button>
       </footer>
     </form>
   </dialog>
 
-  <div id="toast" class="toast" hidden role="status"></div>
+  <div id="toast" class="toast" hidden role="status" aria-live="polite">
+    <span id="toastIcon" class="toast-icon" aria-hidden="true"><i data-lucide="info"></i></span>
+    <span id="toastText"></span>
+  </div>
+
   <script src="./lucide.min.js"></script>
   <script src="./manager.js"></script>
 </body>

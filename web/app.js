@@ -5,8 +5,13 @@
   const accessToken = match ? match[1] : "";
   const storageKey = `game-companion:${accessToken}:visitor`;
   const rememberIdentityKey = "game-companion:remember-identity";
+  const themeStorageKey = "game-companion:theme";
+  const soundStorageKey = "game-companion:sound";
+  const perfStorageKey = "game-companion:perf";
   const mobileVisitorToken = new URLSearchParams(window.location.search).get("visitor_token") || "";
+
   const board = document.getElementById("board");
+  const boardColumn = document.getElementById("boardColumn");
   const boardStage = document.querySelector(".board-stage");
   const soupStage = document.getElementById("soupStage");
   const diceStage = document.getElementById("diceStage");
@@ -14,9 +19,12 @@
   const drawStage = document.getElementById("drawStage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
+  const fxCanvas = document.getElementById("fxCanvas");
+  const fxContext = fxCanvas ? fxCanvas.getContext("2d") : null;
   const chatInput = document.getElementById("chatInput");
   const context = board.getContext("2d");
   const toast = document.getElementById("toast");
+
   let visitorToken = accessToken
     ? window.localStorage.getItem(storageKey) || mobileVisitorToken
     : "";
@@ -31,15 +39,533 @@
   let activeRoomView = "game";
   let lastSeenMessageId = 0;
   let renderedDiceSequence = 0;
+  let diceRollParity = 0;
+  let diceAnimTimer = 0;
   let drawStrokes = [];
   let activeDrawStroke = null;
   let drawSyncBusy = false;
   let drawSyncPromise = null;
   let drawDirty = false;
   let drawRevision = -1;
+  let drawEraserActive = false;
+  let drawLastColor = "#1c2320";
+
+  // Server clock alignment for smooth countdowns between polls
+  let serverClockOffsetMs = 0;
+
+  // Render diff keys to eliminate 1s polling flicker and preserve text selection
+  let lastPeopleKey = "";
+  let lastMessagesKey = "";
+  let lastSoupHistoryKey = "";
+  let lastSoupSeatsKey = "";
+  let lastSoupFactsKey = "";
+  let lastDiceHistoryKey = "";
+  let lastBlackjackDealerKey = "";
+  let lastBlackjackHandsKey = "";
+  let lastBlackjackHistoryKey = "";
+  let lastDrawHistoryKey = "";
+  let lastSeatActionMarkup = "";
+  let lastBrandIconName = "";
+
+  // Interactive hover & animation states for the 4 canvas games
+  let boardHover = null;
+  let prevBoardSnapshot = null;
+  let prevLastMoveKey = "";
+  let prevWinnerKey = "";
+  let animFrameId = 0;
+  let animNow = 0;
+  let gomokuRipple = null;
+  let xiangqiSlide = null;
+  let xiangqiCaptureFx = null;
+  let tttMarkAnim = null;
+  let othelloFlipAnims = [];
+  let winBeamAnim = null;
+  const textureCache = new Map();
+
+  // Celebration particles, milestone banner, Xiangqi seal & transition timers
+  let fxParticles = [];
+  let fxAnimFrameId = 0;
+  let milestoneTimer = 0;
+  let milestoneLeaveTimer = 0;
+  let lastOutcomeKey = "";
+  let xiangqiSealTimer = 0;
+  let xiangqiSealFadeTimer = 0;
+  let lastXiangqiSealKey = "";
+  let themeTransitionTimer = 0;
+
+  // Preferences
+  let currentTheme = window.localStorage.getItem(themeStorageKey) === "light" ? "light" : "dark";
+  let soundEnabled = window.localStorage.getItem(soundStorageKey) !== "0";
+  let explicitPerfChoice = window.localStorage.getItem(perfStorageKey);
+  if (explicitPerfChoice !== "lite" && explicitPerfChoice !== "full") explicitPerfChoice = null;
+  let currentPerf = explicitPerfChoice || (isReducedMotion() ? "lite" : "full");
+
+  function isReducedMotion() {
+    return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  }
+
+  function isLiteEffects() {
+    return currentPerf === "lite" || isReducedMotion();
+  }
 
   function icons() {
     if (window.lucide?.createIcons) window.lucide.createIcons();
+  }
+
+  function setButtonIcon(container, iconName, iconId = "") {
+    if (!container) return;
+    const node = document.createElement("i");
+    if (iconId) node.id = iconId;
+    node.setAttribute("data-lucide", iconName);
+    container.replaceChildren(node);
+    icons();
+  }
+
+  /* ========================================================================
+     Tactile Web Audio Synthesizer (zero external files, headless safe)
+     ======================================================================== */
+  const SoundFX = (() => {
+    let audioCtx = null;
+
+    function ctx() {
+      if (!soundEnabled) return null;
+      try {
+        const AudioCtor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtor) return null;
+        if (!audioCtx) audioCtx = new AudioCtor();
+        if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+        return audioCtx;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    function tone(freq, duration, type = "sine", gainPeak = 0.06, endFreq = null, delay = 0) {
+      const ac = ctx();
+      if (!ac) return;
+      try {
+        const now = ac.currentTime + delay;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ac.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      } catch (_error) {
+        // Ignore audio errors in restricted environments
+      }
+    }
+
+    return {
+      wood() {
+        tone(280, 0.07, "triangle", 0.08, 120, 0);
+        tone(820, 0.03, "sine", 0.03, 420, 0.004);
+      },
+      flip() {
+        tone(420, 0.06, "sine", 0.05, 640, 0);
+        tone(560, 0.06, "triangle", 0.04, 340, 0.04);
+      },
+      chime() {
+        tone(520, 0.11, "sine", 0.055, 680, 0);
+      },
+      dice() {
+        tone(240, 0.04, "triangle", 0.06, 150, 0);
+        tone(310, 0.04, "triangle", 0.05, 190, 0.055);
+        tone(210, 0.05, "triangle", 0.06, 130, 0.11);
+      },
+      card() {
+        tone(580, 0.05, "triangle", 0.045, 220, 0);
+      },
+      win() {
+        tone(523.25, 0.16, "sine", 0.055, null, 0);
+        tone(659.25, 0.18, "sine", 0.055, null, 0.09);
+        tone(783.99, 0.28, "sine", 0.06, null, 0.18);
+      },
+      bust() {
+        tone(220, 0.14, "sawtooth", 0.035, 110, 0);
+        tone(150, 0.18, "triangle", 0.045, 92, 0.09);
+      },
+      capture() {
+        tone(190, 0.11, "triangle", 0.095, 78, 0);
+        tone(660, 0.06, "sine", 0.04, 380, 0.015);
+      },
+      check() {
+        tone(392, 0.18, "triangle", 0.07, 370, 0);
+        tone(587.33, 0.26, "sine", 0.055, 554.37, 0.06);
+      },
+    };
+  })();
+
+  /* ========================================================================
+     Theme, Lite Performance Mode, Sound & Stage Transitions
+     ======================================================================== */
+  function applyTheme(theme, animate = false) {
+    currentTheme = theme === "light" ? "light" : "dark";
+    if (animate && !isLiteEffects()) {
+      window.clearTimeout(themeTransitionTimer);
+      document.documentElement.classList.add("is-theme-transitioning");
+      themeTransitionTimer = window.setTimeout(() => {
+        document.documentElement.classList.remove("is-theme-transitioning");
+      }, 360);
+    }
+    if (currentTheme === "light") {
+      document.documentElement.dataset.theme = "light";
+    } else {
+      delete document.documentElement.dataset.theme;
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute("content", currentTheme === "light" ? "#edf3ef" : "#0b1116");
+    const btn = document.getElementById("themeToggle");
+    if (btn) {
+      btn.setAttribute("aria-pressed", currentTheme === "light" ? "true" : "false");
+      btn.setAttribute("title", currentTheme === "light" ? "切换到星夜琉璃深色" : "切换到晴岚玉瓷浅色");
+      setButtonIcon(btn, currentTheme === "light" ? "moon" : "sun", "themeToggleIcon");
+    }
+    window.localStorage.setItem(themeStorageKey, currentTheme);
+    if (room) drawBoard();
+  }
+
+  function applyPerfMode(mode, persist = false) {
+    currentPerf = mode === "lite" ? "lite" : "full";
+    if (currentPerf === "lite") {
+      document.documentElement.dataset.perf = "lite";
+    } else {
+      delete document.documentElement.dataset.perf;
+    }
+    if (persist) {
+      explicitPerfChoice = currentPerf;
+      window.localStorage.setItem(perfStorageKey, currentPerf);
+    }
+    const btn = document.getElementById("perfToggle");
+    if (btn) {
+      const lite = currentPerf === "lite";
+      const label = lite ? "切换华丽模式（开启完整动效）" : "切换精简模式（关闭光效与重动画）";
+      btn.setAttribute("aria-pressed", lite ? "true" : "false");
+      btn.setAttribute("title", label);
+      btn.setAttribute("aria-label", label);
+      setButtonIcon(btn, lite ? "zap" : "sparkles", "perfToggleIcon");
+    }
+    if (currentPerf === "lite") {
+      stopAllEffects();
+      if (room) drawBoard();
+    }
+  }
+
+  function stopAllEffects() {
+    if (animFrameId) {
+      window.cancelAnimationFrame(animFrameId);
+      animFrameId = 0;
+    }
+    if (fxAnimFrameId) {
+      window.cancelAnimationFrame(fxAnimFrameId);
+      fxAnimFrameId = 0;
+    }
+    fxParticles = [];
+    if (fxContext && fxCanvas) fxContext.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+    gomokuRipple = null;
+    xiangqiSlide = null;
+    xiangqiCaptureFx = null;
+    tttMarkAnim = null;
+    othelloFlipAnims = [];
+    winBeamAnim = null;
+  }
+
+  function triggerStageEnter(element) {
+    if (!element || isLiteEffects()) return;
+    element.classList.remove("stage-enter");
+    void element.offsetWidth;
+    element.classList.add("stage-enter");
+    window.setTimeout(() => element.classList.remove("stage-enter"), 340);
+  }
+
+  /* ========================================================================
+     Victory / Milestone Canvas Stardust Celebration & Floating Banner
+     ======================================================================== */
+  function hideMilestoneBanner() {
+    window.clearTimeout(milestoneTimer);
+    window.clearTimeout(milestoneLeaveTimer);
+    const banner = document.getElementById("milestoneBanner");
+    if (!banner) return;
+    banner.hidden = true;
+    banner.classList.remove("is-leaving", "is-victory", "is-blackjack", "is-draw", "is-defeat");
+  }
+
+  function showMilestoneBanner({ kind = "victory", title = "", subtitle = "", icon = "trophy", celebrate = false }) {
+    const banner = document.getElementById("milestoneBanner");
+    if (!banner || !title) return;
+    window.clearTimeout(milestoneTimer);
+    window.clearTimeout(milestoneLeaveTimer);
+    banner.className = `milestone-banner is-${kind}`;
+    document.getElementById("milestoneTitle").textContent = title;
+    document.getElementById("milestoneSubtitle").textContent = subtitle || "";
+    setButtonIcon(document.getElementById("milestoneEmblem"), icon);
+    banner.hidden = false;
+    if (celebrate && !isLiteEffects()) launchCelebration(kind);
+    milestoneTimer = window.setTimeout(() => {
+      if (isLiteEffects()) {
+        banner.hidden = true;
+        return;
+      }
+      banner.classList.add("is-leaving");
+      milestoneLeaveTimer = window.setTimeout(() => {
+        banner.hidden = true;
+        banner.classList.remove("is-leaving");
+      }, 340);
+    }, 4400);
+  }
+
+  function launchCelebration(kind = "victory") {
+    if (!fxCanvas || !fxContext || isLiteEffects()) return;
+    const width = window.innerWidth || 1280;
+    const height = window.innerHeight || 800;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fxCanvas.width = Math.round(width * dpr);
+    fxCanvas.height = Math.round(height * dpr);
+    fxContext.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    const palette = kind === "blackjack"
+      ? ["#f5c969", "#fbbf24", "#fde68a", "#22c58b", "#ffffff"]
+      : ["#22c58b", "#6ee7b7", "#f0b95b", "#fde68a", "#38bdf8", "#fffbeb"];
+    const origins = [
+      { x: width * 0.24, y: height * 0.34, dir: 1 },
+      { x: width * 0.76, y: height * 0.34, dir: -1 },
+    ];
+    const now = performance.now();
+    origins.forEach((origin) => {
+      for (let i = 0; i < 36; i += 1) {
+        const angle = (origin.dir > 0 ? -Math.PI * 0.36 : -Math.PI * 0.64) + (Math.random() - 0.5) * 1.15;
+        const speed = 4.2 + Math.random() * 6.8;
+        fxParticles.push({
+          x: origin.x + (Math.random() - 0.5) * 28,
+          y: origin.y + (Math.random() - 0.5) * 20,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.4,
+          size: 4.5 + Math.random() * 5.5,
+          color: palette[i % palette.length],
+          star: i % 3 === 0,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.22,
+          spin: Math.random() * Math.PI * 2,
+          vspin: 0.14 + Math.random() * 0.16,
+          born: now,
+          life: 1550 + Math.random() * 750,
+        });
+      }
+    });
+
+    if (fxAnimFrameId) return;
+    const tick = (t) => {
+      if (isLiteEffects()) {
+        fxParticles = [];
+        fxContext.clearRect(0, 0, width, height);
+        fxAnimFrameId = 0;
+        return;
+      }
+      fxContext.clearRect(0, 0, width, height);
+      fxParticles = fxParticles.filter((p) => t - p.born < p.life);
+      fxParticles.forEach((p) => {
+        const age = (t - p.born) / p.life;
+        p.vx *= 0.985;
+        p.vy = p.vy * 0.988 + 0.16;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vrot;
+        p.spin += p.vspin;
+        const alpha = age < 0.12 ? age / 0.12 : Math.max(0, 1 - (age - 0.12) / 0.88);
+        fxContext.save();
+        fxContext.globalAlpha = alpha;
+        fxContext.translate(p.x, p.y);
+        fxContext.rotate(p.rot);
+        fxContext.fillStyle = p.color;
+        if (p.star) {
+          const r = p.size * 0.82;
+          fxContext.beginPath();
+          fxContext.moveTo(0, -r);
+          fxContext.quadraticCurveTo(0, 0, r, 0);
+          fxContext.quadraticCurveTo(0, 0, 0, r);
+          fxContext.quadraticCurveTo(0, 0, -r, 0);
+          fxContext.quadraticCurveTo(0, 0, 0, -r);
+          fxContext.fill();
+        } else {
+          const w = p.size * 1.25;
+          const h = Math.max(1.6, p.size * 0.58 * Math.abs(Math.cos(p.spin)));
+          fxContext.fillRect(-w / 2, -h / 2, w, h);
+        }
+        fxContext.restore();
+      });
+      if (fxParticles.length) {
+        fxAnimFrameId = window.requestAnimationFrame(tick);
+      } else {
+        fxContext.clearRect(0, 0, width, height);
+        fxAnimFrameId = 0;
+      }
+    };
+    fxAnimFrameId = window.requestAnimationFrame(tick);
+  }
+
+  /* ========================================================================
+     Xiangqi Deterministic 10x9 Check Detector & Vermilion Seal Stamp
+     ======================================================================== */
+  function findXiangqiGeneral(cells, side) {
+    if (!Array.isArray(cells) || cells.length !== 10) return null;
+    const target = side === "red" ? "K" : "k";
+    for (let r = 0; r < 10; r += 1) {
+      for (let c = 0; c < 9; c += 1) {
+        if (cells[r]?.[c] === target) return [r, c];
+      }
+    }
+    return null;
+  }
+
+  function isXiangqiSideInCheck(cells, side) {
+    const pos = findXiangqiGeneral(cells, side);
+    if (!pos) return false;
+    const [kr, kc] = pos;
+    const isRed = side === "red";
+    const enemyR = isRed ? "r" : "R";
+    const enemyC = isRed ? "c" : "C";
+    const enemyN = isRed ? "n" : "N";
+    const enemyP = isRed ? "p" : "P";
+    const enemyK = isRed ? "k" : "K";
+
+    // Orthogonal rays: Chariot, Flying General (0 screens), Cannon (1 screen)
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    for (const [dr, dc] of dirs) {
+      let r = kr + dr;
+      let c = kc + dc;
+      let screens = 0;
+      while (r >= 0 && r < 10 && c >= 0 && c < 9) {
+        const piece = cells[r]?.[c];
+        if (piece && piece !== ".") {
+          if (screens === 0) {
+            if (piece === enemyR) return true;
+            if (piece === enemyK && dc === 0) return true;
+            screens = 1;
+          } else {
+            if (piece === enemyC) return true;
+            break;
+          }
+        }
+        r += dr;
+        c += dc;
+      }
+    }
+
+    // Horse / Knight with authentic leg-blocking (蹩马腿)
+    const knightOffsets = [
+      [-2, -1], [-2, 1], [2, -1], [2, 1],
+      [-1, -2], [-1, 2], [1, -2], [1, 2],
+    ];
+    for (const [dr, dc] of knightOffsets) {
+      const nr = kr + dr;
+      const nc = kc + dc;
+      if (nr < 0 || nr >= 10 || nc < 0 || nc >= 9) continue;
+      if (cells[nr]?.[nc] !== enemyN) continue;
+      const legR = Math.abs(dr) === 2 ? nr - Math.sign(dr) : nr;
+      const legC = Math.abs(dc) === 2 ? nc - Math.sign(dc) : nc;
+      if (cells[legR]?.[legC] === ".") return true;
+    }
+
+    // Pawn / Soldier (forward + sideways after river)
+    if (isRed) {
+      if (cells[kr - 1]?.[kc] === enemyP) return true;
+      if (kr >= 5 && (cells[kr]?.[kc - 1] === enemyP || cells[kr]?.[kc + 1] === enemyP)) return true;
+    } else {
+      if (cells[kr + 1]?.[kc] === enemyP) return true;
+      if (kr <= 4 && (cells[kr]?.[kc - 1] === enemyP || cells[kr]?.[kc + 1] === enemyP)) return true;
+    }
+    return false;
+  }
+
+  function hideXiangqiSeal() {
+    window.clearTimeout(xiangqiSealTimer);
+    window.clearTimeout(xiangqiSealFadeTimer);
+    const seal = document.getElementById("xiangqiSeal");
+    if (!seal) return;
+    seal.hidden = true;
+    seal.classList.remove("is-fading", "is-checkmate");
+  }
+
+  function showXiangqiSeal(isCheckmate = false) {
+    const seal = document.getElementById("xiangqiSeal");
+    if (!seal) return;
+    window.clearTimeout(xiangqiSealTimer);
+    window.clearTimeout(xiangqiSealFadeTimer);
+    document.getElementById("xiangqiSealText").textContent = isCheckmate ? "絕殺" : "將軍";
+    document.getElementById("xiangqiSealSub").textContent = isCheckmate ? "CHECKMATE" : "CHECK";
+    seal.className = `xiangqi-seal ${isCheckmate ? "is-checkmate" : ""}`;
+    seal.hidden = false;
+    const holdMs = isCheckmate ? 2500 : 1450;
+    xiangqiSealTimer = window.setTimeout(() => {
+      if (isLiteEffects()) {
+        seal.hidden = true;
+        return;
+      }
+      seal.classList.add("is-fading");
+      xiangqiSealFadeTimer = window.setTimeout(() => {
+        seal.hidden = true;
+        seal.classList.remove("is-fading");
+      }, 420);
+    }, holdMs);
+  }
+
+  function spawnXiangqiCaptureFx(row, col, major = false) {
+    if (isLiteEffects()) return;
+    const sparks = [];
+    const count = major ? 16 : 12;
+    for (let i = 0; i < count; i += 1) {
+      const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.25;
+      sparks.push({
+        angle,
+        speed: (major ? 44 : 34) + Math.random() * 24,
+        len: 7 + Math.random() * 7,
+        gold: i % 2 === 0,
+      });
+    }
+    xiangqiCaptureFx = { row, col, start: performance.now(), duration: 580, major, sparks };
+    startBoardAnimation();
+  }
+
+  function applySoundPreference(enabled) {
+    soundEnabled = Boolean(enabled);
+    const btn = document.getElementById("soundToggle");
+    if (btn) {
+      btn.setAttribute("aria-pressed", soundEnabled ? "true" : "false");
+      btn.setAttribute("title", soundEnabled ? "关闭触感音效" : "开启触感音效");
+      setButtonIcon(btn, soundEnabled ? "volume-2" : "volume-x", "soundToggleIcon");
+    }
+    window.localStorage.setItem(soundStorageKey, soundEnabled ? "1" : "0");
+  }
+
+  async function copyText(text, successLabel) {
+    if (!text) return;
+    try {
+      if (window.navigator.clipboard?.writeText) {
+        await window.navigator.clipboard.writeText(text);
+        showToast(successLabel);
+        return;
+      }
+    } catch (_error) {
+      // Fall back to execCommand below
+    }
+    try {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.className = "sr-only";
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand("copy");
+      area.remove();
+      showToast(successLabel);
+    } catch (_error) {
+      showToast("请手动选中复制");
+    }
   }
 
   function endpoint(action, query = "") {
@@ -57,10 +583,17 @@
     return window.localStorage.getItem(rememberIdentityKey) !== "0";
   }
 
+  function currentServerSeconds() {
+    return (Date.now() - serverClockOffsetMs) / 1000;
+  }
+
   function setRoom(nextRoom) {
     if (!nextRoom) {
       room = nextRoom;
       return;
+    }
+    if (nextRoom.server_time) {
+      serverClockOffsetMs = Date.now() - Number(nextRoom.server_time) * 1000;
     }
     if (room) {
       [
@@ -68,11 +601,387 @@
         "trusted_browser_active",
         "trusted_browser_expires_at",
         "trusted_browser_ttl_days",
+        "lite_ui_default",
       ].forEach((key) => {
         if (nextRoom[key] === undefined) nextRoom[key] = room[key];
       });
     }
+    if (explicitPerfChoice === null) {
+      const serverLite = nextRoom.lite_ui_default === true || isReducedMotion();
+      const desired = serverLite ? "lite" : "full";
+      if (desired !== currentPerf) applyPerfMode(desired, false);
+    }
+    const previousRoom = room;
+    detectBoardTransitions(previousRoom, nextRoom);
+    detectOutcomeCelebration(previousRoom, nextRoom);
     room = nextRoom;
+  }
+
+  function detectOutcomeCelebration(oldRoom, nextRoom) {
+    const type = nextRoom?.game_type;
+    const game = nextRoom?.game;
+    if (!game) {
+      lastOutcomeKey = "";
+      hideMilestoneBanner();
+      return;
+    }
+
+    const oldGame = oldRoom?.game_type === type ? oldRoom?.game : null;
+    const isFinished = Boolean(
+      game.finished || game.winner || game.draw || nextRoom.status === "finished",
+    );
+    const wasFinished = Boolean(
+      oldGame && (oldGame.finished || oldGame.winner || oldGame.draw || oldRoom?.status === "finished"),
+    );
+
+    if (!isFinished) {
+      // Check for live natural Blackjack milestone even before table finishes
+      if (type === "blackjack") {
+        const ownHand = game.hands?.[String(nextRoom.visitor_number)];
+        const oldOwnHand = oldGame?.hands?.[String(oldRoom?.visitor_number)];
+        const bjKey = ownHand?.status === "blackjack" ? `bj-nat:${game.started_at || ""}:${nextRoom.visitor_number}` : "";
+        if (bjKey && bjKey !== lastOutcomeKey && oldRoom && oldOwnHand?.status !== "blackjack") {
+          lastOutcomeKey = bjKey;
+          SoundFX.win();
+          showMilestoneBanner({
+            kind: "blackjack",
+            title: "BLACKJACK 21！",
+            subtitle: "天牌起手，坐等庄家开牌结算",
+            icon: "crown",
+            celebrate: true,
+          });
+          return;
+        }
+      }
+      if (wasFinished) {
+        lastOutcomeKey = "";
+        hideMilestoneBanner();
+      }
+      return;
+    }
+
+    if (!oldRoom) return; // Avoid popping old confetti on reload of an already-finished room
+
+    const outcomeKey = `${type}:${nextRoom.score?.games || 0}:${game.move_count || game.action_count || game.turn_count || game.guess_count || game.started_at || "end"}:${game.winner || game.solved || game.phase || "done"}`;
+    if (outcomeKey === lastOutcomeKey) return;
+    lastOutcomeKey = outcomeKey;
+
+    if (type === "gomoku" || type === "xiangqi" || type === "tictactoe" || type === "othello") {
+      const humanSide = type === "xiangqi"
+        ? game.human_side
+        : type === "tictactoe"
+        ? game.human_mark
+        : game.human_color;
+      if (game.draw) {
+        showMilestoneBanner({
+          kind: "draw",
+          title: "棋逢对手 · 平局收官",
+          subtitle: "可在右侧点击「申请再来一局」",
+          icon: "award",
+          celebrate: false,
+        });
+      } else if (game.winner === humanSide) {
+        const winTitles = {
+          gomoku: "五子连珠 · 获胜！",
+          xiangqi: "絕殺制胜 · 获胜！",
+          tictactoe: "三连成势 · 获胜！",
+          othello: "反客为主 · 获胜！",
+        };
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: winTitles[type] || "对局获胜！",
+          subtitle: "精彩的一局，和 Bot 复盘或再来一局吧",
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner) {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "Bot 拿下这一局",
+          subtitle: "胜败乃兵家常事，点击右侧再战一局",
+          icon: "swords",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "turtle_soup") {
+      if (game.solved) {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "真相大白 · 成功解谜！",
+          subtitle: `共用 ${game.question_count || 0} 次提问揭开完整汤底`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.mode === "player_host" && game.bot_solved) {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "Bot 成功猜中汤底！",
+          subtitle: "精彩的反转出题局",
+          icon: "sparkles",
+          celebrate: true,
+        });
+      } else {
+        showMilestoneBanner({
+          kind: "draw",
+          title: "卷宗归档 · 完整汤底已揭晓",
+          subtitle: "点击右侧可申请再来一道新谜题",
+          icon: "scroll-text",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "pig_dice") {
+      if (game.winner === "human") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "胆识过人 · 率先冲线！",
+          subtitle: `以 ${game.human_score} 分率先突破 ${game.target_score || 50} 分目标`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (game.winner === "bot") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: "Bot 抢先冲线",
+          subtitle: `Bot 以 ${game.bot_score} 分获胜，下局见好就收`,
+          icon: "dice-5",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "draw_guess") {
+      if (game.solved) {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "心有灵犀 · Bot 猜中了！",
+          subtitle: game.answer ? `灵魂画作「${game.answer}」大获成功` : "默契合作成功",
+          icon: "sparkles",
+          celebrate: true,
+        });
+      } else {
+        showMilestoneBanner({
+          kind: "draw",
+          title: game.timed_out ? "时间到 · 揭晓答案" : "本轮结束 · 揭晓答案",
+          subtitle: game.answer ? `本题答案：「${game.answer}」` : "下轮换个角度再画",
+          icon: "paintbrush",
+          celebrate: false,
+        });
+      }
+      return;
+    }
+
+    if (type === "blackjack") {
+      const ownHand = game.hands?.[String(nextRoom.visitor_number)];
+      if (!ownHand) return;
+      if (ownHand.result === "blackjack_win") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "blackjack",
+          title: "BLACKJACK 21 · 天牌大胜！",
+          subtitle: `庄家 ${game.dealer_total} 点，精彩绝伦`,
+          icon: "crown",
+          celebrate: true,
+        });
+      } else if (ownHand.result === "win") {
+        SoundFX.win();
+        showMilestoneBanner({
+          kind: "victory",
+          title: "击败庄家 · 本局获胜！",
+          subtitle: `你的 ${ownHand.value} 点胜过庄家 ${game.dealer_total} 点`,
+          icon: "trophy",
+          celebrate: true,
+        });
+      } else if (ownHand.result === "push") {
+        showMilestoneBanner({
+          kind: "draw",
+          title: "点数持平 · 平局收场",
+          subtitle: `双方同为 ${ownHand.value} 点`,
+          icon: "award",
+          celebrate: false,
+        });
+      } else if (ownHand.result === "loss") {
+        showMilestoneBanner({
+          kind: "defeat",
+          title: ownHand.status === "bust" ? "遗憾爆牌 · 庄家胜出" : "庄家略胜一筹",
+          subtitle: `庄家最终 ${game.dealer_total} 点`,
+          icon: "spade",
+          celebrate: false,
+        });
+      }
+    }
+  }
+
+  function detectBoardTransitions(oldRoom, nextRoom) {
+    if (!nextRoom?.game) return;
+    const type = nextRoom.game_type;
+    if (oldRoom && oldRoom.game_type !== type) {
+      prevBoardSnapshot = null;
+      prevLastMoveKey = "";
+      prevWinnerKey = "";
+      lastXiangqiSealKey = "";
+      hideXiangqiSeal();
+      gomokuRipple = null;
+      xiangqiSlide = null;
+      xiangqiCaptureFx = null;
+      tttMarkAnim = null;
+      othelloFlipAnims = [];
+      winBeamAnim = null;
+    }
+
+    const now = performance.now();
+    const lastMove = nextRoom.game.last_move;
+    const lastMoveKey = Array.isArray(lastMove) ? `${type}:${nextRoom.game.move_count || 0}:${lastMove.join(",")}` : "";
+    const winnerKey = nextRoom.game.winner ? `${type}:${nextRoom.game.winner}:${nextRoom.game.move_count || 0}` : "";
+
+    if (lastMoveKey && lastMoveKey !== prevLastMoveKey && oldRoom) {
+      if (type === "gomoku" && Array.isArray(lastMove)) {
+        SoundFX.wood();
+        if (!isLiteEffects()) {
+          gomokuRipple = { row: lastMove[0], col: lastMove[1], start: now, duration: 480 };
+          startBoardAnimation();
+        }
+      } else if (type === "xiangqi" && Array.isArray(lastMove) && lastMove.length === 4) {
+        const capturedPiece = prevBoardSnapshot?.[lastMove[2]]?.[lastMove[3]];
+        const wasCapture = Boolean(capturedPiece && capturedPiece !== ".");
+        if (wasCapture) {
+          SoundFX.capture();
+          const major = ["r", "c", "n"].includes(String(capturedPiece).toLowerCase());
+          spawnXiangqiCaptureFx(lastMove[2], lastMove[3], major);
+        } else {
+          SoundFX.wood();
+        }
+        if (!isLiteEffects()) {
+          xiangqiSlide = {
+            fromRow: lastMove[0],
+            fromCol: lastMove[1],
+            toRow: lastMove[2],
+            toCol: lastMove[3],
+            start: now,
+            duration: 230,
+          };
+          startBoardAnimation();
+        }
+      } else if (type === "tictactoe" && Array.isArray(lastMove)) {
+        SoundFX.chime();
+        if (!isLiteEffects()) {
+          tttMarkAnim = { row: lastMove[0], col: lastMove[1], start: now, duration: 300 };
+          startBoardAnimation();
+        }
+      } else if (type === "othello" && Array.isArray(prevBoardSnapshot) && Array.isArray(nextRoom.game.board)) {
+        const flips = [];
+        const originRow = Array.isArray(lastMove) ? lastMove[0] : 3.5;
+        const originCol = Array.isArray(lastMove) ? lastMove[1] : 3.5;
+        nextRoom.game.board.forEach((rowArr, r) => {
+          rowArr.forEach((cellColor, c) => {
+            const oldColor = prevBoardSnapshot?.[r]?.[c] || 0;
+            if (oldColor && cellColor && oldColor !== cellColor) {
+              const dist = Math.hypot(r - originRow, c - originCol);
+              flips.push({
+                row: r,
+                col: c,
+                fromColor: oldColor,
+                toColor: cellColor,
+                start: now + Math.min(dist * 34, 180),
+                duration: 340,
+              });
+            }
+          });
+        });
+        if (flips.length) {
+          SoundFX.flip();
+          if (!isLiteEffects()) {
+            othelloFlipAnims = flips;
+            startBoardAnimation();
+          }
+        }
+      }
+    }
+
+    // Xiangqi Check / Checkmate Vermilion Seal Stamp detection
+    if (type === "xiangqi" && Array.isArray(nextRoom.game.board)) {
+      if (nextRoom.game.winner) {
+        const sealKey = `mate:${nextRoom.game.move_count || 0}:${nextRoom.game.winner}`;
+        if (sealKey !== lastXiangqiSealKey && oldRoom) {
+          lastXiangqiSealKey = sealKey;
+          showXiangqiSeal(true);
+        }
+      } else if (!nextRoom.game.draw && isXiangqiSideInCheck(nextRoom.game.board, nextRoom.game.turn)) {
+        const sealKey = `check:${nextRoom.game.move_count || 0}:${nextRoom.game.turn}`;
+        if (sealKey !== lastXiangqiSealKey) {
+          lastXiangqiSealKey = sealKey;
+          if (oldRoom) SoundFX.check();
+          showXiangqiSeal(false);
+        }
+      }
+    }
+
+    if (winnerKey && winnerKey !== prevWinnerKey && oldRoom) {
+      if (!isLiteEffects()) {
+        winBeamAnim = { start: now, duration: 460 };
+        startBoardAnimation();
+      }
+    }
+
+    prevLastMoveKey = lastMoveKey;
+    prevWinnerKey = winnerKey;
+    if (Array.isArray(nextRoom.game.board)) {
+      prevBoardSnapshot = nextRoom.game.board.map((row) => (Array.isArray(row) ? row.slice() : row));
+    }
+  }
+
+  function startBoardAnimation() {
+    if (isLiteEffects() || animFrameId) return;
+    const step = (now) => {
+      if (isLiteEffects()) {
+        stopAllEffects();
+        drawBoard(now);
+        return;
+      }
+      let active = false;
+      if (gomokuRipple) {
+        if (now - gomokuRipple.start < gomokuRipple.duration) active = true;
+        else gomokuRipple = null;
+      }
+      if (xiangqiSlide) {
+        if (now - xiangqiSlide.start < xiangqiSlide.duration) active = true;
+        else xiangqiSlide = null;
+      }
+      if (xiangqiCaptureFx) {
+        if (now - xiangqiCaptureFx.start < xiangqiCaptureFx.duration) active = true;
+        else xiangqiCaptureFx = null;
+      }
+      if (tttMarkAnim) {
+        if (now - tttMarkAnim.start < tttMarkAnim.duration) active = true;
+        else tttMarkAnim = null;
+      }
+      if (othelloFlipAnims.length) {
+        othelloFlipAnims = othelloFlipAnims.filter((item) => now - item.start < item.duration);
+        if (othelloFlipAnims.length) active = true;
+      }
+      if (winBeamAnim) {
+        if (now - winBeamAnim.start < winBeamAnim.duration) active = true;
+        else winBeamAnim = null;
+      }
+      drawBoard(now);
+      if (active) {
+        animFrameId = window.requestAnimationFrame(step);
+      } else {
+        animFrameId = 0;
+      }
+    };
+    animFrameId = window.requestAnimationFrame(step);
   }
 
   async function request(method, action, payload = {}) {
@@ -122,6 +1031,7 @@
       document.getElementById("overlayTitle").textContent = "房间不可用";
       document.getElementById("overlayText").textContent = error?.message || "链接已失效";
       document.getElementById("boardOverlay").hidden = false;
+      if (boardStage.hidden) showToast(error?.message || "连接中断，正在重试");
       pollTimer = window.setTimeout(poll, 3000);
     }
   }
@@ -142,6 +1052,7 @@
     if (previousType !== room?.game_type) {
       selectedPiece = null;
       pendingMove = null;
+      boardHover = null;
       drawStrokes = [];
       drawDirty = false;
       drawRevision = -1;
@@ -189,13 +1100,20 @@
     }, 0);
   }
 
-  function setRoomView(view) {
-    activeRoomView = view === "chat" ? "chat" : "game";
-    document.getElementById("gameWorkspace").classList.toggle("room-view-hidden", activeRoomView !== "game");
-    document.getElementById("chatPanel").classList.toggle("room-view-hidden", activeRoomView !== "chat");
+  function setRoomView(view, animate = false) {
+    const nextView = view === "chat" ? "chat" : "game";
+    const changed = nextView !== activeRoomView;
+    activeRoomView = nextView;
+    const workspace = document.getElementById("gameWorkspace");
+    const chatPanel = document.getElementById("chatPanel");
+    workspace.classList.toggle("room-view-hidden", activeRoomView !== "game");
+    chatPanel.classList.toggle("room-view-hidden", activeRoomView !== "chat");
     document.querySelectorAll("[data-room-view]").forEach((button) => {
       button.classList.toggle("is-active", button.dataset.roomView === activeRoomView);
     });
+    if (animate && changed) {
+      triggerStageEnter(activeRoomView === "chat" ? chatPanel : workspace);
+    }
     if (activeRoomView === "chat") {
       lastSeenMessageId = latestMessageId(room);
       document.getElementById("chatUnread").hidden = true;
@@ -220,6 +1138,40 @@
     }[room?.game_type] || "棋类游戏";
   }
 
+  function gameTagline() {
+    return {
+      gomoku: "十五路手谈 · 连珠成势",
+      xiangqi: "楚河汉界 · 纵横谋略",
+      tictactoe: "三路棋阵 · 机锋瞬决",
+      othello: "八路纵横 · 反客为主",
+      turtle_soup: "迷雾卷宗 · 抽丝剥茧",
+      pig_dice: "孤注一掷 · 见好就收",
+      draw_guess: "灵犀妙笔 · 看图猜词",
+      blackjack: "二十一点 · 皇家牌桌",
+    }[room?.game_type] || "雅室手谈 · 伴游对弈";
+  }
+
+  function logicalBoardWidth() {
+    return room?.game_type === "xiangqi" ? 720 : 760;
+  }
+
+  function logicalBoardHeight() {
+    return room?.game_type === "xiangqi" ? 800 : 760;
+  }
+
+  function resizeBoardCanvas() {
+    const logicalW = logicalBoardWidth();
+    const logicalH = logicalBoardHeight();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.round(logicalW * dpr);
+    const targetH = Math.round(logicalH * dpr);
+    if (board.width !== targetW || board.height !== targetH) {
+      board.width = targetW;
+      board.height = targetH;
+    }
+    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
   function syncGameUi() {
     if (!room) return;
     const xiangqi = room.game_type === "xiangqi";
@@ -229,22 +1181,56 @@
     const pigDice = room.game_type === "pig_dice";
     const drawGuess = room.game_type === "draw_guess";
     const blackjack = room.game_type === "blackjack";
+    const isBoardGame = !(turtleSoup || pigDice || blackjack || drawGuess);
+
     document.title = `游戏伴侣 · ${gameLabel()}`;
     document.getElementById("gameTitle").textContent = gameLabel();
-    document.getElementById("brandIcon").setAttribute(
-      "data-lucide",
-      turtleSoup ? "shell" : (pigDice ? "dice-5" : (blackjack ? "spade" : (drawGuess ? "paintbrush" : (xiangqi || othello ? "circle-dot" : (tictactoe ? "badge-x" : "grid-3x3"))))),
-    );
-    boardStage.hidden = turtleSoup || pigDice || blackjack || drawGuess;
+    const tagline = document.getElementById("gameTagline");
+    if (tagline) tagline.textContent = gameTagline();
+
+    const iconName = turtleSoup
+      ? "shell"
+      : pigDice
+      ? "dice-5"
+      : blackjack
+      ? "spade"
+      : drawGuess
+      ? "paintbrush"
+      : xiangqi || othello
+      ? "circle-dot"
+      : tictactoe
+      ? "badge-x"
+      : "grid-3x3";
+    if (iconName !== lastBrandIconName) {
+      lastBrandIconName = iconName;
+      setButtonIcon(document.querySelector(".brand-mark"), iconName, "brandIcon");
+    }
+
+    boardColumn.hidden = !isBoardGame;
+    boardStage.hidden = !isBoardGame;
     soupStage.hidden = !turtleSoup;
     diceStage.hidden = !pigDice;
     blackjackStage.hidden = !blackjack;
     drawStage.hidden = !drawGuess;
+    if (!xiangqi) hideXiangqiSeal();
+    const activeStageEl = isBoardGame
+      ? boardColumn
+      : turtleSoup
+      ? soupStage
+      : pigDice
+      ? diceStage
+      : blackjack
+      ? blackjackStage
+      : drawStage;
+    triggerStageEnter(activeStageEl);
+
+    boardColumn.classList.toggle("xiangqi-col", xiangqi);
+    boardColumn.classList.toggle("tictactoe-col", tictactoe);
     boardStage.classList.toggle("xiangqi", xiangqi);
     boardStage.classList.toggle("tictactoe", tictactoe);
     boardStage.classList.toggle("othello", othello);
-    board.width = xiangqi ? 720 : 760;
-    board.height = xiangqi ? 800 : 760;
+    resizeBoardCanvas();
+
     board.setAttribute(
       "aria-label",
       turtleSoup
@@ -259,6 +1245,7 @@
         ? "你画我猜作画区"
         : (tictactoe ? "三乘三井字棋棋盘" : othello ? "八乘八黑白棋棋盘" : "十五乘十五五子棋棋盘"),
     );
+
     const buttons = Array.from(document.querySelectorAll("[data-side]"));
     let values = [["human_black", "我先手"], ["bot_black", "Bot先手"], ["random", "随机"]];
     if (xiangqi) {
@@ -274,14 +1261,28 @@
       button.textContent = values[index][1];
       button.classList.toggle("is-active", index === 0);
     });
-    icons();
     syncDrawState();
+    updateBrushPreview();
   }
 
   function render() {
     if (!room) return;
     document.getElementById("roomId").textContent = room.room_id || "";
     document.getElementById("roomStatus").textContent = statusLabel(room.status);
+
+    const modePill = document.getElementById("gameModePill");
+    if (modePill) {
+      if (room.multiplayer_enabled && Number(room.player_capacity || 1) > 1) {
+        modePill.textContent = `多人 · ${room.player_numbers?.length || 0}/${room.player_capacity}`;
+        modePill.hidden = false;
+      } else if (room.admin_room) {
+        modePill.textContent = "管理台房间";
+        modePill.hidden = false;
+      } else {
+        modePill.hidden = true;
+      }
+    }
+
     document.getElementById("visitorLabel").textContent = room.visitor_number
       ? (room.visitor_display_name
         ? `${room.visitor_display_name}（${room.visitor_number}号）`
@@ -300,6 +1301,27 @@
       ? "提问、给线索，或和 Bot 聊天"
       : "和 Bot 说点什么";
     document.getElementById("chatSend").disabled = chatBusy;
+
+    const typing = document.getElementById("chatTyping");
+    const typingText = document.getElementById("chatTypingText");
+    const chatStatus = document.getElementById("chatStatusText");
+    const botWorking = Boolean(chatBusy || room.game?.processing || room.game?.preparing);
+    if (typing) {
+      typing.hidden = !botWorking;
+      if (botWorking && typingText) {
+        typingText.textContent = room.game?.preparing
+          ? "Bot 正在构思题目"
+          : room.game_type === "draw_guess" && room.game?.processing
+          ? "Bot 正在端详你的画作"
+          : room.game_type === "turtle_soup" && room.game?.processing
+          ? "Bot 正在核对线索"
+          : "Bot 正在组织回复";
+      }
+    }
+    if (chatStatus) {
+      chatStatus.textContent = botWorking ? "Bot 思考中…" : "实时伴游对话";
+    }
+
     const pigDice = room.game_type === "pig_dice";
     const drawGuess = room.game_type === "draw_guess";
     document.getElementById("difficulty").textContent = pigDice
@@ -314,6 +1336,7 @@
     document.getElementById("drawScoreLabel").textContent = drawGuess ? "总轮数" : turtleSoup ? "总题数" : (pigDice ? "总局数" : "平局");
     document.getElementById("botScoreLabel").textContent = drawGuess ? "未猜中" : turtleSoup ? (playerHostedSoup ? "Bot 猜中" : "放弃") : "Bot";
     if (turtleSoup || pigDice || drawGuess) document.getElementById("drawScore").textContent = room.score?.games ?? 0;
+
     renderSeat();
     renderPeople();
     renderMessages();
@@ -321,9 +1344,9 @@
     renderPigDice();
     renderBlackjack();
     renderDrawGuess();
+    renderBoardHud();
     drawBoard();
     renderTurn();
-    icons();
   }
 
   function renderSeat() {
@@ -339,6 +1362,7 @@
     const trustedText = document.getElementById("trustedIdentityText");
     const forgetIdentity = document.getElementById("forgetIdentity");
     const sideChoice = document.getElementById("sideChoice");
+
     badge.textContent = room.is_player ? "玩家席" : "观众席";
     badge.className = `seat-badge ${room.is_player ? "player" : ""}`;
     sideChoice.hidden = ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type) || !(["waiting", "setup", "finished"].includes(room.status));
@@ -362,12 +1386,14 @@
           + "绑定玩家 " + room.identity_token
         : "令牌已过期，刷新页面后重新获取";
     }
+
+    let nextMarkup = "";
     if (!room.is_player && room.admin_room) {
-      action.innerHTML = '<i data-lucide="clock-3"></i><span>等待管理员安排</span>';
+      nextMarkup = '<i data-lucide="clock-3"></i><span>等待管理员安排</span>';
       action.disabled = true;
       note.textContent = "管理员将在游戏管理台绑定玩家序号与 QQ。";
     } else if (!room.is_player) {
-      action.innerHTML = '<i data-lucide="log-in"></i><span>加入对局</span>';
+      nextMarkup = '<i data-lucide="log-in"></i><span>加入对局</span>';
       const capacity = Number(room.player_capacity || 1);
       const full = capacity > 0 && (room.player_numbers || []).length >= capacity;
       action.disabled = busy || full || identityRequired;
@@ -379,7 +1405,7 @@
         ? `玩家席 ${room.player_numbers?.length || 0} / ${capacity || "不限"}，加入后按顺序轮流操作。`
         : room.player_number ? `${room.player_number} 号正在玩家席。` : "第一个加入玩家席的人开始对局。";
     } else if (room.status === "setup") {
-      action.innerHTML = room.game_type === "turtle_soup"
+      nextMarkup = room.game_type === "turtle_soup"
         ? room.turtle_soup_mode === "player_host"
           ? '<i data-lucide="message-circle-question"></i><span>开始让 Bot 猜</span>'
           : '<i data-lucide="sparkles"></i><span>开始出题</span>'
@@ -390,39 +1416,58 @@
         : room.game_type === "blackjack"
         ? '<i data-lucide="spade"></i><span>开始发牌</span>'
         : '<i data-lucide="play"></i><span>开始新一局</span>';
-      note.textContent = room.player_confirmed ? "身份已确认。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
+      note.textContent = room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
-      action.innerHTML = room.game_type === "turtle_soup"
+      nextMarkup = room.game_type === "turtle_soup"
         ? `<i data-lucide="rotate-ccw"></i><span>${room.turtle_soup_mode === "player_host" ? "申请再出一题" : "申请再来一道"}</span>`
         : '<i data-lucide="rotate-ccw"></i><span>申请再来一局</span>';
       note.textContent = "Bot 会结合当前人格决定是否接受。";
     } else if (room.status === "rematch_pending") {
-      action.innerHTML = '<i data-lucide="loader-circle"></i><span>等待 Bot 回应</span>';
+      nextMarkup = '<i data-lucide="loader-circle"></i><span>等待 Bot 回应</span>';
       action.disabled = true;
       note.textContent = "";
     } else {
       action.hidden = true;
-      note.textContent = room.player_confirmed ? "身份已确认。" : "请先在 QQ 中绑定页面令牌。";
+      note.textContent = room.player_confirmed ? "身份已确认，祝你对局愉快。" : "请先在 QQ 中绑定页面令牌。";
+    }
+
+    if (nextMarkup && nextMarkup !== lastSeatActionMarkup) {
+      lastSeatActionMarkup = nextMarkup;
+      action.innerHTML = nextMarkup;
+      icons();
     }
   }
 
   function renderPeople() {
-    const list = document.getElementById("peopleList");
-    list.replaceChildren();
     const visitors = Array.isArray(room.visitors) ? room.visitors : [];
     document.getElementById("peopleCount").textContent = `${visitors.length} 人`;
+    const key = JSON.stringify({
+      v: visitors,
+      isPlayer: room.is_player,
+      me: room.visitor_number,
+      confirmed: room.player_confirmed,
+      inSwaps: room.incoming_swap_requests || [],
+      outSwap: Boolean(room.outgoing_swap_request),
+      cooling: Number(room.swap_cooldown_until || 0) > currentServerSeconds(),
+    });
+    if (key === lastPeopleKey) return;
+    lastPeopleKey = key;
+
+    const list = document.getElementById("peopleList");
+    list.replaceChildren();
     visitors.forEach((visitor) => {
       const chip = document.createElement("span");
-      chip.className = `person-chip ${visitor.online ? "online" : ""} ${visitor.is_player ? "player" : ""}`;
-      chip.textContent = `${visitor.display_name ? `${visitor.display_name}（${visitor.number}号）` : `${visitor.number}号`}${visitor.is_player ? " · 玩家" : ""}`;
+      chip.className = `person-chip ${visitor.online ? "online" : ""} ${visitor.is_player ? "player" : ""} ${visitor.is_current_player ? "current-turn" : ""}`;
+      const label = visitor.display_name ? `${visitor.display_name}（${visitor.number}号）` : `${visitor.number}号`;
+      chip.textContent = `${label}${visitor.is_player ? " · 玩家" : ""}`;
       if (room.multiplayer_enabled && !room.is_player && visitor.is_player) {
-        const request = document.createElement("button");
-        request.type = "button";
-        request.textContent = "申请交换";
+        const requestBtn = document.createElement("button");
+        requestBtn.type = "button";
+        requestBtn.textContent = "申请交换";
         const cooldown = Number(room.swap_cooldown_until || 0);
-        request.disabled = !room.player_confirmed || Boolean(room.outgoing_swap_request) || (cooldown && cooldown > (room.server_time || Date.now() / 1000));
-        request.addEventListener("click", () => requestSeatSwap(visitor.number));
-        chip.appendChild(request);
+        requestBtn.disabled = !room.player_confirmed || Boolean(room.outgoing_swap_request) || (cooldown && cooldown > currentServerSeconds());
+        requestBtn.addEventListener("click", () => requestSeatSwap(visitor.number));
+        chip.appendChild(requestBtn);
       }
       if (room.multiplayer_enabled && visitor.number === room.visitor_number && room.is_player) {
         (room.incoming_swap_requests || []).forEach((swap) => {
@@ -498,18 +1543,22 @@
   }
 
   function renderMessages() {
+    const messages = Array.isArray(room.messages) ? room.messages.slice(-60) : [];
+    const key = messages.map((m) => `${m.id || ""}|${m.role}|${m.message_type}|${m.content}`).join("\n");
+    if (key === lastMessagesKey) return;
+    lastMessagesKey = key;
+
     const list = document.getElementById("messages");
-    const wasNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+    const wasNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
     list.replaceChildren();
-    const messages = Array.isArray(room.messages) ? room.messages : [];
     if (!messages.length) {
       const empty = document.createElement("span");
       empty.className = "empty-message";
-      empty.textContent = "房间对话会显示在这里";
+      empty.textContent = "房间对话会显示在这里，随时可以和 Bot 聊聊局势。";
       list.appendChild(empty);
       return;
     }
-    messages.slice(-60).forEach((message) => {
+    messages.forEach((message) => {
       const role = message.role || "system";
       const item = document.createElement("article");
       item.className = `message ${role} ${message.message_type || "chat"}`;
@@ -517,7 +1566,7 @@
         const meta = document.createElement("span");
         meta.className = "message-meta";
         if (role === "bot") {
-          meta.textContent = "Bot";
+          meta.textContent = "Bot 伴侣";
         } else {
           const sender = String(message.sender_name || "匿名观众");
           meta.textContent = message.sender_number
@@ -536,11 +1585,36 @@
     if (activeRoomView === "chat") lastSeenMessageId = latestMessageId(room);
   }
 
+  /* ========================================================================
+     Game 5: 海龟汤 (Turtle Soup) — Atmospheric Mystery Dossier
+     ======================================================================== */
+  function soupVerdictMeta(entry) {
+    if (entry.pending) return { cls: "pending", label: "推理中…" };
+    if (entry.kind === "hint") return { cls: "hint", label: "线索提示" };
+    if (entry.kind === "answer") return { cls: "answer", label: "真相核验" };
+    if (entry.kind === "reverse") {
+      return {
+        cls: entry.bot_action === "guess" ? "answer" : "partial",
+        label: entry.bot_action === "guess" ? "Bot 猜答案" : "Bot 追问",
+      };
+    }
+    const map = {
+      yes: { cls: "yes", label: "是" },
+      no: { cls: "no", label: "否" },
+      partial: { cls: "partial", label: "部分正确" },
+      irrelevant: { cls: "irrelevant", label: "无关" },
+      compound: { cls: "compound", label: "一次一问" },
+    };
+    return map[entry.verdict] || { cls: "irrelevant", label: entry.response || "已回复" };
+  }
+
   function renderTurtleSoup() {
     if (room?.game_type !== "turtle_soup") return;
     const game = room.game;
     const puzzle = game?.puzzle;
     const playerHosted = game?.mode === "player_host" || room.turtle_soup_mode === "player_host";
+
+    document.getElementById("soupModeTag").textContent = playerHosted ? "玩家出题 · Bot 推理" : "Bot 出题 · 协作解谜";
     document.getElementById("soupTitle").textContent = playerHosted
       ? "玩家出题 · Bot 猜"
       : puzzle?.title || "正在准备题目";
@@ -550,14 +1624,18 @@
     document.getElementById("soupContentLevel").textContent = {
       all_ages: "全年龄", normal: "普通", unrestricted: "不限制",
     }[puzzle?.content_level || game?.content_level] || "普通";
+
     document.getElementById("soupQuestionCount").textContent = game?.question_count ?? 0;
     document.getElementById("soupHintCount").textContent = playerHosted
       ? `${room.player_numbers?.length || 0} 人`
       : `${game?.hints_used ?? 0} / ${game?.hint_limit ?? 0}`;
     document.getElementById("soupAnswerCount").textContent = game?.answer_attempts ?? 0;
+    const discovered = Number(game?.discovered_fact_count ?? 0);
+    const totalFacts = Number(game?.key_fact_count ?? 0);
     document.getElementById("soupFactCount").textContent = playerHosted
       ? game?.turn_count ?? 0
-      : `${game?.discovered_fact_count ?? 0} / ${game?.key_fact_count ?? 0}`;
+      : `${discovered} / ${totalFacts}`;
+
     const progressLabels = document.querySelectorAll(".soup-progress dt");
     if (progressLabels.length === 4) {
       progressLabels[0].textContent = playerHosted ? "Bot 提问" : "提问";
@@ -566,104 +1644,309 @@
       progressLabels[3].textContent = playerHosted ? "公开回合" : "关键事实";
     }
 
-    const turn = document.getElementById("soupTurn");
-    const remaining = room.turn_deadline
-      ? Math.max(0, Math.ceil(room.turn_deadline - Number(room.server_time || 0)))
-      : 0;
-    const currentPlayerLabel = room.current_player_name
-      ? `${room.current_player_name}（${room.current_player_number}号）`
-      : (room.current_player_number ? `${room.current_player_number}号` : "未知玩家");
-    turn.textContent = room.current_player_number
-      ? `当前轮到 ${currentPlayerLabel}${remaining ? ` · 剩余 ${remaining} 秒` : ""}${room.is_current_player ? " · 轮到你" : ""}`
-      : "等待玩家加入";
-
-    const history = document.getElementById("soupHistory");
-    history.replaceChildren();
-    const entries = Array.isArray(game?.entries) ? game.entries.slice() : [];
-    if (!entries.length) {
-      const empty = document.createElement("span");
-      empty.className = "soup-empty";
-      empty.textContent = game?.preparing ? "题目生成并校验后会显示在这里" : "还没有公开问答";
-      history.appendChild(empty);
+    const factWrap = document.getElementById("soupFactProgress");
+    if (!playerHosted && totalFacts > 0) {
+      factWrap.hidden = false;
+      const pct = Math.max(0, Math.min(100, Math.round((discovered / totalFacts) * 100)));
+      document.getElementById("soupFactPercent").textContent = `${pct}%`;
+      document.getElementById("soupFactProgressFill").style.width = `${pct}%`;
     } else {
-      entries.forEach((entry) => {
-        const item = document.createElement("article");
-        item.className = `soup-entry ${entry.kind || "question"} ${entry.pending ? "pending" : ""}`;
-        const prompt = document.createElement("p");
-        prompt.className = "prompt";
-        prompt.textContent = entry.kind === "reverse"
-          ? `${entry.player_number || "?"} 号线索/回答：${entry.prompt || ""}`
-          : entry.kind === "hint"
-          ? "玩家申请了提示"
-          : `${entry.player_number ? `${entry.player_number} 号` : "玩家"}${entry.kind === "answer" ? "猜测" : "问题"}：${entry.prompt || ""}`;
-        const response = document.createElement("p");
-        response.className = "response";
-        response.textContent = entry.kind === "reverse" && entry.pending
-          ? entry.response || "Bot 推理中"
-          : entry.kind === "reverse"
-          ? `Bot ${entry.bot_action === "guess" ? "猜测" : "提问"}：${entry.response || ""}`
-          : entry.response || "Bot 判断中";
-        item.append(prompt, response);
-        history.appendChild(item);
-      });
-      history.scrollTop = history.scrollHeight;
+      factWrap.hidden = true;
+    }
+
+    updateTurtleSoupCountdown();
+
+    // Multiplayer seats strip
+    const playerLabels = Array.isArray(room.player_labels) ? room.player_labels : [];
+    const playerNumbers = Array.isArray(room.player_numbers) ? room.player_numbers : [];
+    const seatsKey = JSON.stringify({ playerLabels, playerNumbers, current: room.current_player_number });
+    if (seatsKey !== lastSoupSeatsKey) {
+      lastSoupSeatsKey = seatsKey;
+      const seatsEl = document.getElementById("soupSeats");
+      seatsEl.replaceChildren();
+      if (playerNumbers.length > 1) {
+        seatsEl.hidden = false;
+        playerNumbers.forEach((num, idx) => {
+          const chip = document.createElement("span");
+          const isCur = num === room.current_player_number;
+          chip.className = `soup-seat-chip ${isCur ? "is-current" : ""}`;
+          chip.textContent = (playerLabels[idx] || `${num}号`) + (isCur ? " · 发言中" : "");
+          seatsEl.appendChild(chip);
+        });
+      } else {
+        seatsEl.hidden = true;
+      }
+    }
+
+    const entries = Array.isArray(game?.entries) ? game.entries.slice() : [];
+    const historyKey = JSON.stringify({ entries, preparing: Boolean(game?.preparing) });
+    if (historyKey !== lastSoupHistoryKey) {
+      lastSoupHistoryKey = historyKey;
+      const history = document.getElementById("soupHistory");
+      history.replaceChildren();
+      if (!entries.length) {
+        const empty = document.createElement("span");
+        empty.className = "soup-empty";
+        empty.textContent = game?.preparing ? "题目生成并校验后会显示在这里" : "还没有公开问答，快在右侧发起第一个问题吧。";
+        history.appendChild(empty);
+      } else {
+        entries.forEach((entry) => {
+          const verdictMeta = soupVerdictMeta(entry);
+          const item = document.createElement("article");
+          item.className = `soup-entry ${entry.kind || "question"} verdict-${verdictMeta.cls} ${entry.pending ? "pending" : ""}`;
+
+          const prompt = document.createElement("p");
+          prompt.className = "prompt";
+          prompt.textContent = entry.kind === "reverse"
+            ? `${entry.player_number || "?"} 号线索/回答：${entry.prompt || ""}`
+            : entry.kind === "hint"
+            ? "玩家申请了提示"
+            : `${entry.player_number ? `${entry.player_number} 号` : "玩家"}${entry.kind === "answer" ? "猜测" : "提问"}：${entry.prompt || ""}`;
+
+          const responseRow = document.createElement("div");
+          responseRow.className = "response-row";
+
+          const badge = document.createElement("span");
+          badge.className = `verdict-badge ${verdictMeta.cls}`;
+          badge.textContent = verdictMeta.label;
+          responseRow.appendChild(badge);
+
+          const detailText = entry.kind === "reverse" && entry.pending
+            ? entry.response || "Bot 推理中…"
+            : entry.kind === "reverse"
+            ? entry.response || ""
+            : entry.kind === "question" && entry.verdict && entry.response === verdictMeta.label
+            ? ""
+            : entry.response || "Bot 判断中…";
+
+          if (detailText) {
+            const response = document.createElement("p");
+            response.className = "response";
+            response.textContent = detailText;
+            responseRow.appendChild(response);
+          }
+
+          item.append(prompt, responseRow);
+          history.appendChild(item);
+        });
+        history.scrollTop = history.scrollHeight;
+      }
     }
 
     const solution = document.getElementById("soupSolution");
     solution.hidden = playerHosted || !puzzle?.solution;
     document.getElementById("soupSolutionText").textContent = puzzle?.solution || "";
 
+    const keyFacts = Array.isArray(puzzle?.key_facts) ? puzzle.key_facts : [];
+    const factsKey = JSON.stringify(keyFacts);
+    if (factsKey !== lastSoupFactsKey) {
+      lastSoupFactsKey = factsKey;
+      const factList = document.getElementById("soupKeyFacts");
+      factList.replaceChildren();
+      if (keyFacts.length && !solution.hidden) {
+        factList.hidden = false;
+        keyFacts.forEach((fact, idx) => {
+          const li = document.createElement("li");
+          li.textContent = `${idx + 1}. ${fact}`;
+          factList.appendChild(li);
+        });
+      } else {
+        factList.hidden = true;
+      }
+    }
   }
 
+  function updateTurtleSoupCountdown() {
+    if (room?.game_type !== "turtle_soup") return;
+    const turn = document.getElementById("soupTurn");
+    const barWrap = document.getElementById("soupTurnBar");
+    const barFill = document.getElementById("soupTurnBarFill");
+    const deadline = Number(room.turn_deadline || 0);
+    const timeout = Number(room.turn_timeout_seconds || 60);
+    const remaining = deadline ? Math.max(0, Math.ceil(deadline - currentServerSeconds())) : 0;
+    const currentPlayerLabel = room.current_player_name
+      ? `${room.current_player_name}（${room.current_player_number}号）`
+      : (room.current_player_number ? `${room.current_player_number}号` : "未知玩家");
+    turn.textContent = room.current_player_number
+      ? `当前轮到 ${currentPlayerLabel}${remaining ? ` · 剩余 ${remaining} 秒` : ""}${room.is_current_player ? " · 轮到你" : ""}`
+      : "等待玩家加入";
+    if (deadline && timeout > 0 && room.status === "active" && !room.game?.finished) {
+      const exactRem = Math.max(0, deadline - currentServerSeconds());
+      const ratio = Math.max(0, Math.min(100, (exactRem / timeout) * 100));
+      barWrap.hidden = false;
+      barFill.style.width = `${ratio}%`;
+      barFill.classList.toggle("urgent", exactRem <= 12);
+    } else {
+      barWrap.hidden = true;
+    }
+  }
+
+  /* ========================================================================
+     Game 6: 贪心骰子 (Pig Dice) — Racing Progress & Tactile 3D Die
+     ======================================================================== */
   function renderPigDice() {
     if (room?.game_type !== "pig_dice") return;
     const game = room.game;
     if (!game) renderedDiceSequence = 0;
-    document.getElementById("diceTarget").textContent = game?.target_score ?? 50;
-    document.getElementById("diceHumanScore").textContent = game?.human_score ?? 0;
-    document.getElementById("diceBotScore").textContent = game?.bot_score ?? 0;
-    document.getElementById("diceTurnTotal").textContent = game?.turn_total ?? 0;
+
+    const target = Math.max(1, Number(game?.target_score ?? 50));
+    const humanScore = Number(game?.human_score ?? 0);
+    const botScore = Number(game?.bot_score ?? 0);
+    const turnTotal = Number(game?.turn_total ?? 0);
+    const turnRolls = Number(game?.turn_rolls ?? 0);
+
+    document.getElementById("diceTarget").textContent = target;
+    document.getElementById("diceHumanScore").textContent = humanScore;
+    document.getElementById("diceBotScore").textContent = botScore;
+    document.getElementById("diceTurnTotal").textContent = turnTotal;
+    document.getElementById("diceTurnRolls").textContent = turnRolls > 0
+      ? `本回合已连掷 ${turnRolls} 次`
+      : (game?.finished ? "本局已结束" : "准备掷骰");
+    document.getElementById("dicePotCard").classList.toggle("is-hot", turnTotal >= 12);
+
+    // Update dual race bars with live pending preview segment
+    const humanPct = Math.min(100, (humanScore / target) * 100);
+    const botPct = Math.min(100, (botScore / target) * 100);
+    const humanPreviewPct = game?.turn === "human" && !game?.finished
+      ? Math.min(100, ((humanScore + turnTotal) / target) * 100)
+      : humanPct;
+    const botPreviewPct = game?.turn === "bot" && !game?.finished
+      ? Math.min(100, ((botScore + turnTotal) / target) * 100)
+      : botPct;
+
+    document.getElementById("diceHumanBar").style.width = `${humanPct}%`;
+    document.getElementById("diceHumanPreview").style.width = `${humanPreviewPct}%`;
+    document.getElementById("diceBotBar").style.width = `${botPct}%`;
+    document.getElementById("diceBotPreview").style.width = `${botPreviewPct}%`;
+
     document.getElementById("diceRisk").textContent = `Bot 风格：${{
       cautious: "稳健", balanced: "均衡", bold: "大胆",
     }[game?.risk_style] || "均衡"}`;
 
     const cube = document.getElementById("diceCube");
+    const rig = document.getElementById("diceTumbleRig");
+    const shadow = document.getElementById("diceShadow");
+    const burst = document.getElementById("diceBurstRing");
+    const table = document.getElementById("diceTable");
     const value = Number(game?.last_roll || 0);
-    cube.className = value ? `dice-cube value-${value}` : "dice-cube waiting";
+    const latestEvent = Array.isArray(game?.history) && game.history.length
+      ? game.history[game.history.length - 1]
+      : null;
+
+    cube.className = value >= 1 && value <= 6 ? `dice-cube is-face-${value}` : "dice-cube waiting";
     cube.setAttribute("aria-label", value ? `骰子点数 ${value}` : "尚未掷骰");
+
     if (game?.action_count && game.action_count !== renderedDiceSequence) {
       renderedDiceSequence = game.action_count;
-      cube.classList.add("is-rolling");
-      window.setTimeout(() => cube.classList.remove("is-rolling"), 420);
+      window.clearTimeout(diceAnimTimer);
+      rig?.classList.remove("is-rolling-a", "is-rolling-b", "is-bust");
+      shadow?.classList.remove("is-airborne");
+      burst?.classList.remove("is-bust-burst", "is-bank-burst");
+      table.classList.remove("is-bust", "is-banked");
+
+      if (latestEvent?.action === "bust") {
+        cube.classList.add("is-bust");
+        table.classList.add("is-bust");
+        SoundFX.bust();
+        if (!isLiteEffects()) {
+          void rig?.offsetWidth;
+          rig?.classList.add("is-bust");
+          burst?.classList.add("is-bust-burst");
+        }
+        diceAnimTimer = window.setTimeout(() => {
+          cube.classList.remove("is-bust");
+          rig?.classList.remove("is-bust");
+          burst?.classList.remove("is-bust-burst");
+          table.classList.remove("is-bust");
+        }, 600);
+      } else if (latestEvent?.action === "hold" || latestEvent?.action === "win") {
+        table.classList.add("is-banked");
+        SoundFX.win();
+        if (!isLiteEffects()) {
+          void burst?.offsetWidth;
+          burst?.classList.add("is-bank-burst");
+        }
+        diceAnimTimer = window.setTimeout(() => {
+          burst?.classList.remove("is-bank-burst");
+          table.classList.remove("is-banked");
+        }, 640);
+      } else {
+        SoundFX.dice();
+        if (!isLiteEffects() && rig) {
+          diceRollParity = 1 - diceRollParity;
+          void rig.offsetWidth;
+          rig.classList.add(diceRollParity ? "is-rolling-a" : "is-rolling-b");
+          shadow?.classList.add("is-airborne");
+          diceAnimTimer = window.setTimeout(() => {
+            rig.classList.remove("is-rolling-a", "is-rolling-b");
+            shadow?.classList.remove("is-airborne");
+          }, 640);
+        }
+      }
     }
 
     const status = document.getElementById("diceStatus");
-    if (!game) status.textContent = "等待开局";
-    else if (game.finished) status.textContent = game.winner === "human" ? "玩家获胜" : "Bot 获胜";
-    else if (room.status === "paused") status.textContent = "对局已暂停";
-    else status.textContent = game.turn === "human" ? "轮到玩家" : "Bot 正在掷骰";
-
-    const history = document.getElementById("diceHistory");
-    history.replaceChildren();
-    const entries = Array.isArray(game?.history) ? game.history.slice(-10).reverse() : [];
-    if (!entries.length) {
-      const empty = document.createElement("p");
-      empty.className = "dice-empty";
-      empty.textContent = "开局后，每次掷骰和存分都会记录在这里。";
-      history.appendChild(empty);
+    const tip = document.getElementById("diceTip");
+    if (!game) {
+      status.textContent = "等待开局";
+      tip.textContent = "掷出 2-6 累积本回合分数；掷出 1 则本回合清零换手。";
+    } else if (game.finished) {
+      status.textContent = game.winner === "human" ? "玩家获胜！" : "Bot 获胜";
+      tip.textContent = game.winner === "human"
+        ? `率先突破 ${target} 分目标线，胆识与时机俱佳！`
+        : "Bot 抢先冲线，点击右侧可以申请再来一局。";
+    } else if (room.status === "paused") {
+      status.textContent = "对局已暂停";
+      tip.textContent = "等待恢复对局。";
+    } else if (game.turn === "human") {
+      status.textContent = "轮到你决策";
+      tip.textContent = turnTotal > 0
+        ? `现在收手可稳拿 +${turnTotal} 分（总计 ${humanScore + turnTotal} 分），或继续掷搏更高分！`
+        : "点击「继续掷」开启本回合，看手感如何。";
     } else {
-      entries.forEach((entry) => {
-        const item = document.createElement("div");
-        item.className = `dice-event ${entry.actor || "human"} ${entry.action || "roll"}`;
-        const actor = entry.actor === "human" ? "玩家" : "Bot";
-        let text = `${actor} 掷出 ${entry.value}`;
-        if (entry.action === "bust") text = `${actor} 掷出 1，损失 ${entry.lost || 0} 分`;
-        if (entry.action === "hold") text = `${actor} 收手，存下 ${entry.banked || 0} 分`;
-        if (entry.action === "win") text = `${actor} 存下 ${entry.banked || 0} 分并获胜`;
-        if (entry.action === "resign") text = "玩家投降，本局结束";
-        item.textContent = text;
-        history.appendChild(item);
-      });
+      status.textContent = "Bot 正在掷骰…";
+      tip.textContent = "留意 Bot 本回合累计分数，看它何时收手。";
+    }
+
+    const entries = Array.isArray(game?.history) ? game.history.slice(-10).reverse() : [];
+    const histKey = JSON.stringify(entries);
+    if (histKey !== lastDiceHistoryKey) {
+      lastDiceHistoryKey = histKey;
+      const history = document.getElementById("diceHistory");
+      history.replaceChildren();
+      if (!entries.length) {
+        const empty = document.createElement("p");
+        empty.className = "dice-empty";
+        empty.textContent = "开局后，每次掷骰和存分都会记录在这里。";
+        history.appendChild(empty);
+      } else {
+        entries.forEach((entry) => {
+          const item = document.createElement("div");
+          item.className = `dice-event ${entry.actor || "human"} ${entry.action || "roll"}`;
+          const actor = entry.actor === "human" ? "玩家" : "Bot";
+          let text = `${actor} 掷出 ${entry.value} 点`;
+          let tag = `+${entry.value}`;
+          if (entry.action === "bust") {
+            text = `${actor} 掷出 1，本回合清零`;
+            tag = `-${entry.lost || 0}`;
+          } else if (entry.action === "hold") {
+            text = `${actor} 及时收手，存下 ${entry.banked || 0} 分`;
+            tag = `存 +${entry.banked || 0}`;
+          } else if (entry.action === "win") {
+            text = `${actor} 存下 ${entry.banked || 0} 分，冲线获胜！`;
+            tag = "胜出";
+          } else if (entry.action === "resign") {
+            text = "玩家投降，本局结束";
+            tag = "投降";
+          }
+          const spanText = document.createElement("span");
+          spanText.textContent = text;
+          const spanTag = document.createElement("strong");
+          spanTag.textContent = tag;
+          item.append(spanText, spanTag);
+          history.appendChild(item);
+        });
+      }
     }
 
     const canAct = Boolean(
@@ -671,127 +1954,291 @@
       && game.turn === "human" && !busy
     );
     document.getElementById("diceRollAction").disabled = !canAct;
-    document.getElementById("diceHoldAction").disabled = !canAct || !(game?.turn_total > 0);
+    document.getElementById("diceHoldAction").disabled = !canAct || !(turnTotal > 0);
+    document.getElementById("diceHoldLabel").textContent = turnTotal > 0
+      ? `收手存分 (+${turnTotal})`
+      : "收手存分";
   }
 
-  function blackjackCardNode(card, hidden = false) {
-    const node = document.createElement("span");
+  /* ========================================================================
+     Game 8: 二十一点 (Blackjack) — True 3D Flip Cards & Felt Casino Table
+     ======================================================================== */
+  function updateBlackjackCardFront(slot, card) {
+    const front = slot.querySelector(".playing-card-front");
+    if (!front || !card) return;
+    const red = card.suit === "♥" || card.suit === "♦";
+    front.className = `playing-card playing-card-front ${red ? "red" : ""}`;
+    front.setAttribute("aria-label", `${card.rank}${card.suit}`);
+    front.querySelector(".card-rank-val").textContent = card.rank;
+    front.querySelector(".card-mini-suit").textContent = card.suit;
+    front.querySelector(".card-center-suit").textContent = card.suit;
+    slot.dataset.cardKey = `${card.rank}${card.suit}`;
+  }
+
+  function blackjackCardNode(card, hidden = false, animateDeal = false) {
+    const slot = document.createElement("span");
+    slot.className = `playing-card-slot ${animateDeal && !isLiteEffects() ? "is-dealt" : ""}`;
+    slot.dataset.cardKey = hidden || !card ? "HIDDEN" : `${card.rank}${card.suit}`;
+
+    const inner = document.createElement("span");
+    inner.className = `playing-card-inner ${hidden || !card ? "is-flipped" : ""}`;
+
+    // Front face
+    const front = document.createElement("span");
     const red = card && (card.suit === "♥" || card.suit === "♦");
-    node.className = `playing-card ${hidden ? "face-down" : ""} ${red ? "red" : ""}`;
-    if (hidden || !card) {
-      node.textContent = "?";
-      node.setAttribute("aria-label", "庄家暗牌");
-      return node;
-    }
-    node.setAttribute("aria-label", `${card.rank}${card.suit}`);
+    front.className = `playing-card playing-card-front ${red ? "red" : ""}`;
+    front.setAttribute("aria-label", card ? `${card.rank}${card.suit}` : "");
+
+    const corner = document.createElement("span");
+    corner.className = "card-corner";
     const rank = document.createElement("strong");
-    rank.textContent = card.rank;
-    const suit = document.createElement("span");
-    suit.textContent = card.suit;
-    node.append(rank, suit);
-    return node;
+    rank.className = "card-rank-val";
+    rank.textContent = card ? card.rank : "";
+    const miniSuit = document.createElement("span");
+    miniSuit.className = "card-mini-suit";
+    miniSuit.textContent = card ? card.suit : "";
+    corner.append(rank, miniSuit);
+
+    const centerSuit = document.createElement("span");
+    centerSuit.className = "card-center-suit";
+    centerSuit.setAttribute("aria-hidden", "true");
+    centerSuit.textContent = card ? card.suit : "";
+
+    const sheen = document.createElement("span");
+    sheen.className = "card-sheen";
+    sheen.setAttribute("aria-hidden", "true");
+
+    front.append(corner, centerSuit, sheen);
+
+    // Back face (emerald & gilded diamond lattice)
+    const back = document.createElement("span");
+    back.className = "playing-card playing-card-back face-down";
+    back.setAttribute("aria-label", "庄家暗牌");
+    const emblem = document.createElement("span");
+    emblem.textContent = "✦";
+    back.appendChild(emblem);
+
+    inner.append(front, back);
+    slot.appendChild(inner);
+
+    if (animateDeal && !hidden && card && !isLiteEffects()) {
+      inner.classList.add("is-revealing");
+      window.setTimeout(() => inner.classList.remove("is-revealing"), 900);
+    }
+    return slot;
+  }
+
+  function syncBlackjackDealerCards(dealerList, dealerHidden) {
+    const dealerCards = document.getElementById("blackjackDealerCards");
+    const desired = dealerList.map((card) => ({ card, hidden: false }));
+    if (dealerHidden) desired.push({ card: null, hidden: true });
+
+    const existing = Array.from(dealerCards.children);
+    const sameRound = existing.length > 0
+      && desired.length >= existing.length
+      && desired[0]
+      && existing[0].dataset.cardKey === (desired[0].hidden ? "HIDDEN" : `${desired[0].card.rank}${desired[0].card.suit}`);
+
+    if (!sameRound) {
+      dealerCards.replaceChildren();
+      desired.forEach((item) => dealerCards.appendChild(blackjackCardNode(item.card, item.hidden, true)));
+      return;
+    }
+
+    desired.forEach((item, index) => {
+      const slot = existing[index];
+      if (!slot) {
+        SoundFX.card();
+        dealerCards.appendChild(blackjackCardNode(item.card, item.hidden, true));
+        return;
+      }
+      const nextKey = item.hidden ? "HIDDEN" : `${item.card.rank}${item.card.suit}`;
+      if (slot.dataset.cardKey === "HIDDEN" && !item.hidden && item.card) {
+        // True 3D hole-card reveal flip in place!
+        updateBlackjackCardFront(slot, item.card);
+        const inner = slot.querySelector(".playing-card-inner");
+        if (inner) {
+          SoundFX.card();
+          if (isLiteEffects()) {
+            inner.classList.remove("is-flipped");
+          } else {
+            window.requestAnimationFrame(() => {
+              inner.classList.remove("is-flipped");
+              inner.classList.add("is-revealing");
+              window.setTimeout(() => inner.classList.remove("is-revealing"), 920);
+            });
+          }
+        }
+      } else if (slot.dataset.cardKey !== nextKey) {
+        if (item.hidden) {
+          slot.dataset.cardKey = "HIDDEN";
+          slot.querySelector(".playing-card-inner")?.classList.add("is-flipped");
+        } else {
+          updateBlackjackCardFront(slot, item.card);
+          slot.querySelector(".playing-card-inner")?.classList.remove("is-flipped");
+        }
+      }
+    });
   }
 
   function renderBlackjack() {
     if (room?.game_type !== "blackjack") return;
     const game = room.game || {};
     document.getElementById("blackjackDifficulty").textContent = difficultyLabel(room.difficulty);
+    document.getElementById("blackjackHouseRule").textContent = room.difficulty === "hard"
+      ? "BLACKJACK 21 · 庄家软 17 补牌"
+      : "BLACKJACK 21 · 庄家 17 点停牌";
 
-    const dealerCards = document.getElementById("blackjackDealerCards");
-    dealerCards.replaceChildren();
-    (Array.isArray(game.dealer_cards) ? game.dealer_cards : []).forEach((card) => {
-      dealerCards.appendChild(blackjackCardNode(card));
-    });
-    if (game.dealer_hidden) dealerCards.appendChild(blackjackCardNode(null, true));
-    document.getElementById("blackjackDealerTotal").textContent = game.dealer_hidden
-      ? "?"
-      : String(game.dealer_total ?? "?");
-    if (game.dealer_blackjack) {
-      document.getElementById("blackjackDealerTotal").textContent += " · 21点";
+    const dealerList = Array.isArray(game.dealer_cards) ? game.dealer_cards : [];
+    const dealerKey = JSON.stringify({ cards: dealerList, hidden: Boolean(game.dealer_hidden), start: game.started_at || 0 });
+    if (dealerKey !== lastBlackjackDealerKey) {
+      lastBlackjackDealerKey = dealerKey;
+      syncBlackjackDealerCards(dealerList, Boolean(game.dealer_hidden));
     }
 
-    const resultLabels = { blackjack_win: "21点获胜", win: "赢", push: "平", loss: "输" };
+    let dealerText = game.dealer_hidden
+      ? (dealerList.length ? `${game.dealer_total ?? "?"} + ?` : "?")
+      : `${game.dealer_total ?? "?"} 点`;
+    if (!game.dealer_hidden && game.dealer_soft && !game.dealer_blackjack && Number(game.dealer_total) <= 21) {
+      dealerText = `软 ${dealerText}`;
+    }
+    if (game.dealer_blackjack) dealerText = "21 点 · Blackjack";
+    document.getElementById("blackjackDealerTotal").textContent = dealerText;
+
+    const resultLabels = { blackjack_win: "21点大胜", win: "获胜", push: "平局", loss: "惜败" };
     const statusLabels = {
-      playing: "进行中", stand: "停牌", bust: "爆牌", blackjack: "21点", surrendered: "已投降",
+      playing: "进行中", stand: "已停牌", bust: "爆牌", blackjack: "BLACKJACK", surrendered: "已投降",
     };
-    const hands = document.getElementById("blackjackHands");
-    hands.replaceChildren();
-    Object.entries(game.hands || {})
-      .sort(([left], [right]) => Number(left) - Number(right))
-      .forEach(([number, hand]) => {
+
+    const handsKey = JSON.stringify({
+      hands: game.hands || {},
+      visitor: room.visitor_number,
+      current: room.current_player_number,
+      isCur: room.is_current_player,
+      labels: room.player_labels || [],
+      start: game.started_at || 0,
+    });
+    if (handsKey !== lastBlackjackHandsKey) {
+      lastBlackjackHandsKey = handsKey;
+      const hands = document.getElementById("blackjackHands");
+      const entries = Object.entries(game.hands || {}).sort(([left], [right]) => Number(left) - Number(right));
+      const existingMap = new Map(Array.from(hands.children).map((el) => [el.dataset.handNumber, el]));
+      const sameSeats = existingMap.size === entries.length
+        && entries.every(([num]) => existingMap.has(String(num)))
+        && hands.dataset.roundStart === String(game.started_at || 0);
+
+      if (!sameSeats) {
+        hands.replaceChildren();
+        hands.dataset.roundStart = String(game.started_at || 0);
+      }
+
+      entries.forEach(([number, hand]) => {
         const own = number === String(room.visitor_number);
-        const current = room.is_current_player && number === String(room.current_player_number);
-        const item = document.createElement("article");
-        item.className = `blackjack-hand ${hand.status || "playing"} ${own ? "own" : ""} ${current ? "current" : ""}`;
-        const header = document.createElement("header");
-        const title = document.createElement("strong");
+        const current = !game.finished && game.phase === "player_turns" && number === String(room.current_player_number);
         const label = (room.player_labels || []).find((entry) => entry.includes(`${number}号`)) || `${number}号`;
-        title.textContent = own ? `${label}（你）` : label;
-        const badge = document.createElement("span");
+        const handCards = Array.isArray(hand.cards) ? hand.cards : [];
+
+        let item = sameSeats ? existingMap.get(String(number)) : null;
+        if (!item) {
+          item = document.createElement("article");
+          item.dataset.handNumber = String(number);
+          const header = document.createElement("header");
+          const title = document.createElement("strong");
+          title.className = "hand-title";
+          const badge = document.createElement("span");
+          badge.className = "hand-status";
+          header.append(title, badge);
+
+          const cards = document.createElement("div");
+          cards.className = "playing-cards";
+          handCards.forEach((card) => cards.appendChild(blackjackCardNode(card, false, true)));
+
+          const footer = document.createElement("footer");
+          const total = document.createElement("strong");
+          total.className = "hand-total";
+          footer.appendChild(total);
+
+          item.append(header, cards, footer);
+          hands.appendChild(item);
+        } else {
+          // Smart append-only card sync so existing cards never flicker on Hit
+          const cardsWrap = item.querySelector(".playing-cards");
+          const existingSlots = Array.from(cardsWrap.children);
+          if (handCards.length < existingSlots.length) {
+            cardsWrap.replaceChildren();
+            handCards.forEach((card) => cardsWrap.appendChild(blackjackCardNode(card, false, true)));
+          } else {
+            handCards.forEach((card, idx) => {
+              const slot = existingSlots[idx];
+              const key = `${card.rank}${card.suit}`;
+              if (!slot) {
+                cardsWrap.appendChild(blackjackCardNode(card, false, true));
+              } else if (slot.dataset.cardKey !== key) {
+                updateBlackjackCardFront(slot, card);
+              }
+            });
+          }
+        }
+
+        item.className = `blackjack-hand ${hand.status || "playing"} ${own ? "own" : ""} ${current ? "current" : ""}`;
+        item.querySelector(".hand-title").textContent = own ? `${label}（你）` : label;
+        const badge = item.querySelector(".hand-status");
         badge.className = `hand-status ${hand.status || "playing"}`;
         badge.textContent = statusLabels[hand.status] || "进行中";
-        header.append(title, badge);
-        const cards = document.createElement("div");
-        cards.className = "playing-cards";
-        (Array.isArray(hand.cards) ? hand.cards : []).forEach((card) => {
-          cards.appendChild(blackjackCardNode(card));
-        });
-        const footer = document.createElement("footer");
-        const total = document.createElement("strong");
-        total.textContent = `${hand.value} 点`;
-        const result = document.createElement("span");
-        result.textContent = resultLabels[hand.result] || "";
-        footer.append(total, result);
-        item.append(header, cards, footer);
-        hands.appendChild(item);
-      });
 
-    const turn = document.getElementById("blackjackTurn");
-    const remaining = room.turn_deadline
-      ? Math.max(0, Math.ceil(room.turn_deadline - Number(room.server_time || 0)))
-      : 0;
-    if (game.finished) {
-      turn.textContent = "本局已经结算";
-    } else if (game.phase === "dealer_turn") {
-      turn.textContent = "庄家已经开牌，正在按规则补牌";
-    } else {
-      const currentLabel = room.current_player_name
-        ? `${room.current_player_name}（${room.current_player_number}号）`
-        : `${room.current_player_number || "?"}号`;
-      turn.textContent = room.is_current_player
-        ? `轮到你：要牌还是停牌${remaining ? ` · 剩余 ${remaining} 秒` : ""}`
-        : `轮到 ${currentLabel}${remaining ? ` · 剩余 ${remaining} 秒` : ""}`;
+        const footer = item.querySelector("footer");
+        footer.querySelector(".hand-total").textContent = hand.soft && hand.value <= 21 && !hand.blackjack
+          ? `软 ${hand.value} 点`
+          : `${hand.value} 点`;
+        let resNode = footer.querySelector(".hand-result-pill");
+        if (hand.result) {
+          if (!resNode) {
+            resNode = document.createElement("span");
+            footer.appendChild(resNode);
+          }
+          resNode.className = `hand-result-pill ${hand.result}`;
+          resNode.textContent = resultLabels[hand.result] || "";
+        } else if (resNode) {
+          resNode.remove();
+        }
+      });
     }
 
-    const history = document.getElementById("blackjackHistory");
-    history.replaceChildren();
+    updateBlackjackCountdown();
+
     const events = Array.isArray(game.history) ? game.history.slice(-12).reverse() : [];
-    if (!events.length) {
-      const empty = document.createElement("p");
-      empty.className = "blackjack-empty";
-      empty.textContent = "发牌后，要牌、停牌和庄家补牌都会记录在这里。";
-      history.appendChild(empty);
-    } else {
-      events.forEach((entry) => {
-        const item = document.createElement("div");
-        item.className = `blackjack-event ${entry.action || ""}`;
-        let text;
-        if (entry.action === "hit") {
-          text = `${entry.number} 号要牌 ${entry.card?.rank || ""}${entry.card?.suit || ""}，${entry.value} 点`;
-        } else if (entry.action === "stand") {
-          text = `${entry.number} 号停牌，${entry.value} 点`;
-        } else if (entry.action === "surrender") {
-          text = `${entry.number} 号投降`;
-        } else if (entry.action === "dealer_hit") {
-          text = `庄家补牌 ${entry.card?.rank || ""}${entry.card?.suit || ""}，${entry.dealer_total} 点`;
-        } else if (entry.action === "settle") {
-          text = `本局结算，庄家 ${entry.dealer_total} 点`;
-        } else {
-          text = "牌局进展";
-        }
-        item.textContent = text;
-        history.appendChild(item);
-      });
+    const histKey = JSON.stringify(events);
+    if (histKey !== lastBlackjackHistoryKey) {
+      lastBlackjackHistoryKey = histKey;
+      const history = document.getElementById("blackjackHistory");
+      history.replaceChildren();
+      if (!events.length) {
+        const empty = document.createElement("p");
+        empty.className = "blackjack-empty";
+        empty.textContent = "发牌后，要牌、停牌和庄家补牌都会记录在这里。";
+        history.appendChild(empty);
+      } else {
+        events.forEach((entry) => {
+          const item = document.createElement("div");
+          item.className = `blackjack-event ${entry.action || ""}`;
+          let text;
+          if (entry.action === "hit") {
+            text = `${entry.number} 号要牌 ${entry.card?.rank || ""}${entry.card?.suit || ""}，当前 ${entry.value} 点`;
+          } else if (entry.action === "stand") {
+            text = `${entry.number} 号停牌，定格 ${entry.value} 点`;
+          } else if (entry.action === "surrender") {
+            text = `${entry.number} 号投降`;
+          } else if (entry.action === "dealer_hit") {
+            text = `庄家补牌 ${entry.card?.rank || ""}${entry.card?.suit || ""}，当前 ${entry.dealer_total} 点`;
+          } else if (entry.action === "settle") {
+            text = `本局结算，庄家最终 ${entry.dealer_total} 点`;
+          } else {
+            text = "牌局进展";
+          }
+          item.textContent = text;
+          history.appendChild(item);
+        });
+      }
     }
 
     const hand = game.hands?.[String(room.visitor_number)];
@@ -808,9 +2255,47 @@
     document.getElementById("blackjackStandAction").disabled = !canAct;
   }
 
+  function updateBlackjackCountdown() {
+    if (room?.game_type !== "blackjack") return;
+    const game = room.game || {};
+    const turn = document.getElementById("blackjackTurn");
+    const barWrap = document.getElementById("blackjackTurnBar");
+    const barFill = document.getElementById("blackjackTurnBarFill");
+    const deadline = Number(room.turn_deadline || 0);
+    const timeout = Number(room.turn_timeout_seconds || 60);
+    const remaining = deadline ? Math.max(0, Math.ceil(deadline - currentServerSeconds())) : 0;
+
+    if (game.finished) {
+      turn.textContent = "本局已经结算，可在右侧申请再来一局";
+      barWrap.hidden = true;
+    } else if (game.phase === "dealer_turn") {
+      turn.textContent = "庄家已经开牌，正在按规则补牌…";
+      barWrap.hidden = true;
+    } else if (!room.game) {
+      turn.textContent = "准备就绪，等待发牌开局";
+      barWrap.hidden = true;
+    } else {
+      const currentLabel = room.current_player_name
+        ? `${room.current_player_name}（${room.current_player_number}号）`
+        : `${room.current_player_number || "?"}号`;
+      turn.textContent = room.is_current_player
+        ? `轮到你行动：要牌还是停牌${remaining ? ` · 剩余 ${remaining} 秒` : ""}`
+        : `轮到 ${currentLabel}${remaining ? ` · 剩余 ${remaining} 秒` : ""}`;
+      if (deadline && timeout > 0 && room.status === "active") {
+        const exactRem = Math.max(0, deadline - currentServerSeconds());
+        barWrap.hidden = false;
+        barFill.style.width = `${Math.max(0, Math.min(100, (exactRem / timeout) * 100))}%`;
+        barFill.classList.toggle("urgent", exactRem <= 12);
+      } else {
+        barWrap.hidden = true;
+      }
+    }
+  }
+
   async function blackjackAction(action) {
     if (busy) return;
     busy = true;
+    SoundFX.card();
     render();
     try {
       const data = await request("POST", "blackjack/action", {
@@ -828,6 +2313,30 @@
     }
   }
 
+  /* ========================================================================
+     Game 7: 你画我猜 (Draw & Guess) — Creative Studio
+     ======================================================================== */
+  function updateBrushPreview() {
+    const preview = document.getElementById("drawWidthPreview");
+    const colorInput = document.getElementById("drawColor");
+    const widthInput = document.getElementById("drawWidth");
+    if (!preview || !colorInput || !widthInput) return;
+    const size = Math.max(3, Math.min(20, Number(widthInput.value || 6)));
+    preview.style.width = `${size}px`;
+    preview.style.height = `${size}px`;
+    preview.style.background = drawEraserActive ? "#d7d3c8" : (colorInput.value || "#1c2320");
+  }
+
+  function syncDrawSwatches(activeHex) {
+    const normalized = String(activeHex || "").toLowerCase();
+    document.querySelectorAll("[data-swatch]").forEach((btn) => {
+      btn.classList.toggle("is-active", !drawEraserActive && btn.dataset.swatch.toLowerCase() === normalized);
+    });
+    const eraserBtn = document.getElementById("drawEraser");
+    if (eraserBtn) eraserBtn.setAttribute("aria-pressed", drawEraserActive ? "true" : "false");
+    updateBrushPreview();
+  }
+
   function syncDrawState() {
     if (room?.game_type !== "draw_guess") return;
     const serverGame = room.game || {};
@@ -842,79 +2351,152 @@
     }
   }
 
+  function updateDrawCountdown() {
+    if (room?.game_type !== "draw_guess") return;
+    const game = room.game || {};
+    const pill = document.getElementById("drawTimerPill");
+    const timer = document.getElementById("drawTimer");
+    const bar = document.getElementById("drawTimerBar");
+    const totalDuration = Math.max(10, Number(game.deadline && game.started_at ? game.deadline - game.started_at : 120));
+    const remainingExact = room.status === "paused"
+      ? Number(game.remaining_seconds || 0)
+      : Math.max(0, Number(game.deadline || 0) - currentServerSeconds());
+    const remaining = Math.ceil(remainingExact);
+
+    if (!room.game) {
+      timer.textContent = "等待开始";
+      pill.className = "draw-timer-pill";
+      bar.className = "draw-timer-fill";
+      bar.style.width = "100%";
+      return;
+    }
+    if (game.finished) {
+      timer.textContent = game.solved ? "已猜中" : game.timed_out ? "已超时" : "本轮结束";
+      pill.className = "draw-timer-pill";
+      bar.className = "draw-timer-fill";
+      bar.style.width = game.solved ? "100%" : "0%";
+      return;
+    }
+
+    timer.textContent = `${remaining} 秒`;
+    const pct = Math.max(0, Math.min(100, (remainingExact / totalDuration) * 100));
+    const urgent = remaining <= 15;
+    const warning = !urgent && remaining <= 35;
+    pill.className = `draw-timer-pill ${urgent ? "is-urgent" : warning ? "is-warning" : ""}`;
+    bar.className = `draw-timer-fill ${urgent ? "is-urgent" : warning ? "is-warning" : ""}`;
+    bar.style.width = `${pct}%`;
+  }
+
   function renderDrawGuess() {
     if (room?.game_type !== "draw_guess") return;
     syncDrawState();
     const game = room.game || {};
-    const remaining = room.status === "paused"
-      ? Number(game.remaining_seconds || 0)
-      : Math.max(0, Math.ceil(Number(game.deadline || 0) - Number(room.server_time || Date.now() / 1000)));
-    document.getElementById("drawTimer").textContent = !room.game
-      ? "等待开始"
-      : game.finished
-      ? (game.solved ? "已猜中" : game.timed_out ? "已超时" : "本轮结束")
-      : `${remaining} 秒`;
-    document.getElementById("drawGuessCount").textContent = `猜测 ${game.guess_count || 0} / ${game.max_guesses || 5}`;
+    updateDrawCountdown();
+
+    const maxGuesses = Number(game.max_guesses || 5);
+    const guessCount = Number(game.guess_count || 0);
+    document.getElementById("drawGuessCount").textContent = `猜测 ${guessCount} / ${maxGuesses}`;
+
+    const dots = document.getElementById("drawGuessDots");
+    if (dots) {
+      const guesses = Array.isArray(game.guesses) ? game.guesses : [];
+      dots.replaceChildren();
+      for (let i = 0; i < maxGuesses; i += 1) {
+        const dot = document.createElement("i");
+        if (guesses[i]) dot.className = guesses[i].correct ? "solved" : "used";
+        dots.appendChild(dot);
+      }
+    }
+
     const prompt = document.getElementById("drawPrompt");
     if (game.finished && game.answer) {
-      prompt.textContent = `答案是“${game.answer}”。${game.solved ? "这轮合作成功。" : "下一轮可以换个画法。"}`;
+      prompt.textContent = `揭晓答案：「${game.answer}」。${game.solved ? "默契满分，合作成功！" : "下一轮可以换个角度来画。"}`;
     } else if (game.answer && room.is_player) {
-      prompt.textContent = `题目：${game.answer}。请把它画出来，观众和 Bot 不会看到答案。`;
+      prompt.textContent = `秘密题目：「${game.answer}」 — 请把它画出来，观众和 Bot 不会看到答案。`;
     } else if (game.processing) {
-      prompt.textContent = "Bot 正在看图，只会消耗一次猜测。";
+      prompt.textContent = "Bot 正在认真看图推理中，本次只会消耗一次猜测机会…";
     } else if (!room.game) {
-      prompt.textContent = room.is_player ? "开始后，你会在这里看到题目。" : "等待玩家开始新一轮。";
+      prompt.textContent = room.is_player ? "点击右侧「开始作画」，题目会在这里单独展示给你。" : "等待玩家开始新一轮作画。";
     } else {
-      prompt.textContent = room.is_player ? "画出题目后，点击“让 Bot 猜”；可以继续补画。" : "玩家正在作画，你可以在对话区和 Bot 聊天。";
+      prompt.textContent = room.is_player ? "画完后点击「让 Bot 猜」，猜不中时还可以继续补画细节。" : "玩家正在作画，你可以在右侧对话区和 Bot 聊聊。";
     }
+
     drawContext.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
     drawContext.fillStyle = "#fffdf8";
     drawContext.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
     drawStrokes.forEach(drawStroke);
+
     const readonly = busy || !room.is_player || room.status !== "active" || game.processing || game.finished;
     document.getElementById("drawColor").disabled = readonly;
     document.getElementById("drawWidth").disabled = readonly;
+    document.querySelectorAll("[data-swatch]").forEach((btn) => { btn.disabled = readonly; });
+    const eraserBtn = document.getElementById("drawEraser");
+    if (eraserBtn) eraserBtn.disabled = readonly;
     document.getElementById("drawUndo").disabled = readonly || !drawStrokes.length || drawSyncBusy;
     document.getElementById("drawClear").disabled = readonly || !drawStrokes.length || drawSyncBusy;
     document.getElementById("drawGuessAction").disabled = readonly || !drawStrokes.length || drawSyncBusy;
+    const guessLabel = document.getElementById("drawGuessLabel");
+    if (guessLabel) guessLabel.textContent = game.processing ? "Bot 正在看图…" : "让 Bot 猜";
+
     const overlay = document.getElementById("drawCanvasOverlay");
     overlay.hidden = !(room.status === "waiting" || room.status === "setup") || !room.is_player;
     document.getElementById("drawOverlayTitle").textContent = room.status === "waiting" ? "先加入玩家席" : "准备开始作画";
     document.getElementById("drawOverlayText").textContent = room.status === "waiting" ? "绑定身份后点击加入对局" : "点击右侧开始作画";
-    const history = document.getElementById("drawHistory");
-    history.replaceChildren();
+
     const guesses = Array.isArray(game.guesses) ? game.guesses : [];
-    if (!guesses.length) {
-      const empty = document.createElement("p");
-      empty.className = "draw-empty";
-      empty.textContent = "Bot 的每次猜测会显示在这里";
-      history.appendChild(empty);
-    } else {
-      guesses.forEach((item) => {
-        const entry = document.createElement("div");
-        entry.className = `draw-guess ${item.correct ? "correct" : "wrong"}`;
-        entry.textContent = `第 ${item.number} 次：${item.guess}${item.correct ? " · 猜中" : " · 不对"}`;
-        history.appendChild(entry);
-      });
+    const guessKey = JSON.stringify(guesses);
+    if (guessKey !== lastDrawHistoryKey) {
+      lastDrawHistoryKey = guessKey;
+      const history = document.getElementById("drawHistory");
+      history.replaceChildren();
+      if (!guesses.length) {
+        const empty = document.createElement("p");
+        empty.className = "draw-empty";
+        empty.textContent = "Bot 的每次猜测会显示在这里";
+        history.appendChild(empty);
+      } else {
+        guesses.forEach((item) => {
+          const entry = document.createElement("div");
+          entry.className = `draw-guess ${item.correct ? "correct" : "wrong"}`;
+          entry.textContent = `${item.correct ? "✓" : "✕"} 第 ${item.number} 次：${item.guess}`;
+          history.appendChild(entry);
+        });
+      }
     }
   }
 
   function drawStroke(stroke) {
     const points = Array.isArray(stroke?.points) ? stroke.points : [];
     if (!points.length) return;
+    drawContext.save();
     drawContext.beginPath();
-    drawContext.strokeStyle = stroke.color || "#202522";
-    drawContext.lineWidth = Number(stroke.width || 5);
+    drawContext.strokeStyle = stroke.color || "#1c2320";
+    drawContext.lineWidth = Number(stroke.width || 6);
     drawContext.lineCap = "round";
     drawContext.lineJoin = "round";
-    points.forEach(([x, y], index) => {
-      const px = Number(x) * drawCanvas.width;
-      const py = Number(y) * drawCanvas.height;
-      if (index === 0) drawContext.moveTo(px, py);
-      else drawContext.lineTo(px, py);
-    });
-    if (points.length === 1) drawContext.lineTo(Number(points[0][0]) * drawCanvas.width + .1, Number(points[0][1]) * drawCanvas.height + .1);
+    if (points.length === 1) {
+      const px = Number(points[0][0]) * drawCanvas.width;
+      const py = Number(points[0][1]) * drawCanvas.height;
+      drawContext.moveTo(px, py);
+      drawContext.lineTo(px + 0.1, py + 0.1);
+    } else if (points.length === 2) {
+      drawContext.moveTo(Number(points[0][0]) * drawCanvas.width, Number(points[0][1]) * drawCanvas.height);
+      drawContext.lineTo(Number(points[1][0]) * drawCanvas.width, Number(points[1][1]) * drawCanvas.height);
+    } else {
+      // Smooth quadratic curve interpolation
+      drawContext.moveTo(Number(points[0][0]) * drawCanvas.width, Number(points[0][1]) * drawCanvas.height);
+      for (let i = 1; i < points.length - 1; i += 1) {
+        const x1 = Number(points[i][0]) * drawCanvas.width;
+        const y1 = Number(points[i][1]) * drawCanvas.height;
+        const x2 = Number(points[i + 1][0]) * drawCanvas.width;
+        const y2 = Number(points[i + 1][1]) * drawCanvas.height;
+        drawContext.quadraticCurveTo(x1, y1, (x1 + x2) / 2, (y1 + y2) / 2);
+      }
+      const last = points[points.length - 1];
+      drawContext.lineTo(Number(last[0]) * drawCanvas.width, Number(last[1]) * drawCanvas.height);
+    }
     drawContext.stroke();
+    drawContext.restore();
   }
 
   function drawPoint(event) {
@@ -929,9 +2511,10 @@
     if (busy || !room?.is_player || room.status !== "active" || room.game?.processing || room.game?.finished) return;
     event.preventDefault();
     drawCanvas.setPointerCapture?.(event.pointerId);
+    const activeColor = drawEraserActive ? "#fffdf8" : (document.getElementById("drawColor").value || "#1c2320");
     activeDrawStroke = {
-      color: document.getElementById("drawColor").value || "#202522",
-      width: Number(document.getElementById("drawWidth").value || 5),
+      color: activeColor,
+      width: Number(document.getElementById("drawWidth").value || 6),
       points: [drawPoint(event)],
     };
     drawStrokes.push(activeDrawStroke);
@@ -1007,7 +2590,9 @@
       const format = drawCanvas.toDataURL("image/webp", 0.78);
       const data = await request("POST", "draw/guess", { visitor_token: visitorToken, image_data_url: format });
       setRoom(data.room);
-      showToast(data.correct ? "Bot 猜中了" : `Bot 猜：${data.guess}`);
+      if (data.correct) SoundFX.win();
+      else SoundFX.bust();
+      showToast(data.correct ? "Bot 猜中了！" : `Bot 猜：${data.guess}`);
     } catch (error) {
       try { await loadState(); } catch (_syncError) { /* polling will retry */ }
       showToast(error?.message || "Bot 暂时无法看图");
@@ -1066,15 +2651,23 @@
     }
   }
 
+  /* ========================================================================
+     Turn Card & Live Board HUD
+     ======================================================================== */
   function renderTurn() {
+    const panel = document.getElementById("turnPanel");
     const stone = document.getElementById("turnStone");
     const label = document.getElementById("turnLabel");
     stone.className = "turn-stone";
     stone.textContent = "";
+    panel.classList.remove("is-human-turn", "is-thinking");
+
     if (room.game_type === "turtle_soup") {
       stone.classList.add("o");
       stone.textContent = "?";
       const game = room.game;
+      if (game?.preparing || game?.processing) panel.classList.add("is-thinking");
+      else if (room.is_current_player && room.status === "active") panel.classList.add("is-human-turn");
       label.textContent = game?.preparing
         ? "Bot 出题中"
         : game?.processing
@@ -1091,6 +2684,8 @@
     if (room.game_type === "draw_guess") {
       stone.classList.add("o");
       stone.textContent = room.game?.solved ? "✓" : "✎";
+      if (room.game?.processing) panel.classList.add("is-thinking");
+      else if (room.is_player && room.status === "active") panel.classList.add("is-human-turn");
       label.textContent = room.game?.processing
         ? "Bot 看图中"
         : room.status === "finished"
@@ -1100,12 +2695,28 @@
     }
     if (room.game_type === "pig_dice") {
       stone.classList.add("o");
-      stone.textContent = room.game?.last_roll || "?";
+      stone.textContent = room.game?.last_roll || "⚄";
+      if (room.game?.turn === "human" && !room.game?.finished) panel.classList.add("is-human-turn");
+      else if (room.game?.turn === "bot" && !room.game?.finished) panel.classList.add("is-thinking");
       label.textContent = room.game?.finished
         ? (room.game.winner === "human" ? "玩家获胜" : "Bot 获胜")
         : room.status === "paused"
           ? "已经暂停"
           : room.game?.turn === "human" ? "玩家回合" : "Bot 回合";
+      return;
+    }
+    if (room.game_type === "blackjack") {
+      stone.classList.add("o");
+      stone.textContent = "♠";
+      if (room.game?.phase === "dealer_turn") panel.classList.add("is-thinking");
+      else if (room.is_current_player && room.status === "active" && !room.game?.finished) panel.classList.add("is-human-turn");
+      label.textContent = !room.game
+        ? statusLabel(room.status)
+        : room.game.finished
+        ? "本局已结算"
+        : room.game.phase === "dealer_turn"
+        ? "庄家补牌中"
+        : room.is_current_player ? "轮到你行动" : "等待闲家行动";
       return;
     }
     if (!room.game) {
@@ -1121,11 +2732,16 @@
     const humanTurn = room.game.turn === humanSide;
     if (pendingMove) {
       label.textContent = "Bot 思考中";
-    } else {
+      panel.classList.add("is-thinking");
+    } else if (room.game.winner || room.game.draw) {
       label.textContent = room.game.winner
         ? (room.game.winner === humanSide ? "玩家获胜" : "Bot 获胜")
-        : (room.game.draw ? "平局" : (humanTurn ? "玩家走棋" : "Bot 思考中"));
+        : "平局";
+    } else {
+      label.textContent = humanTurn ? "轮到你走棋" : "Bot 思考中";
+      panel.classList.add(humanTurn ? "is-human-turn" : "is-thinking");
     }
+
     if (xiangqi) {
       stone.classList.add(room.game.turn === "red" ? "red" : "black");
     } else if (tictactoe) {
@@ -1136,91 +2752,472 @@
       const black = Number(room.game.black_count || 0);
       const white = Number(room.game.white_count || 0);
       if (room.game.winner || room.game.draw) {
-        label.textContent = `${room.game.draw ? "平局" : room.game.winner === humanSide ? "玩家获胜" : "Bot 获胜"} · 黑 ${black} : 白 ${white}`;
+        label.textContent = `${room.game.draw ? "平局" : room.game.winner === humanSide ? "玩家获胜" : "Bot 获胜"} · ${black}:${white}`;
       } else if (pendingMove) {
-        label.textContent = `Bot 思考中 · 黑 ${black} : 白 ${white}`;
+        label.textContent = `Bot 思考中 · ${black}:${white}`;
       } else {
         const side = room.game.turn === 1 ? "黑" : "白";
-        label.textContent = `${room.game.turn === humanSide ? "玩家" : "Bot"}走${side} · 黑 ${black} : 白 ${white}${room.game.last_passed ? " · 对方跳过" : ""}`;
+        label.textContent = `${room.game.turn === humanSide ? "玩家" : "Bot"}走${side} · ${black}:${white}`;
       }
     } else {
       stone.classList.add(room.game.turn === 1 ? "black" : "white");
     }
   }
 
-  function drawBoard() {
-    if (["turtle_soup", "pig_dice", "draw_guess"].includes(room?.game_type)) return;
+  function renderBoardHud() {
+    if (!room || ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)) return;
+    const primary = document.getElementById("boardHudPrimary");
+    const secondary = document.getElementById("boardHudSecondary");
+    const othelloBal = document.getElementById("othelloBalance");
+    const game = room.game;
+
+    primary.className = "hud-pill hud-primary";
+    othelloBal.hidden = room.game_type !== "othello";
+
+    if (!game) {
+      primary.textContent = statusLabel(room.status);
+      secondary.textContent = room.is_player ? "选择先后手后即可开局" : "等待玩家入座";
+      return;
+    }
+
+    const moveCount = Number(game.move_count || 0);
+    if (room.game_type === "othello") {
+      const black = Number(game.black_count ?? 2);
+      const white = Number(game.white_count ?? 2);
+      const total = Math.max(1, black + white);
+      document.getElementById("othelloBlackCount").textContent = black;
+      document.getElementById("othelloWhiteCount").textContent = white;
+      document.getElementById("othelloBarBlack").style.width = `${(black / total) * 100}%`;
+      document.getElementById("othelloBarWhite").style.width = `${(white / total) * 100}%`;
+
+      if (game.winner || game.draw) {
+        primary.classList.add("is-win");
+        primary.textContent = game.draw ? "势均力敌 · 平局" : (game.winner === game.human_color ? "恭喜获胜！" : "Bot 胜出");
+        secondary.textContent = `终局 ${black} : ${white}`;
+      } else if (game.last_passed) {
+        primary.classList.add("is-alert");
+        primary.textContent = "对方无子可落 · 连续落子";
+        secondary.textContent = `第 ${moveCount} 手`;
+      } else {
+        primary.textContent = game.human_color === 1 ? "你执黑子" : "你执白子";
+        secondary.textContent = boardHover?.flipCount
+          ? `预计翻转 +${boardHover.flipCount} 子`
+          : `第 ${moveCount} 手 · 可落点 ${(game.legal_moves || []).length}`;
+      }
+      return;
+    }
+
+    if (room.game_type === "xiangqi") {
+      const labels = {
+        K: "帅", A: "仕", B: "相", N: "马", R: "车", C: "炮", P: "兵",
+        k: "将", a: "士", b: "象", n: "马", r: "车", c: "炮", p: "卒",
+      };
+      const inCheck = !game.winner && !game.draw && isXiangqiSideInCheck(game.board, game.turn);
+      if (game.winner || game.draw) {
+        primary.classList.add("is-win");
+        primary.textContent = game.draw ? "和棋收官" : (game.winner === game.human_side ? "絕殺获胜！" : "Bot 胜出");
+        secondary.textContent = `共 ${moveCount} 回合`;
+      } else if (inCheck) {
+        primary.classList.add("is-alert");
+        primary.textContent = game.turn === "red" ? "將軍！红方应将" : "將軍！黑方应将";
+        secondary.textContent = selectedPiece
+          ? `已选：${labels[game.board?.[selectedPiece[0]]?.[selectedPiece[1]]] || ""} · 解将走法已标出`
+          : `第 ${moveCount} 手 · 请化解将军`;
+      } else {
+        primary.textContent = game.human_side === "red" ? "你执红方" : "你执黑方";
+        if (selectedPiece) {
+          const piece = game.board?.[selectedPiece[0]]?.[selectedPiece[1]] || "";
+          secondary.textContent = `已选：${labels[piece] || piece} · 点击绿点走子或红环吃子`;
+        } else {
+          secondary.textContent = `第 ${moveCount} 手 · 点击己方棋子查看着法`;
+        }
+      }
+      return;
+    }
+
+    if (room.game_type === "tictactoe") {
+      if (game.winner || game.draw) {
+        primary.classList.add("is-win");
+        primary.textContent = game.draw ? "握手言和" : (game.winner === game.human_mark ? "三连获胜！" : "Bot 胜出");
+        secondary.textContent = `共 ${moveCount} 步`;
+      } else {
+        primary.textContent = game.human_mark === 1 ? "你执 X（先手）" : "你执 O（后手）";
+        secondary.textContent = `第 ${moveCount} 步`;
+      }
+      return;
+    }
+
+    // Gomoku
+    if (game.winner || game.draw) {
+      primary.classList.add("is-win");
+      primary.textContent = game.draw ? "满盘平局" : (game.winner === game.human_color ? "五子连珠 · 获胜！" : "Bot 五连胜出");
+      secondary.textContent = `共 ${moveCount} 手`;
+    } else {
+      primary.textContent = game.human_color === 1 ? "你执黑子" : "你执白子";
+      secondary.textContent = `第 ${moveCount} 手`;
+    }
+  }
+
+  /* ========================================================================
+     Procedural Surface Textures (cached offscreen for silky 60fps rendering)
+     ======================================================================== */
+  function getWoodTexture(key, width, height, baseColors, grainColor) {
+    if (textureCache.has(key)) return textureCache.get(key);
+    const off = document.createElement("canvas");
+    off.width = width;
+    off.height = height;
+    const g = off.getContext("2d");
+
+    const bg = g.createLinearGradient(0, 0, width * 0.85, height);
+    bg.addColorStop(0, baseColors[0]);
+    bg.addColorStop(0.48, baseColors[1]);
+    bg.addColorStop(1, baseColors[2]);
+    g.fillStyle = bg;
+    g.fillRect(0, 0, width, height);
+
+    // Subtle organic wood fibers
+    g.save();
+    for (let y = 0; y < height; y += 3) {
+      const alpha = 0.025 + Math.abs(Math.sin(y * 0.045) * Math.cos(y * 0.013)) * 0.045;
+      g.strokeStyle = grainColor.replace("ALPHA", alpha.toFixed(3));
+      g.lineWidth = 1.2 + (y % 5 === 0 ? 0.8 : 0);
+      g.beginPath();
+      const wave = Math.sin(y * 0.02) * 6;
+      g.moveTo(0, y);
+      g.bezierCurveTo(width * 0.33, y + wave, width * 0.66, y - wave * 0.8, width, y + wave * 0.4);
+      g.stroke();
+    }
+    g.restore();
+
+    // Soft studio overhead spotlight & warm edge vignette
+    const vignette = g.createRadialGradient(
+      width * 0.48, height * 0.44, width * 0.12,
+      width * 0.5, height * 0.5, width * 0.78,
+    );
+    vignette.addColorStop(0, "rgba(255, 248, 224, 0.16)");
+    vignette.addColorStop(0.68, "rgba(255, 248, 224, 0)");
+    vignette.addColorStop(1, "rgba(56, 32, 8, 0.22)");
+    g.fillStyle = vignette;
+    g.fillRect(0, 0, width, height);
+
+    textureCache.set(key, off);
+    return off;
+  }
+
+  function getFeltTexture(width, height) {
+    const key = `felt:${width}x${height}`;
+    if (textureCache.has(key)) return textureCache.get(key);
+    const off = document.createElement("canvas");
+    off.width = width;
+    off.height = height;
+    const g = off.getContext("2d");
+
+    const bg = g.createRadialGradient(
+      width * 0.46, height * 0.42, width * 0.08,
+      width * 0.5, height * 0.5, width * 0.72,
+    );
+    bg.addColorStop(0, "#238057");
+    bg.addColorStop(0.55, "#196342");
+    bg.addColorStop(1, "#0d3a26");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, width, height);
+
+    // Subtle woven felt micro-texture
+    g.strokeStyle = "rgba(255, 255, 255, 0.022)";
+    g.lineWidth = 1;
+    for (let i = 0; i < width; i += 8) {
+      g.beginPath(); g.moveTo(i, 0); g.lineTo(i, height); g.stroke();
+      g.beginPath(); g.moveTo(0, i); g.lineTo(width, i); g.stroke();
+    }
+
+    textureCache.set(key, off);
+    return off;
+  }
+
+  function roundedRectPath(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  /* ========================================================================
+     Board Dispatcher & Winning Line Helpers
+     ======================================================================== */
+  function drawBoard(now = performance.now()) {
+    if (!room || ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room?.game_type)) return;
+    animNow = now;
+    resizeBoardCanvas();
     if (room?.game_type === "xiangqi") drawXiangqi();
     else if (room?.game_type === "tictactoe") drawTicTacToe();
     else if (room?.game_type === "othello") drawOthello();
     else drawGomoku();
   }
 
+  function findGomokuWinLine(cells, winner) {
+    if (!winner || !Array.isArray(cells) || cells.length !== 15) return null;
+    const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+    for (let r = 0; r < 15; r += 1) {
+      for (let c = 0; c < 15; c += 1) {
+        if (cells[r][c] !== winner) continue;
+        for (const [dr, dc] of dirs) {
+          const line = [[r, c]];
+          let nr = r + dr;
+          let nc = c + dc;
+          while (nr >= 0 && nr < 15 && nc >= 0 && nc < 15 && cells[nr][nc] === winner) {
+            line.push([nr, nc]);
+            nr += dr;
+            nc += dc;
+          }
+          if (line.length >= 5) return [line[0], line[line.length - 1]];
+        }
+      }
+    }
+    return null;
+  }
+
+  function findTicTacToeWinLine(cells, winner) {
+    if (!winner || !Array.isArray(cells) || cells.length !== 3) return null;
+    const lines = [
+      [[0, 0], [0, 2]], [[1, 0], [1, 2]], [[2, 0], [2, 2]],
+      [[0, 0], [2, 0]], [[0, 1], [2, 1]], [[0, 2], [2, 2]],
+      [[0, 0], [2, 2]], [[0, 2], [2, 0]],
+    ];
+    for (const [start, end] of lines) {
+      const midR = (start[0] + end[0]) / 2;
+      const midC = (start[1] + end[1]) / 2;
+      if (cells[start[0]][start[1]] === winner && cells[midR][midC] === winner && cells[end[0]][end[1]] === winner) {
+        return [start, end];
+      }
+    }
+    return null;
+  }
+
+  /* ========================================================================
+     Game 4: 黑白棋 (Othello) — Velvet Emerald Tournament Board + 3D Coin Flip
+     ======================================================================== */
   function drawOthello() {
-    const size = board.width;
-    const margin = 34;
+    const now = animNow || performance.now();
+    const size = logicalBoardWidth();
+    const margin = 40;
     const cell = (size - margin * 2) / 8;
+
     context.clearRect(0, 0, size, size);
-    context.fillStyle = "#27754f";
-    context.fillRect(0, 0, size, size);
-    context.strokeStyle = "rgba(14, 51, 34, .78)";
+    context.drawImage(getFeltTexture(size, size), 0, 0, size, size);
+
+    // Subtle inlaid outer frame & coordinates
+    context.save();
+    context.strokeStyle = "rgba(240, 185, 91, 0.34)";
     context.lineWidth = 2;
+    context.strokeRect(margin - 8, margin - 8, size - (margin - 8) * 2, size - (margin - 8) * 2);
+
+    context.fillStyle = "rgba(232, 248, 239, 0.52)";
+    context.font = '600 12px "JetBrains Mono", ui-monospace, monospace';
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    const cols = "ABCDEFGH";
+    for (let i = 0; i < 8; i += 1) {
+      const pos = margin + (i + 0.5) * cell;
+      context.fillText(cols[i], pos, 18);
+      context.fillText(cols[i], pos, size - 18);
+      context.fillText(String(i + 1), 18, pos);
+      context.fillText(String(i + 1), size - 18, pos);
+    }
+
+    // Crisp grid lines
+    context.strokeStyle = "rgba(7, 34, 21, 0.68)";
+    context.lineWidth = 1.6;
     for (let index = 0; index <= 8; index += 1) {
       const position = margin + index * cell;
       context.beginPath(); context.moveTo(position, margin); context.lineTo(position, size - margin); context.stroke();
       context.beginPath(); context.moveTo(margin, position); context.lineTo(size - margin, position); context.stroke();
     }
+
+    // 4 inlaid tournament star dots
+    context.fillStyle = "rgba(240, 185, 91, 0.55)";
+    [[2, 2], [2, 6], [6, 2], [6, 6]].forEach(([r, c]) => {
+      context.beginPath();
+      context.arc(margin + c * cell, margin + r * cell, 4, 0, Math.PI * 2);
+      context.fill();
+    });
+    context.restore();
+
     const cells = (room?.game?.board || []).map((row) => row.slice());
     if (pendingMove?.kind === "othello") {
       const flips = othelloFlips(cells, pendingMove.row, pendingMove.column, pendingMove.color);
       cells[pendingMove.row][pendingMove.column] = pendingMove.color;
       flips.forEach(([row, column]) => { cells[row][column] = pendingMove.color; });
     }
-    cells.forEach((row, rowIndex) => row.forEach((color, columnIndex) => {
-      if (color) drawOthelloDisk(rowIndex, columnIndex, color, margin, cell);
-    }));
+
+    const canHover = !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
     const legal = Array.isArray(room?.game?.legal_moves) ? room.game.legal_moves : [];
-    if (!pendingMove && room.status === "active" && room.game.turn === room.game.human_color && room.is_player) {
-      legal.forEach(([row, column]) => {
+    const hoverFlips = (
+      canHover && boardHover?.kind === "othello" && Array.isArray(boardHover.flips)
+    ) ? boardHover.flips : [];
+    const hoverFlipSet = new Set(hoverFlips.map(([r, c]) => `${r},${c}`));
+
+    // Draw discs (with 3D horizontal coin-flip animation if flipping)
+    const animMap = new Map();
+    othelloFlipAnims.forEach((anim) => animMap.set(`${anim.row},${anim.col}`, anim));
+
+    cells.forEach((row, rowIndex) => row.forEach((color, columnIndex) => {
+      if (!color) return;
+      const anim = animMap.get(`${rowIndex},${columnIndex}`);
+      let renderColor = color;
+      let scaleX = 1;
+      let scaleY = 1;
+      if (anim) {
+        const rawT = (now - anim.start) / anim.duration;
+        if (rawT < 0) {
+          renderColor = anim.fromColor;
+        } else if (rawT < 1) {
+          const t = Math.max(0, Math.min(1, rawT));
+          renderColor = t < 0.5 ? anim.fromColor : anim.toColor;
+          scaleX = Math.max(0.06, Math.abs(Math.cos(t * Math.PI)));
+          scaleY = 1 + 0.12 * Math.sin(t * Math.PI);
+        }
+      }
+      drawOthelloDisk(rowIndex, columnIndex, renderColor, margin, cell, scaleX, scaleY, 1);
+
+      if (hoverFlipSet.has(`${rowIndex},${columnIndex}`)) {
+        const x = margin + (columnIndex + 0.5) * cell;
+        const y = margin + (rowIndex + 0.5) * cell;
+        context.save();
         context.beginPath();
-        context.arc(margin + (column + 0.5) * cell, margin + (row + 0.5) * cell, 5, 0, Math.PI * 2);
-        context.fillStyle = "rgba(245, 250, 246, .52)";
-        context.fill();
+        context.arc(x, y, cell * 0.42, 0, Math.PI * 2);
+        context.strokeStyle = "rgba(240, 185, 91, 0.9)";
+        context.lineWidth = 3;
+        context.setLineDash([6, 4]);
+        context.stroke();
+        context.restore();
+      }
+    }));
+
+    // Legal move indicators & hover ghost preview
+    if (canHover) {
+      legal.forEach(([row, column]) => {
+        const cx = margin + (column + 0.5) * cell;
+        const cy = margin + (row + 0.5) * cell;
+        const hovered = boardHover?.kind === "othello" && boardHover.row === row && boardHover.col === column;
+        if (hovered) {
+          drawOthelloDisk(row, column, room.game.human_color, margin, cell, 1, 1, 0.52);
+          context.save();
+          context.beginPath();
+          context.arc(cx, cy, cell * 0.43, 0, Math.PI * 2);
+          context.strokeStyle = "#f0b95b";
+          context.lineWidth = 2.5;
+          context.stroke();
+          if (hoverFlips.length) {
+            context.fillStyle = "rgba(11, 17, 22, 0.84)";
+            roundedRectPath(context, cx - 18, cy - 11, 36, 22, 11);
+            context.fill();
+            context.strokeStyle = "rgba(240, 185, 91, 0.85)";
+            context.lineWidth = 1.2;
+            context.stroke();
+            context.fillStyle = "#fde68a";
+            context.font = '700 12px "JetBrains Mono", ui-monospace, monospace';
+            context.textAlign = "center";
+            context.textBaseline = "middle";
+            context.fillText(`+${hoverFlips.length}`, cx, cy + 0.5);
+          }
+          context.restore();
+        } else {
+          context.save();
+          context.beginPath();
+          context.arc(cx, cy, cell * 0.14, 0, Math.PI * 2);
+          context.fillStyle = "rgba(236, 253, 245, 0.28)";
+          context.fill();
+          context.beginPath();
+          context.arc(cx, cy, cell * 0.24, 0, Math.PI * 2);
+          context.strokeStyle = "rgba(236, 253, 245, 0.35)";
+          context.lineWidth = 1.5;
+          context.stroke();
+          context.restore();
+        }
       });
     }
+
+    // Last move luminous gold beacon
     const lastMove = pendingMove?.kind === "othello"
       ? [pendingMove.row, pendingMove.column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove)) {
       const x = margin + (lastMove[1] + 0.5) * cell;
       const y = margin + (lastMove[0] + 0.5) * cell;
+      context.save();
       context.beginPath();
-      context.arc(x, y, cell * 0.46, 0, Math.PI * 2);
-      context.strokeStyle = "#d69c3d";
-      context.lineWidth = 4;
+      context.arc(x, y, cell * 0.44, 0, Math.PI * 2);
+      context.strokeStyle = "#f0b95b";
+      context.lineWidth = 3;
+      context.shadowColor = "rgba(240, 185, 91, 0.65)";
+      context.shadowBlur = 10;
       context.stroke();
+      context.beginPath();
+      context.arc(x, y, 4.5, 0, Math.PI * 2);
+      context.fillStyle = "#f0b95b";
+      context.fill();
+      context.restore();
     }
   }
 
-  function drawOthelloDisk(row, column, color, margin, cell) {
+  function drawOthelloDisk(row, column, color, margin, cell, scaleX = 1, scaleY = 1, alpha = 1) {
     const x = margin + (column + 0.5) * cell;
     const y = margin + (row + 0.5) * cell;
     const radius = cell * 0.39;
-    const gradient = context.createRadialGradient(x - radius * 0.3, y - radius * 0.36, radius * 0.08, x, y, radius);
+
+    context.save();
+    context.globalAlpha = alpha;
+    context.translate(x, y);
+    context.scale(scaleX, scaleY);
+
+    // Realistic cast shadow
+    context.save();
+    context.beginPath();
+    context.arc(2, 4, radius, 0, Math.PI * 2);
+    context.fillStyle = "rgba(3, 18, 11, 0.42)";
+    context.shadowColor = "rgba(3, 18, 11, 0.45)";
+    context.shadowBlur = 8;
+    context.fill();
+    context.restore();
+
+    // Subtle opposite-color 3D edge thickness lip underneath
+    context.beginPath();
+    context.arc(0, 2.2, radius, 0, Math.PI * 2);
+    context.fillStyle = color === 1 ? "#cfd7d2" : "#222926";
+    context.fill();
+
+    // Main glossy disc body
+    const gradient = context.createRadialGradient(-radius * 0.32, -radius * 0.36, radius * 0.06, 0, 0, radius);
     if (color === 1) {
-      gradient.addColorStop(0, "#555b56");
-      gradient.addColorStop(1, "#111512");
+      gradient.addColorStop(0, "#5c6661");
+      gradient.addColorStop(0.45, "#232926");
+      gradient.addColorStop(1, "#0b0e0c");
     } else {
       gradient.addColorStop(0, "#ffffff");
-      gradient.addColorStop(1, "#d8ddd8");
+      gradient.addColorStop(0.6, "#eef2ef");
+      gradient.addColorStop(1, "#c4cdc7");
     }
     context.beginPath();
-    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.arc(0, 0, radius, 0, Math.PI * 2);
     context.fillStyle = gradient;
     context.fill();
-    context.strokeStyle = color === 1 ? "#090c0a" : "#aab2ac";
-    context.lineWidth = 1.5;
+
+    // Crisp rim & recessed inner groove
+    context.strokeStyle = color === 1 ? "rgba(255, 255, 255, 0.12)" : "rgba(110, 124, 116, 0.45)";
+    context.lineWidth = 1.4;
     context.stroke();
+
+    context.beginPath();
+    context.arc(0, 0, radius * 0.78, 0, Math.PI * 2);
+    context.strokeStyle = color === 1 ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.06)";
+    context.lineWidth = 1;
+    context.stroke();
+
+    context.restore();
   }
 
   function othelloFlips(cells, row, column, color) {
@@ -1241,28 +3238,31 @@
     return flips;
   }
 
+  /* ========================================================================
+     Game 3: 井字棋 (Tic-Tac-Toe) — Glowing Geometric Architectural Grid
+     ======================================================================== */
   function drawTicTacToe() {
-    const size = board.width;
-    const inset = 58;
+    const now = animNow || performance.now();
+    const size = logicalBoardWidth();
+    const inset = 56;
     const playSize = size - inset * 2;
     const cell = playSize / 3;
+    const isLight = currentTheme === "light";
+
     context.clearRect(0, 0, size, size);
-    context.fillStyle = "#f3f0e8";
-    context.fillRect(0, 0, size, size);
-    context.strokeStyle = "#3e4a44";
-    context.lineWidth = 8;
-    context.lineCap = "round";
-    for (let index = 1; index < 3; index += 1) {
-      const position = inset + index * cell;
-      context.beginPath();
-      context.moveTo(position, inset);
-      context.lineTo(position, size - inset);
-      context.stroke();
-      context.beginPath();
-      context.moveTo(inset, position);
-      context.lineTo(size - inset, position);
-      context.stroke();
+
+    // Rich theme-aware architectural canvas backdrop
+    const bg = context.createRadialGradient(size * 0.46, size * 0.42, 40, size * 0.5, size * 0.5, size * 0.72);
+    if (isLight) {
+      bg.addColorStop(0, "#faf8f2");
+      bg.addColorStop(1, "#e7e2d5");
+    } else {
+      bg.addColorStop(0, "#172530");
+      bg.addColorStop(1, "#0c141a");
     }
+    context.fillStyle = bg;
+    context.fillRect(0, 0, size, size);
+
     const cells = (room?.game?.board || []).map((row) => row.slice());
     if (
       pendingMove?.kind === "tictactoe"
@@ -1273,90 +3273,339 @@
     const lastMove = pendingMove?.kind === "tictactoe"
       ? [pendingMove.row, pendingMove.column]
       : room?.game?.last_move;
-    if (Array.isArray(lastMove)) {
-      context.fillStyle = "rgba(33, 92, 69, .09)";
-      context.fillRect(
-        inset + lastMove[1] * cell + 10,
-        inset + lastMove[0] * cell + 10,
-        cell - 20,
-        cell - 20,
-      );
+
+    // Subtle recessed tile wells
+    for (let r = 0; r < 3; r += 1) {
+      for (let c = 0; c < 3; c += 1) {
+        const rx = inset + c * cell + 12;
+        const ry = inset + r * cell + 12;
+        const rw = cell - 24;
+        const isLast = Array.isArray(lastMove) && lastMove[0] === r && lastMove[1] === c;
+        const isHovered = boardHover?.kind === "tictactoe" && boardHover.row === r && boardHover.col === c && !cells?.[r]?.[c];
+        context.save();
+        roundedRectPath(context, rx, ry, rw, rw, 22);
+        if (isLast) {
+          context.fillStyle = isLight ? "rgba(20, 133, 93, 0.11)" : "rgba(34, 197, 139, 0.13)";
+        } else if (isHovered) {
+          context.fillStyle = isLight ? "rgba(20, 133, 93, 0.06)" : "rgba(255, 255, 255, 0.055)";
+        } else {
+          context.fillStyle = isLight ? "rgba(255, 255, 255, 0.58)" : "rgba(255, 255, 255, 0.025)";
+        }
+        context.fill();
+        context.strokeStyle = isLast
+          ? (isLight ? "rgba(20, 133, 93, 0.35)" : "rgba(34, 197, 139, 0.42)")
+          : (isLight ? "rgba(60, 74, 67, 0.08)" : "rgba(148, 198, 178, 0.09)");
+        context.lineWidth = 1.5;
+        context.stroke();
+        context.restore();
+      }
     }
+
+    // Sleek luminous grid channels
+    context.save();
+    context.strokeStyle = isLight ? "rgba(44, 64, 54, 0.34)" : "rgba(148, 198, 178, 0.32)";
+    context.lineWidth = 7;
+    context.lineCap = "round";
+    for (let index = 1; index < 3; index += 1) {
+      const position = inset + index * cell;
+      context.beginPath(); context.moveTo(position, inset + 6); context.lineTo(position, size - inset - 6); context.stroke();
+      context.beginPath(); context.moveTo(inset + 6, position); context.lineTo(size - inset - 6, position); context.stroke();
+    }
+    context.restore();
+
+    // Hover preview mark
+    const canHover = !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_mark && room.is_player;
+    if (canHover && boardHover?.kind === "tictactoe" && !cells?.[boardHover.row]?.[boardHover.col]) {
+      drawTicTacToeMark(boardHover.row, boardHover.col, room.game.human_mark, inset, cell, 1, 0.32);
+    }
+
+    // Placed X / O marks with draw-in animation
     cells.forEach((row, rowIndex) => row.forEach((mark, columnIndex) => {
-      if (mark) drawTicTacToeMark(rowIndex, columnIndex, mark, inset, cell);
+      if (!mark) return;
+      let progress = 1;
+      if (tttMarkAnim && tttMarkAnim.row === rowIndex && tttMarkAnim.col === columnIndex) {
+        progress = Math.max(0.05, Math.min(1, (now - tttMarkAnim.start) / tttMarkAnim.duration));
+      }
+      drawTicTacToeMark(rowIndex, columnIndex, mark, inset, cell, progress, 1);
     }));
+
+    // Glowing winning beam across 3-in-a-row
+    const winLine = findTicTacToeWinLine(cells, room?.game?.winner);
+    if (winLine) {
+      const [[r1, c1], [r2, c2]] = winLine;
+      const x1 = inset + (c1 + 0.5) * cell;
+      const y1 = inset + (r1 + 0.5) * cell;
+      const x2 = inset + (c2 + 0.5) * cell;
+      const y2 = inset + (r2 + 0.5) * cell;
+      const t = winBeamAnim ? Math.max(0.05, Math.min(1, (now - winBeamAnim.start) / winBeamAnim.duration)) : 1;
+      const ex = x1 + (x2 - x1) * t;
+      const ey = y1 + (y2 - y1) * t;
+
+      context.save();
+      context.lineCap = "round";
+      context.lineWidth = 14;
+      context.strokeStyle = "#f0b95b";
+      context.shadowColor = "rgba(240, 185, 91, 0.85)";
+      context.shadowBlur = 22;
+      context.beginPath();
+      context.moveTo(x1, y1);
+      context.lineTo(ex, ey);
+      context.stroke();
+      context.lineWidth = 5;
+      context.strokeStyle = "#fffbeb";
+      context.stroke();
+      context.restore();
+    }
   }
 
-  function drawTicTacToeMark(row, column, mark, inset, cell) {
+  function drawTicTacToeMark(row, column, mark, inset, cell, progress = 1, alpha = 1) {
     const centerX = inset + (column + 0.5) * cell;
     const centerY = inset + (row + 0.5) * cell;
     const radius = cell * 0.27;
-    context.lineWidth = 15;
+    const isLight = currentTheme === "light";
+
+    context.save();
+    context.globalAlpha = alpha;
+    context.lineWidth = 16;
     context.lineCap = "round";
+
     if (mark === 1) {
-      context.strokeStyle = "#a33d35";
+      const grad = context.createLinearGradient(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+      grad.addColorStop(0, isLight ? "#dc2626" : "#ff6b6b");
+      grad.addColorStop(1, isLight ? "#ea580c" : "#f59e0b");
+      context.strokeStyle = grad;
+      context.shadowColor = isLight ? "rgba(220, 38, 38, 0.28)" : "rgba(255, 107, 107, 0.55)";
+      context.shadowBlur = isLight ? 10 : 18;
+
+      const p1 = Math.min(1, progress * 2);
       context.beginPath();
       context.moveTo(centerX - radius, centerY - radius);
-      context.lineTo(centerX + radius, centerY + radius);
-      context.moveTo(centerX + radius, centerY - radius);
-      context.lineTo(centerX - radius, centerY + radius);
+      context.lineTo(centerX - radius + radius * 2 * p1, centerY - radius + radius * 2 * p1);
       context.stroke();
+
+      if (progress > 0.5) {
+        const p2 = (progress - 0.5) * 2;
+        context.beginPath();
+        context.moveTo(centerX + radius, centerY - radius);
+        context.lineTo(centerX + radius - radius * 2 * p2, centerY - radius + radius * 2 * p2);
+        context.stroke();
+      }
+      context.restore();
       return;
     }
-    context.strokeStyle = "#236a72";
+
+    const grad = context.createLinearGradient(centerX - radius, centerY - radius, centerX + radius, centerY + radius);
+    grad.addColorStop(0, isLight ? "#0d9488" : "#2dd4bf");
+    grad.addColorStop(1, isLight ? "#0284c7" : "#38bdf8");
+    context.strokeStyle = grad;
+    context.shadowColor = isLight ? "rgba(13, 148, 136, 0.26)" : "rgba(45, 212, 191, 0.55)";
+    context.shadowBlur = isLight ? 10 : 18;
     context.beginPath();
-    context.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    context.arc(centerX, centerY, radius, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * progress);
     context.stroke();
+    context.restore();
   }
 
+  /* ========================================================================
+     Game 1: 五子棋 (Gomoku) — Hon-Kaya Wood Board, 3D Stones & Winning Beam
+     ======================================================================== */
   function drawGomoku() {
-    const size = board.width;
+    const now = animNow || performance.now();
+    const size = logicalBoardWidth();
     const margin = 48;
     const gap = (size - margin * 2) / 14;
+
     context.clearRect(0, 0, size, size);
-    context.fillStyle = "#d4a85f";
-    context.fillRect(0, 0, size, size);
-    context.strokeStyle = "#5d472c";
-    context.lineWidth = 1.6;
+    const wood = getWoodTexture(
+      `gomoku:${size}`,
+      size,
+      size,
+      ["#e6c37d", "#d8aa5b", "#c79343"],
+      "rgba(96, 58, 18, ALPHA)",
+    );
+    context.drawImage(wood, 0, 0, size, size);
+
+    // Engraved coordinates & ornate double border
+    context.save();
+    context.fillStyle = "rgba(82, 54, 24, 0.65)";
+    context.font = '600 11px "JetBrains Mono", ui-monospace, monospace';
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    const cols = "ABCDEFGHIJKLMNO";
+    for (let i = 0; i < 15; i += 1) {
+      const pos = margin + i * gap;
+      context.fillText(cols[i], pos, 20);
+      context.fillText(cols[i], pos, size - 20);
+      context.fillText(String(15 - i), 20, pos);
+      context.fillText(String(15 - i), size - 20, pos);
+    }
+
+    // Grid lines
+    context.strokeStyle = "rgba(74, 49, 22, 0.85)";
+    context.lineWidth = 1.4;
     for (let index = 0; index < 15; index += 1) {
       const point = margin + index * gap;
       context.beginPath(); context.moveTo(margin, point); context.lineTo(size - margin, point); context.stroke();
       context.beginPath(); context.moveTo(point, margin); context.lineTo(point, size - margin); context.stroke();
     }
-    context.fillStyle = "#4a3823";
+
+    // Crisp emphasized outer border
+    context.strokeStyle = "rgba(62, 39, 16, 0.92)";
+    context.lineWidth = 2.6;
+    context.strokeRect(margin, margin, size - margin * 2, size - margin * 2);
+
+    // Inlaid bronze star-points (星位 & 天元)
     [[3, 3], [3, 11], [7, 7], [11, 3], [11, 11]].forEach(([row, column]) => {
+      const sx = margin + column * gap;
+      const sy = margin + row * gap;
       context.beginPath();
-      context.arc(margin + column * gap, margin + row * gap, 4, 0, Math.PI * 2);
+      context.arc(sx, sy, 5.2, 0, Math.PI * 2);
+      context.fillStyle = "#3f2912";
+      context.fill();
+      context.beginPath();
+      context.arc(sx - 1, sy - 1, 1.8, 0, Math.PI * 2);
+      context.fillStyle = "rgba(255, 228, 168, 0.55)";
       context.fill();
     });
+    context.restore();
+
     const cells = room?.game?.board || [];
+
+    // Hover ghost stone preview
+    const canHover = !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
+    if (canHover && boardHover?.kind === "gomoku" && !cells?.[boardHover.row]?.[boardHover.col]) {
+      const hx = margin + boardHover.col * gap;
+      const hy = margin + boardHover.row * gap;
+      drawGomokuStone(boardHover.row, boardHover.col, room.game.human_color, margin, gap, 0.45);
+      context.save();
+      context.beginPath();
+      context.arc(hx, hy, gap * 0.46, 0, Math.PI * 2);
+      context.strokeStyle = "rgba(34, 197, 139, 0.85)";
+      context.lineWidth = 2;
+      context.stroke();
+      context.restore();
+    }
+
+    // Render all placed stones
     cells.forEach((row, rowIndex) => row.forEach((color, columnIndex) => {
-      if (color) drawGomokuStone(rowIndex, columnIndex, color, margin, gap);
+      if (color) drawGomokuStone(rowIndex, columnIndex, color, margin, gap, 1);
     }));
     if (pendingMove?.kind === "gomoku" && !room?.game?.board?.[pendingMove.row]?.[pendingMove.column]) {
-      drawGomokuStone(pendingMove.row, pendingMove.column, pendingMove.color, margin, gap);
+      drawGomokuStone(pendingMove.row, pendingMove.column, pendingMove.color, margin, gap, 0.92);
     }
+
+    // Placement ripple wave
+    if (gomokuRipple) {
+      const t = Math.max(0, Math.min(1, (now - gomokuRipple.start) / gomokuRipple.duration));
+      const rx = margin + gomokuRipple.col * gap;
+      const ry = margin + gomokuRipple.row * gap;
+      context.save();
+      context.beginPath();
+      context.arc(rx, ry, gap * (0.42 + t * 0.72), 0, Math.PI * 2);
+      context.strokeStyle = `rgba(240, 185, 91, ${(1 - t) * 0.85})`;
+      context.lineWidth = 3 * (1 - t * 0.5);
+      context.stroke();
+      context.restore();
+    }
+
+    // Glowing last-move jewel marker
     const lastMove = pendingMove?.kind === "gomoku"
       ? [pendingMove.row, pendingMove.column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove)) {
+      const lx = margin + lastMove[1] * gap;
+      const ly = margin + lastMove[0] * gap;
+      context.save();
       context.beginPath();
-      context.arc(margin + lastMove[1] * gap, margin + lastMove[0] * gap, 5, 0, Math.PI * 2);
-      context.fillStyle = "#b8483c";
+      context.arc(lx, ly, 7.5, 0, Math.PI * 2);
+      context.strokeStyle = "rgba(240, 185, 91, 0.95)";
+      context.lineWidth = 2.2;
+      context.stroke();
+      context.beginPath();
+      context.arc(lx, ly, 4.2, 0, Math.PI * 2);
+      context.fillStyle = "#e04f44";
+      context.shadowColor = "rgba(224, 79, 68, 0.75)";
+      context.shadowBlur = 8;
       context.fill();
+      context.restore();
+    }
+
+    // Golden winning 5-in-a-row beam
+    const winLine = findGomokuWinLine(cells, room?.game?.winner);
+    if (winLine) {
+      const [[r1, c1], [r2, c2]] = winLine;
+      const x1 = margin + c1 * gap;
+      const y1 = margin + r1 * gap;
+      const x2 = margin + c2 * gap;
+      const y2 = margin + r2 * gap;
+      const t = winBeamAnim ? Math.max(0.05, Math.min(1, (now - winBeamAnim.start) / winBeamAnim.duration)) : 1;
+      context.save();
+      context.lineCap = "round";
+      context.lineWidth = 10;
+      context.strokeStyle = "rgba(240, 185, 91, 0.92)";
+      context.shadowColor = "rgba(240, 185, 91, 0.95)";
+      context.shadowBlur = 18;
+      context.beginPath();
+      context.moveTo(x1, y1);
+      context.lineTo(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t);
+      context.stroke();
+      context.lineWidth = 3.5;
+      context.strokeStyle = "#fffbeb";
+      context.stroke();
+      context.restore();
     }
   }
 
-  function drawGomokuStone(row, column, color, margin, gap) {
+  function drawGomokuStone(row, column, color, margin, gap, alpha = 1) {
+    const x = margin + column * gap;
+    const y = margin + row * gap;
+    const radius = gap * 0.43;
+
+    context.save();
+    context.globalAlpha = alpha;
+
+    // Ambient drop shadow
     context.beginPath();
-    context.arc(margin + column * gap, margin + row * gap, gap * 0.41, 0, Math.PI * 2);
-    context.fillStyle = color === 1 ? "#242724" : "#f7f8f5";
+    context.arc(x + 2.2, y + 3.4, radius, 0, Math.PI * 2);
+    context.fillStyle = "rgba(38, 22, 6, 0.34)";
     context.fill();
-    context.strokeStyle = color === 1 ? "#121412" : "#9da39e";
-    context.lineWidth = 1.5;
+
+    // 3D radial shading
+    const grad = context.createRadialGradient(
+      x - radius * 0.34, y - radius * 0.36, radius * 0.06,
+      x, y, radius,
+    );
+    if (color === 1) {
+      grad.addColorStop(0, "#5c6460");
+      grad.addColorStop(0.35, "#232826");
+      grad.addColorStop(1, "#090b0a");
+    } else {
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(0.62, "#f3f1ea");
+      grad.addColorStop(1, "#c7cac2");
+    }
+
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = grad;
+    context.fill();
+
+    context.strokeStyle = color === 1 ? "rgba(0, 0, 0, 0.75)" : "rgba(130, 134, 126, 0.55)";
+    context.lineWidth = 1.2;
     context.stroke();
+
+    // Crisp specular crescent highlight
+    context.beginPath();
+    context.arc(x - radius * 0.28, y - radius * 0.28, radius * 0.18, 0, Math.PI * 2);
+    context.fillStyle = color === 1 ? "rgba(255, 255, 255, 0.16)" : "rgba(255, 255, 255, 0.65)";
+    context.fill();
+
+    context.restore();
   }
 
+  /* ========================================================================
+     Game 2: 中国象棋 (Xiangqi) — Sculpted Rosewood & Carved Ivory Pieces
+     ======================================================================== */
   function xiangqiFlipped() {
     return room?.game?.human_side === "black";
   }
@@ -1369,18 +3618,79 @@
     return xiangqiFlipped() ? [9 - displayRow, 8 - displayColumn] : [displayRow, displayColumn];
   }
 
+  function drawXiangqiCornerMark(x, y, col) {
+    const gap = 5.5;
+    const len = 11;
+    context.beginPath();
+    if (col > 0) {
+      context.moveTo(x - gap - len, y - gap); context.lineTo(x - gap, y - gap); context.lineTo(x - gap, y - gap - len);
+      context.moveTo(x - gap - len, y + gap); context.lineTo(x - gap, y + gap); context.lineTo(x - gap, y + gap + len);
+    }
+    if (col < 8) {
+      context.moveTo(x + gap + len, y - gap); context.lineTo(x + gap, y - gap); context.lineTo(x + gap, y - gap - len);
+      context.moveTo(x + gap + len, y + gap); context.lineTo(x + gap, y + gap); context.lineTo(x + gap, y + gap + len);
+    }
+    context.stroke();
+  }
+
+  function drawCornerBrackets(cx, cy, half, color, width = 3, dashed = false) {
+    const arm = half * 0.42;
+    context.save();
+    context.strokeStyle = color;
+    context.lineWidth = width;
+    context.lineCap = "round";
+    if (dashed) context.setLineDash([4, 4]);
+    const corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+    corners.forEach(([sx, sy]) => {
+      context.beginPath();
+      context.moveTo(cx + sx * half, cy + sy * (half - arm));
+      context.lineTo(cx + sx * half, cy + sy * half);
+      context.lineTo(cx + sx * (half - arm), cy + sy * half);
+      context.stroke();
+    });
+    context.restore();
+  }
+
   function drawXiangqi() {
-    const width = board.width;
-    const height = board.height;
+    const now = animNow || performance.now();
+    const width = logicalBoardWidth();
+    const height = logicalBoardHeight();
     const marginX = 54;
     const marginY = 48;
     const gapX = (width - marginX * 2) / 8;
     const gapY = (height - marginY * 2) / 9;
+
     context.clearRect(0, 0, width, height);
-    context.fillStyle = "#d7a85d";
-    context.fillRect(0, 0, width, height);
-    context.strokeStyle = "#563c23";
-    context.lineWidth = 1.7;
+    const wood = getWoodTexture(
+      `xiangqi:${width}x${height}`,
+      width,
+      height,
+      ["#e5be79", "#d5a256", "#be873b"],
+      "rgba(90, 48, 16, ALPHA)",
+    );
+    context.drawImage(wood, 0, 0, width, height);
+
+    // Ornate double outer frame
+    context.save();
+    context.strokeStyle = "#4d2f16";
+    context.lineWidth = 3.2;
+    context.strokeRect(marginX - 11, marginY - 11, width - (marginX - 11) * 2, height - (marginY - 11) * 2);
+    context.lineWidth = 1.2;
+    context.strokeStyle = "rgba(77, 47, 22, 0.55)";
+    context.strokeRect(marginX - 5, marginY - 5, width - (marginX - 5) * 2, height - (marginY - 5) * 2);
+
+    // Subtle river band shimmer
+    const riverY = marginY + 4 * gapY;
+    const riverGrad = context.createLinearGradient(marginX, riverY, width - marginX, riverY + gapY);
+    riverGrad.addColorStop(0, "rgba(255, 245, 220, 0.16)");
+    riverGrad.addColorStop(0.5, "rgba(182, 214, 198, 0.22)");
+    riverGrad.addColorStop(1, "rgba(255, 245, 220, 0.16)");
+    context.fillStyle = riverGrad;
+    context.fillRect(marginX, riverY, width - marginX * 2, gapY);
+
+    // Grid lines
+    context.strokeStyle = "#53351c";
+    context.lineWidth = 1.65;
     for (let row = 0; row < 10; row += 1) {
       const y = marginY + row * gapY;
       context.beginPath(); context.moveTo(marginX, y); context.lineTo(width - marginX, y); context.stroke();
@@ -1398,6 +3708,8 @@
       }
       context.stroke();
     }
+
+    // Nine-palace diagonals
     [[0, 3, 2, 5], [0, 5, 2, 3], [7, 3, 9, 5], [7, 5, 9, 3]].forEach(([r1, c1, r2, c2]) => {
       const first = displayPoint(r1, c1);
       const second = displayPoint(r2, c2);
@@ -1406,80 +3718,365 @@
       context.lineTo(marginX + second[1] * gapX, marginY + second[0] * gapY);
       context.stroke();
     });
-    context.save();
-    context.fillStyle = "#654528";
-    context.font = '600 29px "Noto Serif SC", "Songti SC", serif';
+
+    // Authentic Cannon & Soldier position corner crosshairs
+    context.strokeStyle = "rgba(83, 53, 28, 0.72)";
+    context.lineWidth = 1.4;
+    [
+      [2, 1], [2, 7], [3, 0], [3, 2], [3, 4], [3, 6], [3, 8],
+      [7, 1], [7, 7], [6, 0], [6, 2], [6, 4], [6, 6], [6, 8],
+    ].forEach(([mr, mc]) => {
+      const [dr, dc] = displayPoint(mr, mc);
+      drawXiangqiCornerMark(marginX + dc * gapX, marginY + dr * gapY, dc);
+    });
+
+    // River calligraphy
+    context.fillStyle = "rgba(82, 48, 22, 0.82)";
+    context.font = '700 31px "Songti SC", "STSong", "Noto Serif CJK SC", serif';
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(xiangqiFlipped() ? "漢界" : "楚河", width * 0.29, height / 2);
-    context.fillText(xiangqiFlipped() ? "楚河" : "漢界", width * 0.71, height / 2);
+    context.fillText(xiangqiFlipped() ? "漢  界" : "楚  河", width * 0.28, height / 2);
+    context.fillText(xiangqiFlipped() ? "楚  河" : "漢  界", width * 0.72, height / 2);
     context.restore();
-
-    const legal = Array.isArray(room?.game?.legal_moves) ? room.game.legal_moves : [];
-    if (selectedPiece) {
-      legal.filter((move) => move[0] === selectedPiece[0] && move[1] === selectedPiece[1]).forEach((move) => {
-        const [row, column] = displayPoint(move[2], move[3]);
-        context.beginPath();
-        context.arc(marginX + column * gapX, marginY + row * gapY, 10, 0, Math.PI * 2);
-        context.fillStyle = "rgba(28, 104, 70, .72)";
-        context.fill();
-      });
-    }
 
     const cells = (room?.game?.board || []).map((row) => row.slice());
     if (pendingMove?.kind === "xiangqi") {
       cells[pendingMove.to_row][pendingMove.to_column] = cells[pendingMove.from_row][pendingMove.from_column];
       cells[pendingMove.from_row][pendingMove.from_column] = ".";
     }
-    cells.forEach((row, modelRow) => row.forEach((piece, modelColumn) => {
-      if (piece !== ".") drawXiangqiPiece(modelRow, modelColumn, piece, marginX, marginY, gapX, gapY);
-    }));
+
+    // Last move origin & destination corner brackets
     const lastMove = pendingMove?.kind === "xiangqi"
       ? [pendingMove.from_row, pendingMove.from_column, pendingMove.to_row, pendingMove.to_column]
       : room?.game?.last_move;
-    if (Array.isArray(lastMove)) {
-      [[lastMove[0], lastMove[1]], [lastMove[2], lastMove[3]]].forEach(([modelRow, modelColumn]) => {
-        const [row, column] = displayPoint(modelRow, modelColumn);
-        context.strokeStyle = "#b43e35";
-        context.lineWidth = 3;
-        context.strokeRect(
-          marginX + column * gapX - gapX * 0.31,
-          marginY + row * gapY - gapY * 0.31,
-          gapX * 0.62,
-          gapY * 0.62,
-        );
+    if (Array.isArray(lastMove) && lastMove.length === 4) {
+      const [fr, fc] = displayPoint(lastMove[0], lastMove[1]);
+      const [tr, tc] = displayPoint(lastMove[2], lastMove[3]);
+      drawCornerBrackets(marginX + fc * gapX, marginY + fr * gapY, gapX * 0.38, "rgba(180, 62, 53, 0.6)", 2.2, true);
+      drawCornerBrackets(marginX + tc * gapX, marginY + tr * gapY, gapX * 0.42, "#c63932", 3, false);
+    }
+
+    // Legal move targets for selected piece (split into empty move targets & enemy capture targets)
+    const legal = Array.isArray(room?.game?.legal_moves) ? room.game.legal_moves : [];
+    const selectedTargets = selectedPiece
+      ? legal.filter((move) => move[0] === selectedPiece[0] && move[1] === selectedPiece[1])
+      : [];
+    const captureSet = new Set();
+
+    selectedTargets.forEach((move) => {
+      const targetPiece = cells?.[move[2]]?.[move[3]];
+      if (targetPiece && targetPiece !== ".") {
+        captureSet.add(`${move[2]},${move[3]}`);
+        return;
+      }
+      const [row, column] = displayPoint(move[2], move[3]);
+      const tx = marginX + column * gapX;
+      const ty = marginY + row * gapY;
+      const hovered = boardHover?.kind === "xiangqi" && boardHover.row === move[2] && boardHover.col === move[3];
+      context.save();
+      context.beginPath();
+      context.arc(tx, ty, hovered ? 16 : 13, 0, Math.PI * 2);
+      context.fillStyle = hovered ? "rgba(34, 197, 139, 0.34)" : "rgba(22, 138, 92, 0.24)";
+      context.fill();
+      context.beginPath();
+      context.arc(tx, ty, hovered ? 8.5 : 7, 0, Math.PI * 2);
+      context.fillStyle = "#16a36e";
+      context.strokeStyle = "#ecfdf5";
+      context.lineWidth = 2;
+      context.fill();
+      context.stroke();
+      context.restore();
+    });
+
+    // Draw all static pieces (skip sliding piece during slide, draw it last on top)
+    const checkedSide = !room?.game?.winner && !room?.game?.draw && room?.game?.turn
+      && isXiangqiSideInCheck(cells, room.game.turn)
+      ? room.game.turn
+      : "";
+    let slidingPiece = null;
+    cells.forEach((row, modelRow) => row.forEach((piece, modelColumn) => {
+      if (piece === ".") return;
+      if (xiangqiSlide && xiangqiSlide.toRow === modelRow && xiangqiSlide.toCol === modelColumn) {
+        slidingPiece = { piece, modelRow, modelColumn };
+        return;
+      }
+      const isCaptureTarget = captureSet.has(`${modelRow},${modelColumn}`);
+      drawXiangqiPiece(modelRow, modelColumn, piece, marginX, marginY, gapX, gapY, null, isCaptureTarget, checkedSide);
+    }));
+
+    // Draw sliding piece smoothly on top
+    if (slidingPiece && xiangqiSlide) {
+      const rawT = Math.max(0, Math.min(1, (now - xiangqiSlide.start) / xiangqiSlide.duration));
+      const easeT = 1 - Math.pow(1 - rawT, 3);
+      const [fr, fc] = displayPoint(xiangqiSlide.fromRow, xiangqiSlide.fromCol);
+      const [tr, tc] = displayPoint(xiangqiSlide.toRow, xiangqiSlide.toCol);
+      const interpX = marginX + (fc + (tc - fc) * easeT) * gapX;
+      const interpY = marginY + (fr + (tr - fr) * easeT) * gapY;
+      drawXiangqiPiece(
+        slidingPiece.modelRow,
+        slidingPiece.modelColumn,
+        slidingPiece.piece,
+        marginX,
+        marginY,
+        gapX,
+        gapY,
+        [interpX, interpY],
+        false,
+        checkedSide,
+      );
+    }
+
+    // Xiangqi capture shockwave ring & radial crimson/gold sparks
+    if (xiangqiCaptureFx && !isLiteEffects()) {
+      const t = Math.max(0, Math.min(1, (now - xiangqiCaptureFx.start) / xiangqiCaptureFx.duration));
+      const [cr, cc] = displayPoint(xiangqiCaptureFx.row, xiangqiCaptureFx.col);
+      const cx = marginX + cc * gapX;
+      const cy = marginY + cr * gapY;
+      const easeOut = 1 - Math.pow(1 - t, 3);
+      const alpha = Math.max(0, 1 - t);
+
+      context.save();
+      // Brief center golden flash
+      if (t < 0.35) {
+        const flashAlpha = (1 - t / 0.35) * 0.52;
+        const flashGrad = context.createRadialGradient(cx, cy, 4, cx, cy, gapX * 0.72);
+        flashGrad.addColorStop(0, `rgba(255, 236, 179, ${flashAlpha})`);
+        flashGrad.addColorStop(0.55, `rgba(239, 68, 68, ${flashAlpha * 0.7})`);
+        flashGrad.addColorStop(1, "rgba(239, 68, 68, 0)");
+        context.fillStyle = flashGrad;
+        context.beginPath();
+        context.arc(cx, cy, gapX * 0.72, 0, Math.PI * 2);
+        context.fill();
+      }
+      // Primary crimson shockwave ring
+      context.beginPath();
+      context.arc(cx, cy, gapX * (0.28 + easeOut * (xiangqiCaptureFx.major ? 0.92 : 0.74)), 0, Math.PI * 2);
+      context.strokeStyle = `rgba(239, 68, 68, ${alpha * 0.92})`;
+      context.lineWidth = 4.5 * (1 - t * 0.55);
+      context.shadowColor = "rgba(239, 68, 68, 0.75)";
+      context.shadowBlur = 12;
+      context.stroke();
+      // Secondary gilded ring
+      context.beginPath();
+      context.arc(cx, cy, gapX * (0.18 + easeOut * 0.56), 0, Math.PI * 2);
+      context.strokeStyle = `rgba(240, 185, 91, ${alpha * 0.9})`;
+      context.lineWidth = 2.4 * (1 - t * 0.4);
+      context.stroke();
+      // Radial sparks
+      context.lineCap = "round";
+      xiangqiCaptureFx.sparks.forEach((sp) => {
+        const dist = easeOut * sp.speed;
+        const x1 = cx + Math.cos(sp.angle) * dist;
+        const y1 = cy + Math.sin(sp.angle) * dist;
+        const x2 = cx + Math.cos(sp.angle) * (dist + sp.len * (1 - t * 0.6));
+        const y2 = cy + Math.sin(sp.angle) * (dist + sp.len * (1 - t * 0.6));
+        context.strokeStyle = sp.gold
+          ? `rgba(253, 224, 71, ${alpha})`
+          : `rgba(248, 113, 113, ${alpha})`;
+        context.lineWidth = sp.gold ? 2.6 : 2.2;
+        context.beginPath();
+        context.moveTo(x1, y1);
+        context.lineTo(x2, y2);
+        context.stroke();
       });
+      context.restore();
     }
   }
 
-  function drawXiangqiPiece(modelRow, modelColumn, piece, marginX, marginY, gapX, gapY) {
+  function drawXiangqiPiece(modelRow, modelColumn, piece, marginX, marginY, gapX, gapY, overrideXY = null, isCaptureTarget = false, checkedSide = "") {
     const [row, column] = displayPoint(modelRow, modelColumn);
-    const x = marginX + column * gapX;
-    const y = marginY + row * gapY;
+    const isSelected = selectedPiece?.[0] === modelRow && selectedPiece?.[1] === modelColumn;
+    const isHovered = boardHover?.kind === "xiangqi" && boardHover.row === modelRow && boardHover.col === modelColumn;
+    const baseX = overrideXY ? overrideXY[0] : marginX + column * gapX;
+    const baseY = overrideXY ? overrideXY[1] : marginY + row * gapY;
+    const lift = isSelected ? -4 : (overrideXY ? -2 : 0);
+    const x = baseX;
+    const y = baseY + lift;
+    const radius = Math.min(gapX, gapY) * 0.415;
     const red = piece === piece.toUpperCase();
     const labels = {
       K: "帅", A: "仕", B: "相", N: "马", R: "车", C: "炮", P: "兵",
       k: "将", a: "士", b: "象", n: "马", r: "车", c: "炮", p: "卒",
     };
+
+    context.save();
+
+    // Check danger crimson halo or Victory/Checkmate halo on Generals
+    const isCheckedGeneral = (checkedSide === "red" && piece === "K")
+      || (checkedSide === "black" && piece === "k");
+    if (isCheckedGeneral) {
+      context.beginPath();
+      context.arc(x, y, radius + 7, 0, Math.PI * 2);
+      context.strokeStyle = "#ef4444";
+      context.lineWidth = 4.2;
+      context.shadowColor = "rgba(239, 68, 68, 0.92)";
+      context.shadowBlur = 18;
+      context.stroke();
+      context.shadowBlur = 0;
+    } else if (room?.game?.winner && (piece === "K" || piece === "k")) {
+      const isWinningGeneral = (room.game.winner === "red" && piece === "K")
+        || (room.game.winner === "black" && piece === "k");
+      context.beginPath();
+      context.arc(x, y, radius + 6, 0, Math.PI * 2);
+      context.strokeStyle = isWinningGeneral ? "#f0b95b" : "#ef4444";
+      context.lineWidth = 4;
+      context.shadowColor = isWinningGeneral ? "rgba(240, 185, 91, 0.85)" : "rgba(239, 68, 68, 0.85)";
+      context.shadowBlur = 16;
+      context.stroke();
+      context.shadowBlur = 0;
+    }
+
+    // Cast shadow
     context.beginPath();
-    context.arc(x, y, Math.min(gapX, gapY) * 0.39, 0, Math.PI * 2);
-    context.fillStyle = "#f1d49a";
+    context.arc(baseX + 2.5, baseY + (isSelected ? 7.5 : 4.2), radius, 0, Math.PI * 2);
+    context.fillStyle = isSelected ? "rgba(28, 16, 4, 0.44)" : "rgba(38, 22, 6, 0.34)";
     context.fill();
-    context.strokeStyle = red ? "#a3332e" : "#242724";
-    context.lineWidth = 2.5;
+
+    // 3D wooden base lip
+    context.beginPath();
+    context.arc(x, y + 3, radius, 0, Math.PI * 2);
+    context.fillStyle = "#b98a47";
+    context.fill();
+
+    // Ivory-wood carved piece face
+    const face = context.createRadialGradient(x - radius * 0.3, y - radius * 0.32, radius * 0.08, x, y, radius);
+    face.addColorStop(0, "#fff8e7");
+    face.addColorStop(0.65, "#f3dba8");
+    face.addColorStop(1, "#d9b16e");
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = face;
+    context.fill();
+
+    const inkColor = red ? "#b02626" : "#1c2824";
+
+    // Outer beveled rim + concentric engraved inner ring
+    context.strokeStyle = "#8d6229";
+    context.lineWidth = 1.6;
     context.stroke();
-    context.fillStyle = red ? "#a3332e" : "#242724";
-    context.font = `700 ${Math.floor(Math.min(gapX, gapY) * 0.43)}px "Noto Serif SC", "Songti SC", serif`;
+
+    context.beginPath();
+    context.arc(x, y, radius * 0.82, 0, Math.PI * 2);
+    context.strokeStyle = inkColor;
+    context.lineWidth = 2;
+    context.stroke();
+
+    context.beginPath();
+    context.arc(x, y, radius * 0.72, 0, Math.PI * 2);
+    context.strokeStyle = red ? "rgba(176, 38, 38, 0.3)" : "rgba(28, 40, 36, 0.25)";
+    context.lineWidth = 0.9;
+    context.stroke();
+
+    // Carved calligraphy text with subtle highlight emboss
+    const fontSize = Math.floor(Math.min(gapX, gapY) * 0.46);
+    context.font = `700 ${fontSize}px "Songti SC", "STSong", "Noto Serif CJK SC", serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
+    context.fillStyle = "rgba(255, 252, 240, 0.65)";
+    context.fillText(labels[piece] || piece, x + 0.8, y + 2);
+    context.fillStyle = inkColor;
     context.fillText(labels[piece] || piece, x, y + 1);
-    if (selectedPiece?.[0] === modelRow && selectedPiece?.[1] === modelColumn) {
-      context.strokeStyle = "#176347";
-      context.lineWidth = 4;
+
+    // Selection glowing emerald-gold aura
+    if (isSelected) {
+      context.beginPath();
+      context.arc(x, y, radius + 3.5, 0, Math.PI * 2);
+      context.strokeStyle = "#22c58b";
+      context.lineWidth = 3.5;
+      context.shadowColor = "rgba(34, 197, 139, 0.78)";
+      context.shadowBlur = 14;
       context.stroke();
+    } else if (isCaptureTarget) {
+      context.beginPath();
+      context.arc(x, y, radius + 4, 0, Math.PI * 2);
+      context.strokeStyle = "#ef4444";
+      context.lineWidth = 3.6;
+      context.setLineDash([7, 4]);
+      context.shadowColor = "rgba(239, 68, 68, 0.75)";
+      context.shadowBlur = 12;
+      context.stroke();
+    } else if (isHovered && !busy && room?.is_player && room?.status === "active") {
+      context.beginPath();
+      context.arc(x, y, radius + 2.5, 0, Math.PI * 2);
+      context.strokeStyle = "rgba(240, 185, 91, 0.8)";
+      context.lineWidth = 2.2;
+      context.stroke();
+    }
+
+    context.restore();
+  }
+
+  /* ========================================================================
+     Board Pointer Hover Tracking
+     ======================================================================== */
+  function handleBoardPointerMove(event) {
+    if (!room?.game || room.status !== "active" || !room.is_player || busy) {
+      if (boardHover) { boardHover = null; drawBoard(); renderBoardHud(); }
+      return;
+    }
+    const rect = board.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const x = (event.clientX - rect.left) * (logicalBoardWidth() / rect.width);
+    const y = (event.clientY - rect.top) * (logicalBoardHeight() / rect.height);
+    let nextHover = null;
+
+    if (room.game_type === "gomoku" && room.game.turn === room.game.human_color) {
+      const margin = 48;
+      const gap = (logicalBoardWidth() - margin * 2) / 14;
+      const col = Math.round((x - margin) / gap);
+      const row = Math.round((y - margin) / gap);
+      if (row >= 0 && row <= 14 && col >= 0 && col <= 14 && !room.game.board?.[row]?.[col]) {
+        nextHover = { kind: "gomoku", row, col };
+      }
+    } else if (room.game_type === "othello" && room.game.turn === room.game.human_color) {
+      const margin = 40;
+      const cell = (logicalBoardWidth() - margin * 2) / 8;
+      const col = Math.floor((x - margin) / cell);
+      const row = Math.floor((y - margin) / cell);
+      const legal = Array.isArray(room.game.legal_moves) ? room.game.legal_moves : [];
+      if (legal.some(([lr, lc]) => lr === row && lc === col)) {
+        const flips = othelloFlips(room.game.board || [], row, col, room.game.human_color);
+        nextHover = { kind: "othello", row, col, flips, flipCount: flips.length };
+      }
+    } else if (room.game_type === "tictactoe" && room.game.turn === room.game.human_mark) {
+      const inset = 56;
+      const cell = (logicalBoardWidth() - inset * 2) / 3;
+      const col = Math.floor((x - inset) / cell);
+      const row = Math.floor((y - inset) / cell);
+      if (row >= 0 && row <= 2 && col >= 0 && col <= 2 && !room.game.board?.[row]?.[col]) {
+        nextHover = { kind: "tictactoe", row, col };
+      }
+    } else if (room.game_type === "xiangqi" && room.game.turn === room.game.human_side) {
+      const marginX = 54;
+      const marginY = 48;
+      const gapX = (logicalBoardWidth() - marginX * 2) / 8;
+      const gapY = (logicalBoardHeight() - marginY * 2) / 9;
+      const dc = Math.round((x - marginX) / gapX);
+      const dr = Math.round((y - marginY) / gapY);
+      if (dr >= 0 && dr <= 9 && dc >= 0 && dc <= 8) {
+        const [row, col] = modelPoint(dr, dc);
+        nextHover = { kind: "xiangqi", row, col };
+      }
+    }
+
+    const changed = JSON.stringify(nextHover) !== JSON.stringify(boardHover);
+    if (changed) {
+      boardHover = nextHover;
+      drawBoard();
+      if (room.game_type === "othello") renderBoardHud();
     }
   }
 
+  function handleBoardPointerLeave() {
+    if (!boardHover) return;
+    boardHover = null;
+    drawBoard();
+    if (room?.game_type === "othello") renderBoardHud();
+  }
+
+  /* ========================================================================
+     Seat Actions & Move Submission (Preserving Optimistic Rendering Contracts)
+     ======================================================================== */
   async function seatAction() {
     if (busy || !room) return;
     busy = true;
@@ -1513,12 +4110,12 @@
   async function moveOthello(event) {
     if (room.game.turn !== room.game.human_color) return;
     const rect = board.getBoundingClientRect();
-    const scaleX = board.width / rect.width;
-    const scaleY = board.height / rect.height;
+    const scaleX = logicalBoardWidth() / rect.width;
+    const scaleY = logicalBoardHeight() / rect.height;
     const x = (event.clientX - rect.left) * scaleX;
     const y = (event.clientY - rect.top) * scaleY;
-    const margin = 34;
-    const cell = (board.width - margin * 2) / 8;
+    const margin = 40;
+    const cell = (logicalBoardWidth() - margin * 2) / 8;
     const column = Math.floor((x - margin) / cell);
     const row = Math.floor((y - margin) / cell);
     if (row < 0 || row > 7 || column < 0 || column > 7) return;
@@ -1528,6 +4125,8 @@
       return;
     }
     busy = true;
+    boardHover = null;
+    SoundFX.flip();
     pendingMove = { kind: "othello", row, column, color: room.game.human_color };
     render();
     try {
@@ -1548,12 +4147,12 @@
   async function moveTicTacToe(event) {
     if (room.game.turn !== room.game.human_mark) return;
     const rect = board.getBoundingClientRect();
-    const scaleX = board.width / rect.width;
-    const scaleY = board.height / rect.height;
+    const scaleX = logicalBoardWidth() / rect.width;
+    const scaleY = logicalBoardHeight() / rect.height;
     const x = (event.clientX - rect.left) * scaleX;
     const y = (event.clientY - rect.top) * scaleY;
-    const inset = 58;
-    const cell = (board.width - inset * 2) / 3;
+    const inset = 56;
+    const cell = (logicalBoardWidth() - inset * 2) / 3;
     const column = Math.floor((x - inset) / cell);
     const row = Math.floor((y - inset) / cell);
     if (row < 0 || row > 2 || column < 0 || column > 2) return;
@@ -1562,6 +4161,8 @@
       return;
     }
     busy = true;
+    boardHover = null;
+    SoundFX.chime();
     pendingMove = { kind: "tictactoe", row, column, mark: room.game.human_mark };
     render();
     try {
@@ -1582,11 +4183,11 @@
   async function moveGomoku(event) {
     if (room.game.turn !== room.game.human_color) return;
     const rect = board.getBoundingClientRect();
-    const scale = board.width / rect.width;
+    const scale = logicalBoardWidth() / rect.width;
     const x = (event.clientX - rect.left) * scale;
     const y = (event.clientY - rect.top) * scale;
     const margin = 48;
-    const gap = (board.width - margin * 2) / 14;
+    const gap = (logicalBoardWidth() - margin * 2) / 14;
     const column = Math.round((x - margin) / gap);
     const row = Math.round((y - margin) / gap);
     if (row < 0 || row > 14 || column < 0 || column > 14) return;
@@ -1595,6 +4196,8 @@
       return;
     }
     busy = true;
+    boardHover = null;
+    SoundFX.wood();
     pendingMove = { kind: "gomoku", row, column, color: room.game.human_color };
     render();
     try {
@@ -1615,14 +4218,14 @@
   async function moveXiangqi(event) {
     if (room.game.turn !== room.game.human_side) return;
     const rect = board.getBoundingClientRect();
-    const scaleX = board.width / rect.width;
-    const scaleY = board.height / rect.height;
+    const scaleX = logicalBoardWidth() / rect.width;
+    const scaleY = logicalBoardHeight() / rect.height;
     const x = (event.clientX - rect.left) * scaleX;
     const y = (event.clientY - rect.top) * scaleY;
     const marginX = 54;
     const marginY = 48;
-    const gapX = (board.width - marginX * 2) / 8;
-    const gapY = (board.height - marginY * 2) / 9;
+    const gapX = (logicalBoardWidth() - marginX * 2) / 8;
+    const gapY = (logicalBoardHeight() - marginY * 2) / 9;
     const displayColumn = Math.round((x - marginX) / gapX);
     const displayRow = Math.round((y - marginY) / gapY);
     if (displayRow < 0 || displayRow > 9 || displayColumn < 0 || displayColumn > 8) return;
@@ -1635,13 +4238,30 @@
       ));
       if (move) {
         busy = true;
+        boardHover = null;
+        const capturedTarget = room.game.board?.[move[2]]?.[move[3]];
+        if (capturedTarget && capturedTarget !== ".") {
+          SoundFX.capture();
+          const major = ["r", "c", "n"].includes(String(capturedTarget).toLowerCase());
+          spawnXiangqiCaptureFx(move[2], move[3], major);
+        } else {
+          SoundFX.wood();
+        }
         pendingMove = {
           kind: "xiangqi", from_row: move[0], from_column: move[1], to_row: move[2], to_column: move[3],
         };
         selectedPiece = null;
         render();
         try {
+          const submittedMove = pendingMove;
           const data = await request("POST", "move", { visitor_token: visitorToken, ...pendingMove });
+          if (Array.isArray(prevBoardSnapshot) && submittedMove?.kind === "xiangqi") {
+            const movedPiece = prevBoardSnapshot[submittedMove.from_row]?.[submittedMove.from_column];
+            if (movedPiece && movedPiece !== ".") {
+              prevBoardSnapshot[submittedMove.to_row][submittedMove.to_column] = movedPiece;
+              prevBoardSnapshot[submittedMove.from_row][submittedMove.from_column] = ".";
+            }
+          }
           pendingMove = null;
           setRoom(data.room);
           render();
@@ -1658,9 +4278,35 @@
     }
     const selectable = legal.some((item) => item[0] === row && item[1] === column);
     selectedPiece = selectable ? [row, column] : null;
+    if (selectable) SoundFX.chime();
     if (!selectable && room.game.board?.[row]?.[column] !== ".") showToast("当前不能移动这枚棋子");
+    renderBoardHud();
     drawBoard();
   }
+
+  /* ========================================================================
+     Event Wiring & Bootstrap
+     ======================================================================== */
+  document.getElementById("themeToggle")?.addEventListener("click", () => {
+    applyTheme(currentTheme === "light" ? "dark" : "light", true);
+  });
+  document.getElementById("perfToggle")?.addEventListener("click", () => {
+    const nextMode = currentPerf === "lite" ? "full" : "lite";
+    applyPerfMode(nextMode, true);
+    showToast(nextMode === "lite" ? "已切换为精简模式（关闭光效与重动画）" : "已切换为华丽模式（开启完整动效）");
+  });
+  document.getElementById("soundToggle")?.addEventListener("click", () => {
+    applySoundPreference(!soundEnabled);
+    if (soundEnabled) SoundFX.chime();
+  });
+  document.getElementById("roomIdCopy")?.addEventListener("click", () => {
+    if (room?.room_id) copyText(room.room_id, `已复制房间号：${room.room_id}`);
+  });
+  document.getElementById("copyIdentityToken")?.addEventListener("click", () => {
+    const token = room?.identity_token || "";
+    if (!token) return;
+    copyText(`绑定玩家 ${token}`, "已复制绑定指令，去 QQ 发送即可完成身份绑定");
+  });
 
   document.querySelectorAll("[data-side]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -1671,7 +4317,7 @@
     });
   });
   document.querySelectorAll("[data-room-view]").forEach((button) => {
-    button.addEventListener("click", () => setRoomView(button.dataset.roomView));
+    button.addEventListener("click", () => setRoomView(button.dataset.roomView, true));
   });
   document.getElementById("seatAction").addEventListener("click", seatAction);
   document.getElementById("rememberIdentity").addEventListener("change", (event) => {
@@ -1689,10 +4335,31 @@
     chatInput.style.height = "auto";
     chatInput.style.height = `${Math.min(chatInput.scrollHeight, 126)}px`;
   });
+
   document.getElementById("diceRollAction").addEventListener("click", () => diceAction("roll"));
   document.getElementById("diceHoldAction").addEventListener("click", () => diceAction("hold"));
   document.getElementById("blackjackHitAction").addEventListener("click", () => blackjackAction("hit"));
   document.getElementById("blackjackStandAction").addEventListener("click", () => blackjackAction("stand"));
+
+  document.querySelectorAll("[data-swatch]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      drawEraserActive = false;
+      drawLastColor = btn.dataset.swatch;
+      document.getElementById("drawColor").value = drawLastColor;
+      syncDrawSwatches(drawLastColor);
+    });
+  });
+  document.getElementById("drawColor").addEventListener("input", (event) => {
+    drawEraserActive = false;
+    drawLastColor = event.target.value;
+    syncDrawSwatches(drawLastColor);
+  });
+  document.getElementById("drawWidth").addEventListener("input", updateBrushPreview);
+  document.getElementById("drawEraser")?.addEventListener("click", () => {
+    drawEraserActive = !drawEraserActive;
+    syncDrawSwatches(drawLastColor);
+  });
+
   drawCanvas.addEventListener("pointerdown", beginDrawing);
   drawCanvas.addEventListener("pointermove", continueDrawing);
   drawCanvas.addEventListener("pointerup", finishDrawing);
@@ -1700,11 +4367,41 @@
   document.getElementById("drawUndo").addEventListener("click", () => changeDrawing(drawStrokes.slice(0, -1)));
   document.getElementById("drawClear").addEventListener("click", () => changeDrawing([]));
   document.getElementById("drawGuessAction").addEventListener("click", guessDrawing);
+
   board.addEventListener("click", moveAt);
+  board.addEventListener("pointermove", handleBoardPointerMove);
+  board.addEventListener("pointerleave", handleBoardPointerLeave);
+
+  window.addEventListener("resize", () => {
+    if (room) drawBoard();
+  });
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === themeStorageKey && (event.newValue === "light" || event.newValue === "dark")) {
+      if (event.newValue !== currentTheme) applyTheme(event.newValue, true);
+    } else if (event.key === perfStorageKey && (event.newValue === "lite" || event.newValue === "full")) {
+      explicitPerfChoice = event.newValue;
+      if (event.newValue !== currentPerf) applyPerfMode(event.newValue, false);
+    }
+  });
+
   window.addEventListener("pagehide", (event) => {
     if (!event.persisted) notifyLeave();
   });
-  setRoomView("game");
+
+  // Lightweight smooth UI countdown tick (no network overhead)
+  window.setInterval(() => {
+    if (!room) return;
+    if (room.game_type === "turtle_soup") updateTurtleSoupCountdown();
+    else if (room.game_type === "blackjack") updateBlackjackCountdown();
+    else if (room.game_type === "draw_guess") updateDrawCountdown();
+  }, 250);
+
+  applyTheme(currentTheme, false);
+  applyPerfMode(currentPerf, false);
+  applySoundPreference(soundEnabled);
+  syncDrawSwatches(drawLastColor);
+  setRoomView("game", false);
   icons();
   join()
     .then(() => { setConnection("online", "已连接"); pollTimer = window.setTimeout(poll, 1000); })

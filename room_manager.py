@@ -720,7 +720,8 @@ class RoomManager:
             elif isinstance(room.game, PigDiceGame):
                 first = "玩家" if room.game.turn == "human" else "Bot"
                 room.add_message(
-                    "system", f"新一局贪心骰子开始，由{first}先掷，目标 50 分。"
+                    "system",
+                    f"新一局贪心骰子开始，由{first}先掷，目标 {room.game.target_score} 分。",
                 )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
@@ -1211,7 +1212,8 @@ class RoomManager:
             elif isinstance(room.game, PigDiceGame):
                 first = "玩家" if room.game.turn == "human" else "Bot"
                 room.add_message(
-                    "system", f"新一局贪心骰子开始，由{first}先掷，目标 50 分。"
+                    "system",
+                    f"新一局贪心骰子开始，由{first}先掷，目标 {room.game.target_score} 分。",
                 )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(

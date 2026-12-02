@@ -2,34 +2,73 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#f2f4f1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1116" />
   <title>游戏伴侣</title>
   <link rel="stylesheet" href="../../assets/app.css" />
 </head>
 <body>
+  <div class="ambient-backdrop" aria-hidden="true">
+    <span class="aurora-orb orb-jade"></span>
+    <span class="aurora-orb orb-gold"></span>
+    <span class="aurora-orb orb-teal"></span>
+    <span class="ambient-grid"></span>
+  </div>
+  <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+
+  <div id="milestoneBanner" class="milestone-banner" hidden aria-live="polite">
+    <span id="milestoneEmblem" class="milestone-emblem" aria-hidden="true"><i data-lucide="trophy"></i></span>
+    <div class="milestone-copy">
+      <strong id="milestoneTitle"></strong>
+      <span id="milestoneSubtitle"></span>
+    </div>
+  </div>
+
   <main class="game-shell">
     <header class="topbar">
       <div class="brand">
         <span class="brand-mark"><i id="brandIcon" data-lucide="grid-3x3"></i></span>
-        <div>
-          <span class="eyebrow">游戏伴侣</span>
-          <h1 id="gameTitle">棋类游戏</h1>
+        <div class="brand-copy">
+          <div class="brand-eyebrow-row">
+            <span class="eyebrow">游戏伴侣</span>
+            <span id="gameModePill" class="game-mode-pill" hidden></span>
+          </div>
+          <div class="brand-title-row">
+            <h1 id="gameTitle">棋类游戏</h1>
+            <span id="gameTagline" class="game-tagline">雅室手谈 · 伴游对弈</span>
+          </div>
         </div>
       </div>
-      <div class="room-state">
-        <span id="connectionDot" class="connection-dot"></span>
-        <span id="roomStatus">正在进入房间</span>
-        <code id="roomId"></code>
+
+      <div class="topbar-right">
+        <div class="room-state" aria-live="polite">
+          <span id="connectionDot" class="connection-dot"></span>
+          <span id="roomStatus" class="room-status-text">正在进入房间</span>
+          <button id="roomIdCopy" class="room-code-btn" type="button" title="点击复制房间编号" aria-label="复制房间编号">
+            <code id="roomId"></code>
+            <i data-lucide="copy"></i>
+          </button>
+        </div>
+        <div class="topbar-tools">
+          <button id="perfToggle" class="tool-icon-btn" type="button" title="切换精简模式（关闭光效与重动画）" aria-label="切换精简模式（关闭光效与重动画）" aria-pressed="false">
+            <i id="perfToggleIcon" data-lucide="sparkles"></i>
+          </button>
+          <button id="soundToggle" class="tool-icon-btn" type="button" title="切换触感音效" aria-label="切换触感音效" aria-pressed="true">
+            <i id="soundToggleIcon" data-lucide="volume-2"></i>
+          </button>
+          <button id="themeToggle" class="tool-icon-btn" type="button" title="切换星夜 / 晴岚主题" aria-label="切换星夜或晴岚主题" aria-pressed="false">
+            <i id="themeToggleIcon" data-lucide="sun"></i>
+          </button>
+        </div>
       </div>
     </header>
 
     <nav class="mobile-tabs" aria-label="房间视图">
       <button type="button" class="is-active" data-room-view="game">
-        <i data-lucide="gamepad-2"></i><span>游戏</span>
+        <i data-lucide="gamepad-2"></i><span>游戏桌面</span>
       </button>
       <button type="button" data-room-view="chat">
-        <i data-lucide="message-circle"></i><span>对话</span>
+        <i data-lucide="message-circle"></i><span>伴侣对话</span>
         <span id="chatUnread" class="unread-dot" hidden></span>
       </button>
     </nav>
@@ -37,211 +76,453 @@
     <section class="room-layout">
       <section id="gameWorkspace" class="game-workspace">
         <section class="game-layout">
-      <div class="board-stage">
-        <canvas id="board" width="760" height="760" aria-label="棋盘"></canvas>
-        <div id="boardOverlay" class="board-overlay" hidden>
-          <strong id="overlayTitle"></strong>
-          <span id="overlayText"></span>
-        </div>
-      </div>
-
-      <section id="soupStage" class="soup-stage" hidden aria-label="海龟汤">
-        <header class="soup-header">
-          <div>
-            <span class="label">本题汤面</span>
-            <h2 id="soupTitle">正在准备题目</h2>
-          </div>
-          <span id="soupContentLevel" class="difficulty">普通</span>
-        </header>
-        <p id="soupSurface" class="soup-surface">Bot 正在构思一道新的海龟汤。</p>
-        <dl class="soup-progress">
-          <div><dt>提问</dt><dd id="soupQuestionCount">0</dd></div>
-          <div><dt>提示</dt><dd id="soupHintCount">0 / 3</dd></div>
-          <div><dt>答案尝试</dt><dd id="soupAnswerCount">0</dd></div>
-          <div><dt>关键事实</dt><dd id="soupFactCount">0 / 0</dd></div>
-        </dl>
-        <p id="soupTurn" class="soup-turn" aria-live="polite"></p>
-        <div id="soupHistory" class="soup-history" aria-live="polite"></div>
-        <section id="soupSolution" class="soup-solution" hidden>
-          <span class="label">完整汤底</span>
-          <p id="soupSolutionText"></p>
-        </section>
-      </section>
-
-      <section id="diceStage" class="dice-stage" hidden aria-label="贪心骰子">
-        <header class="dice-header">
-          <div>
-            <span class="label">贪心骰子</span>
-            <h2>继续冒险，还是及时收手</h2>
-          </div>
-          <span class="difficulty">目标 <strong id="diceTarget">50</strong> 分</span>
-        </header>
-        <div class="dice-scores" aria-label="当前分数">
-          <div class="human"><span>玩家</span><strong id="diceHumanScore">0</strong></div>
-          <div class="turn-bank"><span>本回合</span><strong id="diceTurnTotal">0</strong></div>
-          <div class="bot"><span>Bot</span><strong id="diceBotScore">0</strong></div>
-        </div>
-        <div class="dice-table">
-          <div id="diceCube" class="dice-cube waiting" aria-label="尚未掷骰">
-            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
-          </div>
-          <div class="dice-readout">
-            <span class="label">当前状态</span>
-            <strong id="diceStatus">等待开局</strong>
-            <span id="diceRisk">Bot 风格：均衡</span>
-          </div>
-        </div>
-        <div id="diceHistory" class="dice-history" aria-live="polite"></div>
-        <footer class="dice-actions">
-          <button id="diceRollAction" class="primary-action" type="button">
-            <i data-lucide="dice-5"></i><span>继续掷</span>
-          </button>
-          <button id="diceHoldAction" class="secondary-action" type="button">
-            <i data-lucide="hand"></i><span>收手存分</span>
-          </button>
-        </footer>
-      </section>
-
-      <section id="blackjackStage" class="blackjack-stage" hidden aria-label="二十一点">
-        <header class="blackjack-header">
-          <div>
-            <span class="label">二十一点</span>
-            <h2>和 Bot 庄家比点数</h2>
-          </div>
-          <span class="difficulty">Bot 是庄家 · <strong id="blackjackDifficulty">普通</strong></span>
-        </header>
-        <div class="blackjack-dealer">
-          <div class="dealer-readout">
-            <span class="label">庄家（Bot）</span>
-            <strong id="blackjackDealerTotal">?</strong>
-          </div>
-          <div id="blackjackDealerCards" class="playing-cards" aria-label="庄家手牌"></div>
-        </div>
-        <div id="blackjackHands" class="blackjack-hands" aria-label="闲家手牌"></div>
-        <p id="blackjackTurn" class="blackjack-turn" aria-live="polite"></p>
-        <div id="blackjackHistory" class="blackjack-history" aria-live="polite"></div>
-        <footer class="blackjack-actions">
-          <button id="blackjackHitAction" class="primary-action" type="button">
-            <i data-lucide="plus"></i><span>要牌</span>
-          </button>
-          <button id="blackjackStandAction" class="secondary-action" type="button">
-            <i data-lucide="hand"></i><span>停牌</span>
-          </button>
-        </footer>
-      </section>
-
-      <section id="drawStage" class="draw-stage" hidden aria-label="你画我猜">
-        <header class="draw-header">
-          <div>
-            <span class="label">你画我猜</span>
-            <h2>你来画，Bot 来猜</h2>
-          </div>
-          <div class="draw-status-readout">
-            <strong id="drawTimer">120 秒</strong>
-            <span id="drawGuessCount">猜测 0 / 5</span>
-          </div>
-        </header>
-        <p id="drawPrompt" class="draw-prompt">进入玩家席后，画出你看到的题目。答案不会显示给观众或 Bot。</p>
-        <div class="draw-toolbar" aria-label="画笔工具">
-          <label class="draw-color" title="画笔颜色">
-            <span class="sr-only">画笔颜色</span>
-            <input id="drawColor" type="color" value="#202522" />
-          </label>
-          <label class="draw-width" title="画笔粗细">
-            <span>粗细</span>
-            <input id="drawWidth" type="range" min="1" max="24" value="5" />
-          </label>
-          <button id="drawUndo" class="secondary-action" type="button" title="撤销上一笔" aria-label="撤销上一笔"><i data-lucide="undo-2"></i></button>
-          <button id="drawClear" class="secondary-action" type="button" title="清空画布" aria-label="清空画布"><i data-lucide="eraser"></i></button>
-        </div>
-        <div class="draw-canvas-wrap">
-          <canvas id="drawCanvas" width="512" height="512" aria-label="作画画布"></canvas>
-          <div id="drawCanvasOverlay" class="draw-canvas-overlay" hidden>
-            <strong id="drawOverlayTitle"></strong>
-            <span id="drawOverlayText"></span>
-          </div>
-        </div>
-        <div id="drawHistory" class="draw-history" aria-live="polite"></div>
-        <footer class="draw-actions">
-          <button id="drawGuessAction" class="primary-action" type="button"><i data-lucide="sparkles"></i><span>让 Bot 猜</span></button>
-        </footer>
-      </section>
-
-      <aside class="game-panel">
-        <section class="turn-panel">
-          <div class="turn-stone" id="turnStone"></div>
-          <div>
-            <span class="label">当前回合</span>
-            <strong id="turnLabel">等待开局</strong>
-          </div>
-          <span class="difficulty" id="difficulty">普通</span>
-        </section>
-
-        <section class="seat-panel">
-          <div class="section-head">
-            <div>
-              <span class="label">我的身份</span>
-              <strong id="visitorLabel">访客</strong>
+          <div id="boardColumn" class="board-column">
+            <div id="boardHud" class="board-hud" aria-live="polite">
+              <div class="board-hud-meta">
+                <span id="boardHudPrimary" class="hud-pill hud-primary">准备对弈</span>
+                <span id="boardHudSecondary" class="hud-pill hud-secondary"></span>
+              </div>
+              <div id="othelloBalance" class="othello-balance" hidden aria-label="黑白子数对比">
+                <span class="othello-side black">
+                  <i class="mini-disc black" aria-hidden="true"></i>
+                  <span>黑</span>
+                  <strong id="othelloBlackCount">2</strong>
+                </span>
+                <div class="othello-bar" aria-hidden="true">
+                  <span id="othelloBarBlack" class="othello-bar-fill black"></span>
+                  <span id="othelloBarWhite" class="othello-bar-fill white"></span>
+                </div>
+                <span class="othello-side white">
+                  <strong id="othelloWhiteCount">2</strong>
+                  <span>白</span>
+                  <i class="mini-disc white" aria-hidden="true"></i>
+                </span>
+              </div>
             </div>
-            <span id="seatBadge" class="seat-badge">观众席</span>
-          </div>
-          <div id="identityChallenge" class="identity-challenge" hidden>
-            <span class="label">QQ 绑定令牌</span>
-            <code id="identityToken">--------</code>
-            <small id="identityTokenNote">请在原群聊中 @Bot 直接发送令牌，或发送：绑定玩家 令牌</small>
-            <label id="rememberIdentityOption" class="remember-identity" hidden>
-              <input id="rememberIdentity" type="checkbox" checked />
-              <span>在此浏览器记住我的身份</span>
-            </label>
-          </div>
-          <div id="trustedIdentityStatus" class="trusted-identity-status" hidden>
-            <i data-lucide="shield-check"></i>
-            <span id="trustedIdentityText"></span>
-            <button id="forgetIdentity" type="button" title="不再信任此浏览器" aria-label="不再信任此浏览器"><i data-lucide="log-out"></i></button>
-          </div>
-          <div class="side-choice" id="sideChoice" role="group" aria-label="选择先后手">
-            <button type="button" data-side="human_black" class="is-active">我先手</button>
-            <button type="button" data-side="bot_black">Bot先手</button>
-            <button type="button" data-side="random">随机</button>
-          </div>
-          <button id="seatAction" class="primary-action" type="button" disabled>
-            <i data-lucide="log-in"></i><span>加入对局</span>
-          </button>
-          <p id="seatNote" class="seat-note"></p>
-        </section>
 
-        <section class="score-panel" aria-label="房间比分">
-          <div><span id="humanScoreLabel">玩家</span><strong id="humanScore">0</strong></div>
-          <div><span id="drawScoreLabel">平局</span><strong id="drawScore">0</strong></div>
-          <div><span id="botScoreLabel">Bot</span><strong id="botScore">0</strong></div>
-        </section>
-
-        <section class="people-panel">
-          <div class="section-head">
-            <div>
-              <span class="label">房间成员</span>
-              <strong id="peopleCount">0 人</strong>
+            <div class="board-stage">
+              <canvas id="board" width="760" height="760" aria-label="棋盘"></canvas>
+              <div id="xiangqiSeal" class="xiangqi-seal" hidden aria-live="polite">
+                <span class="seal-frame">
+                  <strong id="xiangqiSealText">將軍</strong>
+                  <small id="xiangqiSealSub">CHECK</small>
+                </span>
+              </div>
+              <div id="boardOverlay" class="board-overlay" hidden>
+                <div class="board-overlay-card">
+                  <span class="overlay-emblem"><i data-lucide="sparkles"></i></span>
+                  <strong id="overlayTitle"></strong>
+                  <span id="overlayText"></span>
+                </div>
+              </div>
             </div>
-            <i data-lucide="users"></i>
           </div>
-          <div id="peopleList" class="people-list"></div>
-        </section>
 
-      </aside>
+          <section id="soupStage" class="soup-stage" hidden aria-label="海龟汤">
+            <header class="soup-header">
+              <div class="soup-title-wrap">
+                <div class="soup-kicker-row">
+                  <span class="label">谜案卷宗 · 本题汤面</span>
+                  <span id="soupModeTag" class="soup-mode-tag">Bot 出题</span>
+                </div>
+                <h2 id="soupTitle">正在准备题目</h2>
+              </div>
+              <span id="soupContentLevel" class="difficulty">普通</span>
+            </header>
+
+            <div class="soup-surface-card">
+              <span class="soup-quote-glyph" aria-hidden="true">“</span>
+              <p id="soupSurface" class="soup-surface">Bot 正在构思一道新的海龟汤。</p>
+            </div>
+
+            <div class="soup-progress-block">
+              <dl class="soup-progress">
+                <div><dt>提问</dt><dd id="soupQuestionCount">0</dd></div>
+                <div><dt>提示</dt><dd id="soupHintCount">0 / 3</dd></div>
+                <div><dt>答案尝试</dt><dd id="soupAnswerCount">0</dd></div>
+                <div><dt>关键事实</dt><dd id="soupFactCount">0 / 0</dd></div>
+              </dl>
+              <div id="soupFactProgress" class="soup-fact-progress" hidden>
+                <div class="soup-fact-progress-head">
+                  <span>真相拼图进度</span>
+                  <strong id="soupFactPercent">0%</strong>
+                </div>
+                <div class="progress-track">
+                  <span id="soupFactProgressFill" class="progress-fill jade"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="soup-turn-card">
+              <div class="soup-turn-row">
+                <span class="pulse-dot" aria-hidden="true"></span>
+                <p id="soupTurn" class="soup-turn" aria-live="polite"></p>
+              </div>
+              <div id="soupTurnBar" class="countdown-track" hidden>
+                <span id="soupTurnBarFill" class="countdown-fill"></span>
+              </div>
+              <div id="soupSeats" class="soup-seats" hidden aria-label="参与侦探席位"></div>
+            </div>
+
+            <div id="soupHistory" class="soup-history" aria-live="polite"></div>
+
+            <section id="soupSolution" class="soup-solution" hidden>
+              <div class="soup-solution-head">
+                <i data-lucide="scroll-text"></i>
+                <span class="label">结案揭晓 · 完整汤底</span>
+              </div>
+              <p id="soupSolutionText"></p>
+              <ul id="soupKeyFacts" class="soup-key-facts" hidden></ul>
+            </section>
+
+            <footer class="soup-chat-cue">
+              <i data-lucide="message-circle-question"></i>
+              <span>在右侧伴侣对话区直接发送问题、请求提示或提交推理答案</span>
+            </footer>
+          </section>
+
+          <section id="diceStage" class="dice-stage" hidden aria-label="贪心骰子">
+            <header class="dice-header">
+              <div>
+                <span class="label">贪心骰子 · 风险博弈</span>
+                <h2>继续冒险，还是及时收手</h2>
+              </div>
+              <span class="difficulty dice-target-pill">
+                <i data-lucide="target"></i>
+                <span>目标 <strong id="diceTarget">50</strong> 分</span>
+              </span>
+            </header>
+
+            <div class="dice-scores" aria-label="当前分数">
+              <div class="dice-score-card human">
+                <div class="dice-score-head">
+                  <span>玩家总分</span>
+                  <strong id="diceHumanScore">0</strong>
+                </div>
+                <div class="race-track" aria-hidden="true">
+                  <span id="diceHumanBar" class="race-fill human"></span>
+                  <span id="diceHumanPreview" class="race-preview"></span>
+                  <i class="race-tick tick-25"></i>
+                  <i class="race-tick tick-50"></i>
+                  <i class="race-tick tick-75"></i>
+                </div>
+              </div>
+
+              <div class="dice-score-card turn-bank" id="dicePotCard">
+                <span class="pot-label">本回合暂存</span>
+                <strong id="diceTurnTotal">0</strong>
+                <small id="diceTurnRolls" class="pot-rolls">准备掷骰</small>
+              </div>
+
+              <div class="dice-score-card bot">
+                <div class="dice-score-head">
+                  <span>Bot 总分</span>
+                  <strong id="diceBotScore">0</strong>
+                </div>
+                <div class="race-track" aria-hidden="true">
+                  <span id="diceBotBar" class="race-fill bot"></span>
+                  <span id="diceBotPreview" class="race-preview"></span>
+                  <i class="race-tick tick-25"></i>
+                  <i class="race-tick tick-50"></i>
+                  <i class="race-tick tick-75"></i>
+                </div>
+              </div>
+            </div>
+
+            <div id="diceTable" class="dice-table">
+              <div class="dice-pedestal">
+                <span id="diceBurstRing" class="dice-burst-ring" aria-hidden="true"></span>
+                <div class="dice-scene">
+                  <div id="diceTumbleRig" class="dice-tumble-rig">
+                    <div id="diceCube" class="dice-cube waiting" aria-label="尚未掷骰">
+                      <div class="die-face face-1" aria-hidden="true">
+                        <i class="pip p-center pip-ruby"></i>
+                      </div>
+                      <div class="die-face face-2" aria-hidden="true">
+                        <i class="pip p-tl"></i>
+                        <i class="pip p-br"></i>
+                      </div>
+                      <div class="die-face face-3" aria-hidden="true">
+                        <i class="pip p-tl"></i>
+                        <i class="pip p-center"></i>
+                        <i class="pip p-br"></i>
+                      </div>
+                      <div class="die-face face-4" aria-hidden="true">
+                        <i class="pip p-tl"></i>
+                        <i class="pip p-tr"></i>
+                        <i class="pip p-bl"></i>
+                        <i class="pip p-br"></i>
+                      </div>
+                      <div class="die-face face-5" aria-hidden="true">
+                        <i class="pip p-tl"></i>
+                        <i class="pip p-tr"></i>
+                        <i class="pip p-center"></i>
+                        <i class="pip p-bl"></i>
+                        <i class="pip p-br"></i>
+                      </div>
+                      <div class="die-face face-6" aria-hidden="true">
+                        <i class="pip p-tl"></i>
+                        <i class="pip p-tr"></i>
+                        <i class="pip p-ml"></i>
+                        <i class="pip p-mr"></i>
+                        <i class="pip p-bl"></i>
+                        <i class="pip p-br"></i>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <span id="diceShadow" class="dice-shadow" aria-hidden="true"></span>
+              </div>
+              <div class="dice-readout">
+                <span class="label">当前战况</span>
+                <strong id="diceStatus">等待开局</strong>
+                <span id="diceRisk" class="dice-risk-badge">Bot 风格：均衡</span>
+                <p id="diceTip" class="dice-tip">掷出 2-6 累积本回合分数；掷出 1 则本回合清零换手。</p>
+              </div>
+            </div>
+
+            <div id="diceHistory" class="dice-history" aria-live="polite"></div>
+
+            <footer class="dice-actions">
+              <button id="diceRollAction" class="primary-action" type="button">
+                <i data-lucide="dice-5"></i><span>继续掷</span>
+              </button>
+              <button id="diceHoldAction" class="secondary-action hold-action" type="button">
+                <i data-lucide="hand"></i><span id="diceHoldLabel">收手存分</span>
+              </button>
+            </footer>
+          </section>
+
+          <section id="blackjackStage" class="blackjack-stage" hidden aria-label="二十一点">
+            <header class="blackjack-header">
+              <div>
+                <span class="label">二十一点 · 皇家牌桌</span>
+                <h2>和 Bot 庄家比点数</h2>
+              </div>
+              <span class="difficulty">Bot 是庄家 · <strong id="blackjackDifficulty">普通</strong></span>
+            </header>
+
+            <div class="blackjack-felt">
+              <div class="blackjack-dealer">
+                <div class="dealer-readout">
+                  <span class="dealer-badge"><i data-lucide="crown"></i><span>庄家 · Bot</span></span>
+                  <strong id="blackjackDealerTotal" class="dealer-total">?</strong>
+                </div>
+                <div id="blackjackDealerCards" class="playing-cards dealer-cards" aria-label="庄家手牌"></div>
+              </div>
+
+              <div class="blackjack-felt-ribbon" aria-hidden="true">
+                <span id="blackjackHouseRule">BLACKJACK 21 · 庄家 17 点停牌</span>
+              </div>
+
+              <div id="blackjackHands" class="blackjack-hands" aria-label="闲家手牌"></div>
+            </div>
+
+            <div class="blackjack-turn-wrap">
+              <p id="blackjackTurn" class="blackjack-turn" aria-live="polite"></p>
+              <div id="blackjackTurnBar" class="countdown-track" hidden>
+                <span id="blackjackTurnBarFill" class="countdown-fill"></span>
+              </div>
+            </div>
+
+            <div id="blackjackHistory" class="blackjack-history" aria-live="polite"></div>
+
+            <footer class="blackjack-actions">
+              <button id="blackjackHitAction" class="primary-action" type="button">
+                <i data-lucide="plus"></i><span>要牌 Hit</span>
+              </button>
+              <button id="blackjackStandAction" class="secondary-action" type="button">
+                <i data-lucide="hand"></i><span>停牌 Stand</span>
+              </button>
+            </footer>
+          </section>
+
+          <section id="drawStage" class="draw-stage" hidden aria-label="你画我猜">
+            <header class="draw-header">
+              <div>
+                <span class="label">你画我猜 · 灵感画室</span>
+                <h2>你来画，Bot 来猜</h2>
+              </div>
+              <div class="draw-status-readout">
+                <div class="draw-timer-pill" id="drawTimerPill">
+                  <i data-lucide="clock-3"></i>
+                  <strong id="drawTimer">120 秒</strong>
+                </div>
+                <div class="draw-guess-meta">
+                  <span id="drawGuessCount">猜测 0 / 5</span>
+                  <span id="drawGuessDots" class="draw-guess-dots" aria-hidden="true"></span>
+                </div>
+              </div>
+            </header>
+
+            <div class="draw-timer-track" aria-hidden="true">
+              <span id="drawTimerBar" class="draw-timer-fill"></span>
+            </div>
+
+            <div class="draw-prompt-bar">
+              <span class="draw-prompt-icon"><i data-lucide="sparkles"></i></span>
+              <p id="drawPrompt" class="draw-prompt">进入玩家席后，画出你看到的题目。答案不会显示给观众或 Bot。</p>
+            </div>
+
+            <div class="draw-toolbar" aria-label="画笔工具">
+              <div class="draw-swatches" role="group" aria-label="快捷画笔颜色">
+                <button type="button" class="swatch-btn is-active" data-swatch="#1c2320" title="墨黑" aria-label="墨黑"></button>
+                <button type="button" class="swatch-btn" data-swatch="#d9433a" title="朱红" aria-label="朱红"></button>
+                <button type="button" class="swatch-btn" data-swatch="#ea7c24" title="暖橙" aria-label="暖橙"></button>
+                <button type="button" class="swatch-btn" data-swatch="#eab308" title="明黄" aria-label="明黄"></button>
+                <button type="button" class="swatch-btn" data-swatch="#169c6c" title="翠绿" aria-label="翠绿"></button>
+                <button type="button" class="swatch-btn" data-swatch="#2563eb" title="钴蓝" aria-label="钴蓝"></button>
+                <button type="button" class="swatch-btn" data-swatch="#8b5cf6" title="紫罗兰" aria-label="紫罗兰"></button>
+                <button type="button" class="swatch-btn" data-swatch="#7c4a2d" title="焦糖棕" aria-label="焦糖棕"></button>
+              </div>
+
+              <div class="draw-tools-right">
+                <label class="draw-color" title="自定义颜色">
+                  <span class="sr-only">画笔颜色</span>
+                  <input id="drawColor" type="color" value="#1c2320" />
+                </label>
+                <label class="draw-width" title="画笔粗细">
+                  <span class="draw-width-preview-wrap" aria-hidden="true">
+                    <i id="drawWidthPreview" class="draw-width-preview"></i>
+                  </span>
+                  <input id="drawWidth" type="range" min="1" max="24" value="6" />
+                </label>
+                <button id="drawEraser" class="secondary-action tool-btn" type="button" title="橡皮擦" aria-label="橡皮擦" aria-pressed="false">
+                  <i data-lucide="eraser"></i>
+                </button>
+                <button id="drawUndo" class="secondary-action tool-btn" type="button" title="撤销上一笔" aria-label="撤销上一笔">
+                  <i data-lucide="undo-2"></i>
+                </button>
+                <button id="drawClear" class="secondary-action tool-btn danger-ghost" type="button" title="清空画布" aria-label="清空画布">
+                  <i data-lucide="trash-2"></i>
+                </button>
+              </div>
+            </div>
+
+            <div class="draw-canvas-wrap">
+              <canvas id="drawCanvas" width="512" height="512" aria-label="作画画布"></canvas>
+              <div id="drawCanvasOverlay" class="draw-canvas-overlay" hidden>
+                <div class="board-overlay-card">
+                  <span class="overlay-emblem"><i data-lucide="paintbrush"></i></span>
+                  <strong id="drawOverlayTitle"></strong>
+                  <span id="drawOverlayText"></span>
+                </div>
+              </div>
+            </div>
+
+            <div id="drawHistory" class="draw-history" aria-live="polite"></div>
+
+            <footer class="draw-actions">
+              <button id="drawGuessAction" class="primary-action" type="button">
+                <i data-lucide="sparkles"></i><span id="drawGuessLabel">让 Bot 猜</span>
+              </button>
+            </footer>
+          </section>
+
+          <aside class="game-panel">
+            <section id="turnPanel" class="turn-panel">
+              <div class="turn-stone" id="turnStone"></div>
+              <div class="turn-copy">
+                <span class="label">当前回合</span>
+                <strong id="turnLabel">等待开局</strong>
+              </div>
+              <span class="difficulty" id="difficulty">普通</span>
+            </section>
+
+            <section class="seat-panel">
+              <div class="section-head">
+                <div>
+                  <span class="label">我的身份</span>
+                  <strong id="visitorLabel">访客</strong>
+                </div>
+                <span id="seatBadge" class="seat-badge">观众席</span>
+              </div>
+
+              <div id="identityChallenge" class="identity-challenge" hidden>
+                <div class="identity-challenge-head">
+                  <span class="label">QQ 绑定令牌</span>
+                  <button id="copyIdentityToken" class="micro-copy-btn" type="button" title="复制绑定指令">
+                    <i data-lucide="copy"></i><span>复制指令</span>
+                  </button>
+                </div>
+                <code id="identityToken">--------</code>
+                <small id="identityTokenNote">请在原群聊中 @Bot 直接发送令牌，或发送：绑定玩家 令牌</small>
+                <label id="rememberIdentityOption" class="remember-identity" hidden>
+                  <input id="rememberIdentity" type="checkbox" checked />
+                  <span>在此浏览器记住我的身份</span>
+                </label>
+              </div>
+
+              <div id="trustedIdentityStatus" class="trusted-identity-status" hidden>
+                <i data-lucide="shield-check"></i>
+                <span id="trustedIdentityText"></span>
+                <button id="forgetIdentity" type="button" title="不再信任此浏览器" aria-label="不再信任此浏览器">
+                  <i data-lucide="log-out"></i>
+                </button>
+              </div>
+
+              <div class="side-choice" id="sideChoice" role="group" aria-label="选择先后手">
+                <button type="button" data-side="human_black" class="is-active">我先手</button>
+                <button type="button" data-side="bot_black">Bot先手</button>
+                <button type="button" data-side="random">随机</button>
+              </div>
+
+              <button id="seatAction" class="primary-action" type="button" disabled>
+                <i data-lucide="log-in"></i><span>加入对局</span>
+              </button>
+              <p id="seatNote" class="seat-note"></p>
+            </section>
+
+            <section class="score-panel" aria-label="房间比分">
+              <div class="score-cell human">
+                <span id="humanScoreLabel">玩家</span>
+                <strong id="humanScore">0</strong>
+              </div>
+              <div class="score-cell draw">
+                <span id="drawScoreLabel">平局</span>
+                <strong id="drawScore">0</strong>
+              </div>
+              <div class="score-cell bot">
+                <span id="botScoreLabel">Bot</span>
+                <strong id="botScore">0</strong>
+              </div>
+            </section>
+
+            <section class="people-panel">
+              <div class="section-head">
+                <div>
+                  <span class="label">房间成员</span>
+                  <strong id="peopleCount">0 人</strong>
+                </div>
+                <span class="panel-icon-badge"><i data-lucide="users"></i></span>
+              </div>
+              <div id="peopleList" class="people-list"></div>
+            </section>
+          </aside>
         </section>
       </section>
 
       <aside id="chatPanel" class="chat-panel" aria-label="Bot 对话">
         <header class="chat-header">
-          <div>
-            <span class="label">房间对话</span>
-            <h2>Bot 对话</h2>
+          <div class="chat-header-main">
+            <span class="chat-bot-avatar" aria-hidden="true"><i data-lucide="sparkles"></i></span>
+            <div>
+              <span class="label" id="chatStatusText">实时伴游对话</span>
+              <h2>Bot 对话</h2>
+            </div>
           </div>
           <span id="chatIdentity" class="chat-identity">匿名观众</span>
         </header>
+
         <div id="messages" class="messages" aria-live="polite"></div>
+
+        <div id="chatTyping" class="chat-typing" hidden aria-live="polite">
+          <span class="typing-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span id="chatTypingText">Bot 正在组织回复</span>
+        </div>
+
         <form id="chatComposer" class="chat-composer">
-          <textarea id="chatInput" rows="2" maxlength="500" placeholder="和 Bot 说点什么"></textarea>
+          <textarea id="chatInput" rows="1" maxlength="500" placeholder="和 Bot 说点什么"></textarea>
           <button id="chatSend" class="chat-send" type="submit" title="发送消息">
             <i data-lucide="send"></i><span class="sr-only">发送消息</span>
           </button>

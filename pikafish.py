@@ -9,6 +9,7 @@ import random
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -279,6 +280,7 @@ class PikafishService:
             raise RuntimeError(f"Pikafish 神经网络文件不存在：{network}")
         self.error = ""
         self._lines = asyncio.Queue()
+        creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
         try:
             self._process = await asyncio.create_subprocess_exec(
                 str(binary),
@@ -286,6 +288,7 @@ class PikafishService:
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
+                creationflags=creationflags,
             )
         except OSError as exc:
             raise RuntimeError(f"无法启动 Pikafish：{exc}") from exc

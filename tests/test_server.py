@@ -373,9 +373,13 @@ async def test_othello_move_endpoint_returns_flips_and_next_legal_moves() -> Non
     assert response.status == 200
     game = payload["data"]["room"]["game"]
     assert game["board"][2][3] == 1
-    assert game["board"][3][3] == 1
+    assert game["last_move"] in ([2, 2], [2, 4], [4, 2])
+    # Human (2,3) flipped (3,3) to black; only a bot reply at (2,2) flips (3,3) back to white.
+    assert game["board"][3][3] == (2 if game["last_move"] == [2, 2] else 1)
+    assert game["black_count"] == 3
+    assert game["white_count"] == 3
+    assert game["last_flipped_count"] == 1
     assert game["turn"] == 1
-    assert game["black_count"] + game["white_count"] == 6
     assert game["legal_moves"]
     assert game["move_count"] == 2
 

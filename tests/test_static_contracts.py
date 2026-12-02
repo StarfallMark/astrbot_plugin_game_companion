@@ -20,6 +20,7 @@ def test_config_defaults_match_product_contract() -> None:
     assert server["cloudflared_path"]["default"] == ""
     assert server["allow_cloudflared_download"]["default"] is True
     assert server["external_base_url"]["default"] == ""
+    assert server["lite_ui_mode"]["default"] is False
     assert schema["logging"]["items"]["level"]["default"] == "inherit"
     assert schema["logging"]["items"]["level"]["type"] == "string"
     assert rooms["allow_non_admin_group_creation"]["default"] is False
@@ -74,7 +75,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.2.9"
+    assert metadata["version"] == "0.3.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

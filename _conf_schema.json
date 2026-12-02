@@ -62,6 +62,12 @@
         "type": "string",
         "default": "",
         "hint": "例如 http://127.0.0.1:7890；留空时继承 HTTPS_PROXY 或 HTTP_PROXY。"
+      },
+      "lite_ui_mode": {
+        "description": "默认启用精简视觉模式",
+        "type": "bool",
+        "default": false,
+        "hint": "开启后，新打开的游戏房间网页默认关闭毛玻璃模糊、背景光晕与粒子/3D重动效，适合低配 VPS 或旧设备；用户仍可在页面顶部随时手动切换。"
       }
     }
   },

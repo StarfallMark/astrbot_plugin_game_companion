@@ -137,23 +137,51 @@ class GameRoomServer:
         if runner is not None:
             await runner.cleanup()
 
-    async def _serve_index(self, _request: web.Request) -> web.FileResponse:
-        return web.FileResponse(
+    async def _serve_index(self, request: web.Request) -> web.StreamResponse:
+        return self._serve_static_file(
+            request,
             self.web_root / "index.html",
-            headers=self._headers("text/html; charset=utf-8"),
+            "text/html; charset=utf-8",
         )
 
-    async def _serve_asset(self, request: web.Request) -> web.FileResponse:
+    async def _serve_asset(self, request: web.Request) -> web.StreamResponse:
         name = str(request.match_info.get("name") or "")
         if name not in self.ASSETS - {"index.html"}:
             raise web.HTTPNotFound()
         path = self.web_root / name
-        return web.FileResponse(
-            path,
-            headers=self._headers(
-                mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-            ),
-        )
+        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        return self._serve_static_file(request, path, content_type)
+
+    def _serve_static_file(
+        self, request: web.Request, path: Path, content_type: str
+    ) -> web.StreamResponse:
+        try:
+            stat_result = path.stat()
+        except OSError:
+            raise web.HTTPNotFound() from None
+        etag = f'"{stat_result.st_mtime_ns:x}-{stat_result.st_size:x}"'
+        headers = self._headers(content_type)
+        headers["Cache-Control"] = "no-cache"
+        headers["ETag"] = etag
+        if self._etag_matches(request.headers.get("If-None-Match", ""), etag):
+            return web.Response(status=304, headers=headers)
+        return web.FileResponse(path, headers=headers)
+
+    @staticmethod
+    def _etag_matches(header_value: str, etag: str) -> bool:
+        raw = str(header_value or "").strip()
+        if not raw:
+            return False
+        if raw == "*":
+            return True
+        target = etag.removeprefix("W/").strip()
+        for part in raw.split(","):
+            candidate = part.strip()
+            if not candidate:
+                continue
+            if candidate == "*" or candidate.removeprefix("W/").strip() == target:
+                return True
+        return False
 
     async def _health(self, _request: web.Request) -> web.Response:
         return web.json_response(
@@ -208,7 +236,7 @@ class GameRoomServer:
         store = getattr(self.plugin, "trusted_identity_store", None)
         if store is not None and raw_token:
             await store.revoke_token(raw_token)
-        snapshot = room.public_snapshot(visitor_token)
+        snapshot = self._room_snapshot(room, visitor_token)
         snapshot.update(self._trusted_browser_snapshot(active=False, expires_at=0))
         response = self._response({"room": snapshot, "forgotten": True})
         response.del_cookie(
@@ -229,7 +257,7 @@ class GameRoomServer:
             str(payload.get("side") or "human_black"),
         )
         return self._response(
-            {"room": room.public_snapshot(visitor_token)}
+            {"room": self._room_snapshot(room, visitor_token)}
         )
 
     async def _start_game(self, request: web.Request) -> web.Response:
@@ -241,7 +269,7 @@ class GameRoomServer:
         await self.manager.start_game(
             room, visitor_token, str(payload.get("side") or "human_black")
         )
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _move(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -258,7 +286,7 @@ class GameRoomServer:
             to_row=int(payload.get("to_row", -1)),
             to_column=int(payload.get("to_column", -1)),
         )
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _rematch(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -266,7 +294,7 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         await self.manager.request_rematch(room, visitor_token)
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _chat(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -278,7 +306,7 @@ class GameRoomServer:
             str(payload.get("text") or ""),
             visitor_token=visitor_token,
         )
-        return self._response({**result, "room": room.public_snapshot(visitor_token)})
+        return self._response({**result, "room": self._room_snapshot(room, visitor_token)})
 
     async def _dice_action(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -288,7 +316,7 @@ class GameRoomServer:
         await self.manager.player_dice_action(
             room, visitor_token, str(payload.get("action") or "")
         )
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _blackjack_action(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -298,7 +326,7 @@ class GameRoomServer:
         await self.manager.player_blackjack_action(
             room, visitor_token, str(payload.get("action") or "")
         )
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _draw_strokes(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -308,7 +336,7 @@ class GameRoomServer:
         await self.manager.update_drawing(
             room, visitor_token, payload.get("strokes")
         )
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _draw_guess(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -321,7 +349,7 @@ class GameRoomServer:
             image_data_url=str(payload.get("image_data_url") or ""),
         )
         return self._response(
-            {**result, "room": room.public_snapshot(visitor_token)}
+            {**result, "room": self._room_snapshot(room, visitor_token)}
         )
 
     async def _soup_question(self, request: web.Request) -> web.Response:
@@ -335,7 +363,7 @@ class GameRoomServer:
             source="web",
             visitor_token=visitor_token,
         )
-        return self._response({**result, "room": room.public_snapshot(visitor_token)})
+        return self._response({**result, "room": self._room_snapshot(room, visitor_token)})
 
     async def _soup_answer(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -348,7 +376,7 @@ class GameRoomServer:
             source="web",
             visitor_token=visitor_token,
         )
-        return self._response({**result, "room": room.public_snapshot(visitor_token)})
+        return self._response({**result, "room": self._room_snapshot(room, visitor_token)})
 
     async def _soup_hint(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -363,7 +391,7 @@ class GameRoomServer:
         return self._response(
             {
                 "hint": hint,
-                "room": room.public_snapshot(visitor_token),
+                "room": self._room_snapshot(room, visitor_token),
             }
         )
 
@@ -378,7 +406,7 @@ class GameRoomServer:
             source="web",
             visitor_token=visitor_token,
         )
-        return self._response({**result, "room": room.public_snapshot(visitor_token)})
+        return self._response({**result, "room": self._room_snapshot(room, visitor_token)})
 
     async def _soup_correct(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -388,7 +416,7 @@ class GameRoomServer:
         await self.manager.confirm_reverse_turtle_soup_guess(
             room, source="web", visitor_token=visitor_token
         )
-        return self._response({"room": room.public_snapshot(visitor_token)})
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _seat_swap_request(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -403,7 +431,7 @@ class GameRoomServer:
         return self._response(
             {
                 "request_id": request_id,
-                "room": room.public_snapshot(visitor_token),
+                "room": self._room_snapshot(room, visitor_token),
             }
         )
 
@@ -420,7 +448,7 @@ class GameRoomServer:
             accepted=accepted,
         )
         return self._response(
-            {"accepted": accepted, "room": room.public_snapshot(visitor_token)}
+            {"accepted": accepted, "room": self._room_snapshot(room, visitor_token)}
         )
 
     async def _leave(self, request: web.Request) -> web.Response:
@@ -485,7 +513,7 @@ class GameRoomServer:
                 active = True
         if enrollment_pending:
             visitor.trusted_browser_enrollment_pending = False
-        snapshot = room.public_snapshot(visitor.token)
+        snapshot = self._room_snapshot(room, visitor.token)
         snapshot.update(
             self._trusted_browser_snapshot(
                 active=active,
@@ -509,6 +537,16 @@ class GameRoomServer:
                 samesite="Lax",
             )
         return response
+
+    def _lite_ui_default(self) -> bool:
+        return bool(getattr(self.plugin, "lite_ui_mode", False))
+
+    def _room_snapshot(
+        self, room: GameRoom, visitor_token: str = ""
+    ) -> dict[str, object]:
+        snapshot = room.public_snapshot(visitor_token)
+        snapshot["lite_ui_default"] = self._lite_ui_default()
+        return snapshot
 
     def _trusted_browser_snapshot(
         self, *, active: bool, expires_at: float

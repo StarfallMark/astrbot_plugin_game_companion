@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -107,10 +109,7 @@ async def test_switch_game_preserves_room_link_seat_and_independent_scores() -> 
 
 @pytest.mark.asyncio
 async def test_pikafish_fake_uci_process(tmp_path: Path) -> None:
-    engine = tmp_path / "pikafish-fake"
-    engine.write_text(
-        """#!/usr/bin/env python3
-import sys
+    fake_script = """import sys
 for raw in sys.stdin:
     command = raw.strip()
     if command == "uci":
@@ -128,10 +127,19 @@ for raw in sys.stdin:
     elif command == "quit":
         break
     sys.stdout.flush()
-""",
-        encoding="utf-8",
-    )
-    engine.chmod(0o755)
+"""
+    if os.name == "nt":
+        script_path = tmp_path / "pikafish_fake.py"
+        script_path.write_text(fake_script, encoding="utf-8")
+        engine = tmp_path / "pikafish-fake.cmd"
+        engine.write_text(
+            f'@echo off\r\n"{sys.executable}" "{script_path}" %*\r\n',
+            encoding="utf-8",
+        )
+    else:
+        engine = tmp_path / "pikafish-fake"
+        engine.write_text(f"#!{sys.executable}\n{fake_script}", encoding="utf-8")
+        engine.chmod(0o755)
     (tmp_path / "pikafish.nnue").write_bytes(b"fake network")
     service = PikafishService(data_dir=tmp_path / "data", configured_path=str(engine))
 
