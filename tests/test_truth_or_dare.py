@@ -61,11 +61,24 @@ def test_truth_or_dare_full_flow_spin_choose_reroll_complete_and_finish() -> Non
     assert drawn["card"] in BUILTIN_CARDS["chill"]["truth"]
     assert game.phase == "reveal"
 
-    # Reroll picks a different card
+    # Reroll picks a different card and increments prompt_id
+    first_prompt_id = drawn["prompt_id"]
     rerolled = game.reroll()
     assert rerolled["rerolled"] is True
     assert rerolled["card"] != drawn["card"]
+    assert rerolled["prompt_id"] > first_prompt_id
     assert game.current_card == rerolled["card"]
+
+    # Completing without replying is strictly blocked
+    assert game.can_complete is False
+    with pytest.raises(ValueError, match="右侧聊天室"):
+        game.complete_round(skipped=False)
+
+    # Stale prompt_id does not unlock; active prompt_id unlocks cleanly
+    assert game.mark_human_replied(first_prompt_id) is False
+    assert game.can_complete is False
+    assert game.mark_human_replied(rerolled["prompt_id"]) is True
+    assert game.can_complete is True
 
     # Complete round -> increments completed_human and returns to spin
     done1 = game.complete_round(skipped=False)
@@ -73,13 +86,17 @@ def test_truth_or_dare_full_flow_spin_choose_reroll_complete_and_finish() -> Non
     assert game.completed_human == 1
     assert game.phase == "spin"
 
-    # Direct pick_target -> bot + dare + skip
+    # Direct pick_target -> bot + dare -> awaiting_bot_reply blocks complete, skip always allowed
     pick_ev = game.pick_target("bot")
     assert pick_ev["target"] == "bot"
     game.set_tier("sweet")
     drawn2 = game.choose_kind("dare")
     assert drawn2["tier"] == "sweet"
     assert drawn2["card"] in BUILTIN_CARDS["sweet"]["dare"]
+    assert game.awaiting_bot_reply is True
+    assert game.can_complete is False
+    with pytest.raises(ValueError, match="等待搭档"):
+        game.complete_round(skipped=False)
     done2 = game.complete_round(skipped=True)
     assert done2["skipped"] is True
     assert game.skipped == 1
@@ -93,6 +110,44 @@ def test_truth_or_dare_full_flow_spin_choose_reroll_complete_and_finish() -> Non
     assert len(final_snap["history"]) == 2
 
 
+def test_truth_or_dare_bot_reply_gating_and_failure_recovery() -> None:
+    game = TruthOrDareGame(tier="fun")
+    game.pick_target("bot")
+    drawn = game.choose_kind("truth")
+    pid1 = drawn["prompt_id"]
+    snap = game.snapshot()
+    assert snap["prompt_id"] == pid1
+    assert snap["awaiting_bot_reply"] is True
+    assert snap["bot_replied"] is False
+    assert snap["can_complete"] is False
+    assert snap["complete_block_reason"]
+
+    # Reroll invalidates prior prompt_id so stale async Bot reply cannot unlock new card
+    rerolled = game.reroll()
+    pid2 = rerolled["prompt_id"]
+    assert pid2 > pid1
+    assert game.mark_bot_replied(pid1) is False
+    assert game.bot_replied is False
+    assert game.awaiting_bot_reply is True
+
+    # Provider timeout clears awaiting_bot_reply and records error, still blocking check-in
+    assert game.mark_bot_reply_failed(pid2, "模型响应超时") is True
+    assert game.awaiting_bot_reply is False
+    assert game.bot_reply_error == "模型响应超时"
+    assert game.can_complete is False
+    with pytest.raises(ValueError, match="尚未回应"):
+        game.complete_round(skipped=False)
+
+    # Once Bot replies (e.g. after chat nudge), completion unlocks and error clears
+    assert game.mark_bot_replied(pid2) is True
+    assert game.can_complete is True
+    assert game.bot_reply_error == ""
+    done = game.complete_round(skipped=False)
+    assert done["target"] == "bot"
+    assert game.completed_bot == 1
+    assert game.phase == "spin"
+
+
 def test_non_repeating_draw_exhausts_pool_before_recycling() -> None:
     custom = {
         "name": "小卡组",
@@ -104,6 +159,7 @@ def test_non_repeating_draw_exhausts_pool_before_recycling() -> None:
     for _ in range(3):
         game.pick_target("human")
         seen.append(game.choose_kind("truth")["card"])
+        game.mark_human_replied()
         game.complete_round()
 
     assert set(seen) == {"题目A", "题目B", "题目C"}

@@ -36,13 +36,179 @@
 }
 
 .fr-fighter {
+  position: relative;
   padding: 12px 14px;
   border-radius: var(--gc-radius-md);
   border: 1px solid var(--gc-border);
   background: var(--gc-surface-soft);
   display: grid;
   gap: 8px;
-  transition: border-color 220ms var(--gc-ease), box-shadow 220ms var(--gc-ease);
+  transition: border-color 220ms var(--gc-ease), box-shadow 220ms var(--gc-ease), transform 200ms var(--gc-ease);
+}
+
+.fr-fighter.is-targeted {
+  border-color: rgba(239, 68, 68, 0.9) !important;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.65), 0 0 28px rgba(239, 68, 68, 0.34) !important;
+  animation: fr-aim-pulse 420ms ease-in-out infinite alternate;
+}
+
+.fr-fighter.is-hit-shake {
+  animation: fr-recoil-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.fr-fighter.is-heal-flash {
+  box-shadow: 0 0 0 2px rgba(34, 197, 139, 0.72), 0 0 26px rgba(34, 197, 139, 0.32);
+}
+
+.fr-fighter.is-acting-pulse {
+  box-shadow: 0 0 0 2px rgba(240, 185, 91, 0.7), 0 0 22px rgba(240, 185, 91, 0.25);
+}
+
+.fr-reticle-tag {
+  position: absolute;
+  top: -10px;
+  right: 10px;
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: var(--gc-radius-pill);
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 14px rgba(220, 38, 38, 0.55);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.fr-reticle-tag svg { width: 12px; height: 12px; }
+.fr-fighter.is-targeted .fr-reticle-tag { display: inline-flex; }
+
+.fr-float-popup {
+  position: absolute;
+  right: 14px;
+  top: 4px;
+  padding: 4px 10px;
+  border-radius: var(--gc-radius-pill);
+  font-size: 12.5px;
+  font-weight: 900;
+  font-family: "JetBrains Mono", "PingFang SC", sans-serif;
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.36);
+}
+
+.fr-float-popup.is-damage {
+  background: linear-gradient(135deg, #ef4444, #b91c1c);
+  color: #ffffff;
+}
+
+.fr-float-popup.is-blank {
+  background: linear-gradient(135deg, #38bdf8, #0284c7);
+  color: #ffffff;
+}
+
+.fr-float-popup.is-heal {
+  background: linear-gradient(135deg, #22c58b, #059669);
+  color: #ffffff;
+}
+
+.fr-float-popup.is-gold {
+  background: linear-gradient(135deg, #f5c969, #d97706);
+  color: #16231d;
+}
+
+.fr-float-popup.is-pop {
+  animation: fr-float-up 860ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.fr-spotlight-bar {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 12px 20px 0;
+  padding: 9px 14px;
+  border-radius: var(--gc-radius-md);
+  border: 1px solid var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-text);
+  font-size: 13px;
+}
+
+.fr-spotlight-bar.is-aim {
+  border-color: rgba(239, 68, 68, 0.62);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.fr-spotlight-bar.is-danger {
+  border-color: rgba(239, 68, 68, 0.75);
+  background: rgba(239, 68, 68, 0.2);
+}
+
+.fr-spotlight-bar.is-blank {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.fr-spotlight-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--gc-gold);
+  flex: 0 0 auto;
+  animation: fr-dot-pulse 720ms ease-in-out infinite alternate;
+}
+
+.fr-spotlight-bar.is-aim .fr-spotlight-dot,
+.fr-spotlight-bar.is-danger .fr-spotlight-dot { background: #ef4444; }
+.fr-spotlight-bar.is-blank .fr-spotlight-dot { background: #38bdf8; }
+
+.fr-cylinder.is-spinning-a { animation: fr-cyl-spin-a 440ms cubic-bezier(0.22, 1, 0.36, 1); }
+.fr-cylinder.is-spinning-b { animation: fr-cyl-spin-b 440ms cubic-bezier(0.22, 1, 0.36, 1); }
+
+.fr-item-chip.is-spotlight-item {
+  border-color: var(--gc-gold);
+  box-shadow: 0 0 0 2px rgba(240, 185, 91, 0.55), 0 8px 18px rgba(240, 185, 91, 0.25);
+  transform: translateY(-2px);
+}
+
+@keyframes fr-aim-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.015); }
+}
+
+@keyframes fr-recoil-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-7px) rotate(-1deg); }
+  36% { transform: translateX(6px) rotate(1deg); }
+  56% { transform: translateX(-4px); }
+  78% { transform: translateX(3px); }
+}
+
+@keyframes fr-float-up {
+  0% { opacity: 0; transform: translateY(8px) scale(0.85); }
+  20% { opacity: 1; transform: translateY(-4px) scale(1.05); }
+  75% { opacity: 1; transform: translateY(-14px) scale(1); }
+  100% { opacity: 0; transform: translateY(-24px) scale(0.95); }
+}
+
+@keyframes fr-dot-pulse {
+  from { opacity: 0.45; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.2); }
+}
+
+@keyframes fr-cyl-spin-a {
+  0% { transform: rotate(0deg) scale(1); }
+  45% { transform: rotate(150deg) scale(1.05); }
+  100% { transform: rotate(225deg) scale(1); }
+}
+
+@keyframes fr-cyl-spin-b {
+  0% { transform: rotate(225deg) scale(1); }
+  45% { transform: rotate(375deg) scale(1.05); }
+  100% { transform: rotate(450deg) scale(1); }
 }
 
 .fr-fighter.is-active-turn {
@@ -453,6 +619,30 @@ button.fr-item-chip:disabled { opacity: 0.45; cursor: not-allowed; }
   width: 52px;
   height: 52px;
   flex: 0 0 52px;
+}
+
+.ludo-die.is-rolling-a,
+.cb-mini-die.is-rolling-a {
+  animation: v5-die-roll-a 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ludo-die.is-rolling-b,
+.cb-mini-die.is-rolling-b {
+  animation: v5-die-roll-b 380ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes v5-die-roll-a {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  38% { transform: translateY(-9px) rotate(-18deg) scale(1.08); }
+  72% { transform: translateY(2px) rotate(12deg) scale(0.96); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+
+@keyframes v5-die-roll-b {
+  0% { transform: translateY(0) rotate(0deg) scale(1); }
+  38% { transform: translateY(-9px) rotate(18deg) scale(1.08); }
+  72% { transform: translateY(2px) rotate(-12deg) scale(0.96); }
+  100% { transform: translateY(0) rotate(0deg) scale(1); }
 }
 
 .ludo-status-copy {
@@ -881,6 +1071,7 @@ button.lb-play-card:disabled { opacity: 0.58; cursor: not-allowed; }
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   margin: 12px 20px 0;
   padding: 10px 14px;
   border-radius: var(--gc-radius-md);
@@ -900,9 +1091,96 @@ button.lb-play-card:disabled { opacity: 0.58; cursor: not-allowed; }
 
 .cb-event-banner p {
   margin: 0;
+  flex: 1 1 200px;
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--gc-text);
+}
+
+.cb-event-card {
+  margin: 10px 20px 0;
+  padding: 14px 16px;
+  border-radius: var(--gc-radius-md);
+  border: 1.5px solid rgba(168, 85, 247, 0.52);
+  background: linear-gradient(145deg, rgba(168, 85, 247, 0.14), rgba(34, 197, 139, 0.08)), var(--gc-surface-strong);
+  box-shadow: 0 12px 28px rgba(2, 10, 14, 0.24);
+  display: grid;
+  gap: 9px;
+}
+
+[data-theme="light"] .cb-event-card {
+  background: linear-gradient(145deg, rgba(168, 85, 247, 0.1), rgba(34, 197, 139, 0.07)), #ffffff;
+}
+
+.cb-event-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-event-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-event-card-title-row strong {
+  font-size: 14.5px;
+  color: var(--gc-text);
+}
+
+.cb-event-card-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--gc-text);
+  font-weight: 600;
+}
+
+.cb-event-card-status {
+  padding: 7px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--gc-text-secondary);
+}
+
+.cb-event-card-status.is-ready {
+  border-color: rgba(34, 197, 139, 0.55);
+  background: rgba(34, 197, 139, 0.14);
+  color: var(--gc-accent-text);
+}
+
+.cb-event-card-status.is-waiting {
+  border-color: var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+}
+
+.cb-event-card-status.is-warn {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+[data-theme="light"] .cb-event-card-status.is-warn { color: #b91c1c; }
+
+.cb-event-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-event-card-actions .primary-action,
+.cb-event-card-actions .secondary-action {
+  width: auto;
+  flex: 0 0 auto;
 }
 
 .cb-board-wrap {
@@ -947,6 +1225,18 @@ button.lb-play-card:disabled { opacity: 0.58; cursor: not-allowed; }
 
 .cb-cell.has-player {
   box-shadow: 0 0 0 1.5px var(--gc-accent), 0 6px 16px var(--gc-accent-glow);
+}
+
+.cb-cell.is-hop-cell {
+  border-color: #f5c969;
+  box-shadow: 0 0 0 2px rgba(245, 201, 105, 0.78), 0 10px 22px rgba(245, 201, 105, 0.28);
+  transform: translateY(-3px) scale(1.03);
+  z-index: 2;
+}
+
+.cb-cell.is-active-event {
+  border-color: #c084fc;
+  box-shadow: 0 0 0 2px rgba(192, 132, 252, 0.7), 0 10px 22px rgba(168, 85, 247, 0.24);
 }
 
 .cb-cell-top {
@@ -1054,7 +1344,22 @@ button.lb-play-card:disabled { opacity: 0.58; cursor: not-allowed; }
 
 .cb-token-chip.is-human i { background: #22c58b; }
 .cb-token-chip.is-bot i { background: #f59e0b; }
-.cb-roll-btn { width: auto; min-width: 148px; }
+
+.cb-mini-die {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border-radius: 9px;
+}
+
+.cb-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cb-roll-btn { width: auto; min-width: 138px; }
 
 /* ==========================================================================
    Game 19: 真心话大冒险 (Truth or Dare 1v1 — Luxury 3D Card Stage)
@@ -1261,7 +1566,77 @@ button.lb-play-card:disabled { opacity: 0.58; cursor: not-allowed; }
   font-family: "Songti SC", "STSong", "PingFang SC", serif;
 }
 
-.tod-card-hint { font-size: 12px; color: var(--gc-muted); }
+.tod-reply-gate {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--gc-border);
+  background: rgba(15, 23, 42, 0.32);
+}
+
+[data-theme="light"] .tod-reply-gate {
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.tod-reply-gate.is-ready {
+  border-color: rgba(34, 197, 139, 0.58);
+  background: rgba(34, 197, 139, 0.14);
+}
+
+.tod-reply-gate.is-locked {
+  border-color: rgba(240, 185, 91, 0.58);
+  background: rgba(240, 185, 91, 0.13);
+}
+
+.tod-reply-gate.is-waiting {
+  border-color: rgba(56, 189, 248, 0.55);
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.tod-reply-gate.is-warn {
+  border-color: rgba(239, 68, 68, 0.58);
+  background: rgba(239, 68, 68, 0.14);
+}
+
+.tod-gate-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--gc-muted);
+}
+
+.tod-reply-gate.is-ready .tod-gate-dot {
+  background: #22c58b;
+  box-shadow: 0 0 8px rgba(34, 197, 139, 0.65);
+}
+
+.tod-reply-gate.is-locked .tod-gate-dot {
+  background: #f59e0b;
+}
+
+.tod-reply-gate.is-waiting .tod-gate-dot {
+  background: #38bdf8;
+  animation: fr-dot-pulse 720ms ease-in-out infinite alternate;
+}
+
+.tod-reply-gate.is-warn .tod-gate-dot {
+  background: #ef4444;
+}
+
+.tod-card-hint {
+  flex: 1 1 180px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 650;
+  color: var(--gc-text-secondary);
+}
+
+.tod-reply-gate.is-ready .tod-card-hint { color: var(--gc-accent-text); }
+.tod-chat-jump { width: auto; flex: 0 0 auto; }
 
 .tod-card-actions {
   display: grid;
@@ -1603,8 +1978,10 @@ button.lb-play-card:disabled { opacity: 0.58; cursor: not-allowed; }
   .om-back-card { width: 48px; height: 72px; }
   .om-face-card { width: 54px; height: 78px; }
   .cb-event-banner { margin: 10px 14px 0; }
+  .cb-event-card { margin: 8px 14px 0; padding: 12px; }
   .cb-board-wrap { padding: 10px 14px; }
   .cb-footer { padding: 12px 14px 14px; flex-wrap: wrap; }
+  .fr-spotlight-bar { margin: 10px 14px 0; }
   .tod-tier-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px 14px 0; }
   .tod-arena { padding: 12px 14px; }
   .tod-choice-row { grid-template-columns: 1fr; }
@@ -1624,6 +2001,12 @@ html[data-perf="lite"] .v5-stage {
 }
 
 html[data-perf="lite"] .fr-cylinder,
+html[data-perf="lite"] .fr-fighter,
+html[data-perf="lite"] .fr-float-popup,
+html[data-perf="lite"] .fr-spotlight-dot,
+html[data-perf="lite"] .ludo-die,
+html[data-perf="lite"] .cb-mini-die,
+html[data-perf="lite"] .tod-gate-dot,
 html[data-perf="lite"] .tod-card-shell,
 html[data-perf="lite"] .om-face-card,
 html[data-perf="lite"] .lb-play-card,
@@ -1634,6 +2017,12 @@ html[data-perf="lite"] .om-back-card {
 
 @media (prefers-reduced-motion: reduce) {
   .fr-cylinder,
+  .fr-fighter,
+  .fr-float-popup,
+  .fr-spotlight-dot,
+  .ludo-die,
+  .cb-mini-die,
+  .tod-gate-dot,
   .tod-card-shell,
   .om-face-card {
     animation: none !important;

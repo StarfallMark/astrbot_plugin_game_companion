@@ -85,6 +85,10 @@
     if (act === "flag" || act === "recommend" || act === "bot_assist") {
       if (ev.reason) return String(ev.reason).replace(/\bBot\b/g, botName);
     }
+    if (act === "sonar_scan") {
+      const decCnt = Array.isArray(ev.cells_decoded) ? ev.cells_decoded.length : Number(ev.cells_decoded || 0);
+      return `${botName}声呐扫描 (${Number(ev.row) + 1}, ${Number(ev.col) + 1})：3×3 共 ${ev.mines_in_3x3 ?? 0} 雷${decCnt > 0 ? `，破译 ${decCnt} 格干扰` : ""}`;
+    }
     if (act === "reveal" || act === "chord") {
       if (ev.reason && /[\u4e00-\u9fff]/.test(String(ev.reason))) {
         return String(ev.reason).replace(/\bBot\b/g, botName);
@@ -176,6 +180,78 @@
     let raidAllyTarget = "human";
     let msMode = "reveal";
     let cdClueCount = 2;
+    let cdShowMyKey = true;
+
+    // Boss Raid staged battle choreography state
+    let raidHydrated = false;
+    let raidRoomId = "";
+    let raidLastEventSeq = 0;
+    let raidPlaybackQueue = [];
+    let raidPlaybackActive = false;
+    let raidPlaybackStep = null;
+    let raidPlaybackTimer = 0;
+    let raidPopupTimers = {};
+
+    // Codenames Duet staged Bot guess replay state
+    let cdHydrated = false;
+    let cdRoomId = "";
+    let cdLastSeq = 0;
+    let cdPrevCards = null;
+    let cdBotGuessQueue = [];
+    let cdBotReplayActive = false;
+    let cdBotReplayStep = null;
+    let cdBotReplayCards = null;
+    let cdBotReplayTimer = 0;
+
+    function clearRaidFxClasses() {
+      const ids = ["raidBossCard", "raidHumanCard", "raidBotCard"];
+      ids.forEach((id) => {
+        document.getElementById(id)?.classList.remove(
+          "is-hit-shake",
+          "is-shield-clang",
+          "is-acting-pulse",
+          "is-boss-attack",
+          "is-synergy-burst",
+          "is-heal-flash",
+        );
+      });
+      ["raidBossPopup", "raidHumanPopup", "raidBotPopup"].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) {
+          el.hidden = true;
+          el.classList.remove("is-pop");
+        }
+      });
+      const banner = document.getElementById("raidBattleBanner");
+      if (banner) banner.hidden = true;
+    }
+
+    function resetRaidPlayback() {
+      window.clearTimeout(raidPlaybackTimer);
+      Object.values(raidPopupTimers).forEach((t) => window.clearTimeout(t));
+      raidPlaybackTimer = 0;
+      raidPopupTimers = {};
+      raidHydrated = false;
+      raidRoomId = "";
+      raidLastEventSeq = 0;
+      raidPlaybackQueue = [];
+      raidPlaybackActive = false;
+      raidPlaybackStep = null;
+      clearRaidFxClasses();
+    }
+
+    function resetCdReplay() {
+      window.clearTimeout(cdBotReplayTimer);
+      cdBotReplayTimer = 0;
+      cdHydrated = false;
+      cdRoomId = "";
+      cdLastSeq = 0;
+      cdPrevCards = null;
+      cdBotGuessQueue = [];
+      cdBotReplayActive = false;
+      cdBotReplayStep = null;
+      cdBotReplayCards = null;
+    }
 
     function resetTransient() {
       lastHanabiKey = "";
@@ -193,6 +269,9 @@
       raidAllyTarget = "human";
       msMode = "reveal";
       cdClueCount = 2;
+      cdShowMyKey = true;
+      resetRaidPlayback();
+      resetCdReplay();
     }
 
     function canAct(room, game) {
@@ -801,9 +880,203 @@
     }
 
     /* ======================================================================
-       Game 22: 双人秘境共斗 (Boss Raid 1v1)
+       Game 22: 双人秘境共斗 (Boss Raid 1v1 — Battle Choreography & Clear HUD)
        ====================================================================== */
-    function renderBossRaid() {
+    function showRaidPopup(elId, text, toneClass) {
+      const el = document.getElementById(elId);
+      if (!el || !text) return;
+      el.hidden = false;
+      el.textContent = text;
+      el.className = `raid-float-popup ${toneClass}`;
+      void el.offsetWidth;
+      el.classList.add("is-pop");
+      window.clearTimeout(raidPopupTimers[elId]);
+      raidPopupTimers[elId] = window.setTimeout(() => {
+        el.hidden = true;
+        el.classList.remove("is-pop");
+      }, 920);
+    }
+
+    function advanceRaidPlayback() {
+      window.clearTimeout(raidPlaybackTimer);
+      raidPlaybackTimer = 0;
+
+      const bossCard = document.getElementById("raidBossCard");
+      const humanCard = document.getElementById("raidHumanCard");
+      const botCard = document.getElementById("raidBotCard");
+      [bossCard, humanCard, botCard].forEach((c) => c?.classList.remove(
+        "is-hit-shake", "is-shield-clang", "is-acting-pulse", "is-boss-attack", "is-synergy-burst", "is-heal-flash",
+      ));
+
+      if (!raidPlaybackQueue.length) {
+        raidPlaybackActive = false;
+        raidPlaybackStep = null;
+        const banner = document.getElementById("raidBattleBanner");
+        if (banner) banner.hidden = true;
+        lastRaidKey = "";
+        renderBossRaid(true);
+        return;
+      }
+
+      const beat = raidPlaybackQueue.shift();
+      raidPlaybackActive = true;
+      raidPlaybackStep = beat;
+      const isLite = Boolean(host.isLiteEffects?.());
+      const step = String(beat.step || "");
+
+      if (step === "human_card") {
+        if (!isLite) humanCard?.classList.add("is-acting-pulse");
+        const rawDmg = Number(beat.raw_damage || 0);
+        const hpDmg = Number(beat.hp_damage || 0);
+        const blkAbs = Number(beat.block_absorbed || 0);
+        const blkGain = Number(beat.block_gain || 0);
+        const heal = Number(beat.heal || 0);
+        const bondDelta = Number(beat.bond_delta || 0);
+        if (rawDmg > 0) {
+          if (!isLite) bossCard?.classList.add(hpDmg > 0 ? "is-hit-shake" : "is-shield-clang");
+          const dmgLabel = hpDmg > 0
+            ? `-${hpDmg}${blkAbs > 0 ? ` (盾-${blkAbs})` : ""}${beat.vulnerable_bonus ? " 易伤!" : ""}`
+            : `护盾 -${blkAbs}`;
+          showRaidPopup("raidBossPopup", dmgLabel, hpDmg > 0 ? "is-damage" : "is-block");
+          host.SoundFX.capture();
+        } else if (blkGain > 0 || heal > 0) {
+          const targetBoth = beat.card_kind === "heal_shield" || beat.target === "both";
+          if (targetBoth) {
+            if (!isLite) {
+              humanCard?.classList.add(heal > 0 ? "is-heal-flash" : "is-shield-clang");
+              botCard?.classList.add(heal > 0 ? "is-heal-flash" : "is-shield-clang");
+            }
+            const tag = `${heal > 0 ? `+${heal} HP ` : ""}${blkGain > 0 ? `+${blkGain} 盾` : ""}`.trim();
+            showRaidPopup("raidHumanPopup", tag, heal > 0 ? "is-heal" : "is-block");
+            showRaidPopup("raidBotPopup", tag, heal > 0 ? "is-heal" : "is-block");
+          } else {
+            const toBot = beat.target === "bot";
+            if (!isLite) (toBot ? botCard : humanCard)?.classList.add(heal > 0 ? "is-heal-flash" : "is-shield-clang");
+            showRaidPopup(toBot ? "raidBotPopup" : "raidHumanPopup", blkGain > 0 ? `+${blkGain} 盾` : `+${heal} HP`, blkGain > 0 ? "is-block" : "is-heal");
+          }
+          host.SoundFX.chime();
+        } else if (bondDelta > 0) {
+          showRaidPopup("raidHumanPopup", `羁绊 +${bondDelta}%`, "is-gold");
+          host.SoundFX.chime();
+        }
+      } else if (step === "bot_ultimate") {
+        if (!isLite) {
+          bossCard?.classList.add("is-hit-shake", "is-synergy-burst");
+          humanCard?.classList.add("is-synergy-burst");
+          botCard?.classList.add("is-synergy-burst");
+        }
+        const rawDmg = Number(beat.raw_damage || 18);
+        showRaidPopup("raidBossPopup", `★ -${rawDmg} 合击!`, "is-ultimate");
+        showRaidPopup("raidHumanPopup", "+6 盾 · +3 HP", "is-heal");
+        showRaidPopup("raidBotPopup", "+6 盾 · +3 HP", "is-heal");
+        host.SoundFX.win();
+        if (!isLite) host.celebrate?.("victory");
+      } else if (step === "bot_skill") {
+        if (!isLite) botCard?.classList.add("is-acting-pulse");
+        const rawDmg = Number(beat.raw_damage || 0);
+        const hBlk = Number(beat.human_block_gain || 0);
+        const bBlk = Number(beat.bot_block_gain || 0);
+        const hHeal = Number(beat.human_heal || 0);
+        const bHeal = Number(beat.bot_heal || 0);
+        if (rawDmg > 0) {
+          if (!isLite) bossCard?.classList.add("is-hit-shake");
+          showRaidPopup("raidBossPopup", `-${rawDmg}${beat.vulnerable_applied ? " 破甲!" : ""}`, "is-damage");
+          host.SoundFX.capture();
+        }
+        if (hBlk > 0 || hHeal > 0) {
+          if (!isLite) humanCard?.classList.add(hHeal > 0 ? "is-heal-flash" : "is-shield-clang");
+          showRaidPopup("raidHumanPopup", `${hHeal > 0 ? `+${hHeal} HP ` : ""}${hBlk > 0 ? `+${hBlk} 盾` : ""}`.trim(), hHeal > 0 ? "is-heal" : "is-block");
+          if (rawDmg <= 0) host.SoundFX.chime();
+        }
+        if (bBlk > 0 || bHeal > 0) {
+          if (!isLite) botCard?.classList.add(bHeal > 0 ? "is-heal-flash" : "is-shield-clang");
+          showRaidPopup("raidBotPopup", `${bHeal > 0 ? `+${bHeal} HP ` : ""}${bBlk > 0 ? `+${bBlk} 盾` : ""}`.trim(), bHeal > 0 ? "is-heal" : "is-block");
+        }
+      } else if (step === "boss_action") {
+        if (!isLite) bossCard?.classList.add("is-boss-attack");
+        const hDmg = Number(beat.human_hp_damage || 0);
+        const hBlk = Number(beat.human_blocked || 0);
+        const bDmg = Number(beat.bot_hp_damage || 0);
+        const bBlk = Number(beat.bot_blocked || 0);
+        const bossBlk = Number(beat.boss_block_gain || 0);
+        if (hDmg > 0) {
+          if (!isLite) humanCard?.classList.add("is-hit-shake");
+          showRaidPopup("raidHumanPopup", `-${hDmg} HP${hBlk > 0 ? ` (挡${hBlk})` : ""}`, "is-damage");
+        } else if (hBlk > 0) {
+          if (!isLite) humanCard?.classList.add("is-shield-clang");
+          showRaidPopup("raidHumanPopup", `完美格挡 ${hBlk}!`, "is-block");
+        }
+        if (bDmg > 0) {
+          if (!isLite) botCard?.classList.add("is-hit-shake");
+          showRaidPopup("raidBotPopup", `-${bDmg} HP${bBlk > 0 ? ` (挡${bBlk})` : ""}`, "is-damage");
+        } else if (bBlk > 0) {
+          if (!isLite) botCard?.classList.add("is-shield-clang");
+          showRaidPopup("raidBotPopup", `完美格挡 ${bBlk}!`, "is-block");
+        }
+        if (bossBlk > 0) {
+          if (!isLite) bossCard?.classList.add("is-shield-clang");
+          showRaidPopup("raidBossPopup", `+${bossBlk} 护盾`, "is-block");
+        }
+        if (hDmg > 0 || bDmg > 0) host.SoundFX.capture();
+        else host.SoundFX.wood();
+      } else if (step === "stage_clear") {
+        const healAmt = Number(beat.team_heal || 0);
+        if (healAmt > 0) {
+          showRaidPopup("raidHumanPopup", `阶段突破 +${healAmt} HP`, "is-heal");
+          showRaidPopup("raidBotPopup", `阶段突破 +${healAmt} HP`, "is-heal");
+        }
+        host.SoundFX.win();
+        if (!isLite) host.celebrate?.("victory");
+      }
+
+      lastRaidKey = "";
+      renderBossRaid(true);
+
+      const dur = isLite
+        ? (step === "turn_reset" ? 120 : 320)
+        : (step === "bot_ultimate"
+          ? 1050
+          : step === "stage_clear"
+          ? 980
+          : step === "boss_action"
+          ? 860
+          : step === "bot_skill"
+          ? 780
+          : step === "turn_reset"
+          ? 240
+          : 520);
+      raidPlaybackTimer = window.setTimeout(advanceRaidPlayback, dur);
+    }
+
+    function enqueueRaidBeatsFromGame(room, g) {
+      if (!room || !g) return;
+      const curSeq = Number(g.event_seq || 0);
+      if (raidRoomId !== room.room_id || curSeq < raidLastEventSeq) {
+        resetRaidPlayback();
+        raidRoomId = room.room_id;
+      }
+      if (!raidHydrated) {
+        raidHydrated = true;
+        raidLastEventSeq = curSeq;
+        return;
+      }
+      if (curSeq <= raidLastEventSeq) return;
+      raidLastEventSeq = curSeq;
+
+      const beats = Array.isArray(g.last_turn_events) ? g.last_turn_events : [];
+      if (!beats.length) return;
+      const isLite = Boolean(host.isLiteEffects?.());
+      // In Lite Mode, only stage multi-beat Bot/Boss turns (single human card applies immediately)
+      if (isLite && beats.length === 1 && beats[0].step === "human_card") {
+        return;
+      }
+      beats.forEach((b) => raidPlaybackQueue.push(b));
+      if (!raidPlaybackActive) {
+        advanceRaidPlayback();
+      }
+    }
+
+    function renderBossRaid(fromPlayback = false) {
       const room = host.getRoom();
       if (!room || room.game_type !== "boss_raid") return;
       const g = room.game;
@@ -817,6 +1090,10 @@
         return;
       }
 
+      if (!fromPlayback) {
+        enqueueRaidBeatsFromGame(room, g);
+      }
+
       const renderKey = JSON.stringify({
         g,
         target: raidAllyTarget,
@@ -824,63 +1101,121 @@
         isPlayer: room.is_player,
         status: room.status,
         bName,
+        pb: raidPlaybackActive ? `${raidPlaybackStep?.seq || 0}:${raidPlaybackStep?.beat_index ?? 0}` : "",
       });
       if (renderKey === lastRaidKey) return;
       lastRaidKey = renderKey;
 
-      const stage = Number(g.stage ?? 1);
+      const beatState = (raidPlaybackActive && raidPlaybackStep?.state_after) ? raidPlaybackStep.state_after : null;
+      const stage = Number(beatState?.stage ?? g.stage ?? 1);
       const totalStages = Number(g.total_stages ?? 3);
+      const isFinView = Boolean(beatState ? beatState.finished : g.finished);
+      const isWonView = Boolean(beatState ? beatState.coop_won : g.coop_won);
+
       const stepper = document.getElementById("raidStageStepper");
       stepper.replaceChildren();
       for (let i = 1; i <= totalStages; i += 1) {
         const pill = document.createElement("span");
-        const cleared = g.finished && g.coop_won ? true : i < stage;
+        const cleared = isFinView && isWonView ? true : i < stage;
         const current = !cleared && i === stage;
         pill.className = `raid-step-pill${cleared ? " is-cleared" : current ? " is-current" : ""}`;
         pill.textContent = RAID_STAGE_NAMES[i - 1] || `第 ${i} 层`;
         stepper.appendChild(pill);
       }
 
+      // Choreography Battle Banner
+      const battleBanner = document.getElementById("raidBattleBanner");
+      const battleBannerText = document.getElementById("raidBattleBannerText");
+      if (battleBanner && battleBannerText) {
+        if (raidPlaybackActive && raidPlaybackStep) {
+          const st = String(raidPlaybackStep.step || "");
+          const tone = st === "bot_ultimate"
+            ? "is-ultimate"
+            : st === "boss_action"
+            ? "is-boss"
+            : st === "stage_clear"
+            ? "is-stage"
+            : st === "bot_skill"
+            ? "is-bot"
+            : "is-human";
+          battleBanner.hidden = false;
+          battleBanner.className = `raid-battle-banner ${tone}`;
+          battleBannerText.textContent = String(raidPlaybackStep.summary || raidPlaybackStep.skill || "战斗结算中…").replace(/\bBot\b/g, bName);
+        } else {
+          battleBanner.hidden = true;
+        }
+      }
+
       const boss = g.boss || {};
-      const bossHp = Math.max(0, Number(boss.hp ?? 0));
-      const bossMax = Math.max(1, Number(boss.max_hp ?? 36));
-      document.getElementById("raidBossName").textContent = boss.name || "秘境巨兽";
+      const bossName = beatState?.boss_name || boss.name || "秘境巨兽";
+      const bossHp = Math.max(0, Number(beatState?.boss_hp ?? boss.hp ?? 0));
+      const bossMax = Math.max(1, Number(beatState?.boss_max_hp ?? boss.max_hp ?? 36));
+      const vulnVal = Number(beatState?.boss_vulnerable ?? boss.vulnerable ?? 0);
+      const bBlk = Number(beatState?.boss_block ?? boss.block ?? 0);
+
+      document.getElementById("raidBossName").textContent = bossName;
       document.getElementById("raidBossHpText").textContent = `HP ${bossHp} / ${bossMax}`;
       const bossBar = document.getElementById("raidBossHpBar");
       bossBar.max = bossMax;
       bossBar.value = bossHp;
 
       const bossVuln = document.getElementById("raidBossVuln");
-      const vulnVal = Number(boss.vulnerable ?? 0);
       bossVuln.hidden = vulnVal <= 0;
-      bossVuln.textContent = `易伤 ${vulnVal} 回合`;
+      bossVuln.textContent = `易伤 ${vulnVal} 回合 (+50% 伤)`;
 
       const bossBlock = document.getElementById("raidBossBlock");
-      const bBlk = Number(boss.block ?? 0);
       bossBlock.hidden = bBlk <= 0;
       bossBlock.textContent = `护盾 ${bBlk}`;
 
       const intent = boss.intent || {};
+      const intentDetail = g.intent_detail || null;
       const targetStr = intent.target === "human" ? "瞄准你" : intent.target === "bot" ? `瞄准 ${bName}` : intent.target === "both" ? "横扫双人" : "";
       const intentVal = Number(intent.value || 0);
       document.getElementById("raidBossIntentText").textContent = intent.label
         ? `${intent.label}${targetStr ? ` · ${targetStr}` : ""}${intentVal > 0 && !String(intent.label).includes(String(intentVal)) ? ` (${intentVal})` : ""}`
         : "蓄势待发";
 
-      // Human & Bot status
+      const intentDetailEl = document.getElementById("raidBossIntentDetail");
+      if (intentDetailEl) {
+        if (!isFinView && intentDetail?.desc) {
+          intentDetailEl.hidden = false;
+          intentDetailEl.textContent = String(intentDetail.desc).replace(/搭档/g, bName);
+        } else {
+          intentDetailEl.hidden = true;
+        }
+      }
+
+      // Human & Bot status (respects beatState during choreography so shields don't vanish early!)
       const human = g.human || {};
-      const hHp = Math.max(0, Number(human.hp ?? 30));
-      const hMax = Math.max(1, Number(human.max_hp ?? 30));
+      const hHp = Math.max(0, Number(beatState?.human_hp ?? human.hp ?? 30));
+      const hMax = Math.max(1, Number(beatState?.human_max_hp ?? human.max_hp ?? 30));
+      const hBlock = Number(beatState?.human_block ?? human.block ?? 0);
+      const energy = Number(beatState?.human_energy ?? human.energy ?? 0);
+      const maxEnergy = Number(human.max_energy ?? 3);
+
       document.getElementById("raidHumanHpText").textContent = `HP ${hHp} / ${hMax}`;
       const hBar = document.getElementById("raidHumanHpBar");
       hBar.max = hMax;
       hBar.value = hHp;
       const hBlockEl = document.getElementById("raidHumanBlock");
-      hBlockEl.hidden = Number(human.block ?? 0) <= 0;
-      hBlockEl.textContent = `护盾 ${human.block ?? 0}`;
+      hBlockEl.hidden = hBlock <= 0;
+      hBlockEl.textContent = `护盾 ${hBlock}`;
 
-      const energy = Number(human.energy ?? 0);
-      const maxEnergy = Number(human.max_energy ?? 3);
+      const hThreat = document.getElementById("raidHumanThreat");
+      if (hThreat) {
+        const hInc = Number(intentDetail?.human_incoming || 0);
+        const hUnb = Math.max(0, hInc - hBlock);
+        if (!isFinView && hInc > 0) {
+          hThreat.hidden = false;
+          hThreat.className = `v7-chip-pill ${hUnb === 0 ? "is-jade" : "is-urgent"}`;
+          hThreat.textContent = hUnb === 0 ? "已满防" : `预伤 -${hUnb}`;
+        } else {
+          hThreat.hidden = true;
+        }
+      }
+
+      const energyLabel = document.getElementById("raidEnergyLabel");
+      if (energyLabel) energyLabel.textContent = `能量 ${energy}/${maxEnergy}`;
       const crystals = document.getElementById("raidEnergyCrystals");
       crystals.replaceChildren();
       for (let i = 0; i < maxEnergy; i += 1) {
@@ -890,8 +1225,9 @@
       }
 
       const bot = g.bot || {};
-      const btHp = Math.max(0, Number(bot.hp ?? 30));
-      const btMax = Math.max(1, Number(bot.max_hp ?? 30));
+      const btHp = Math.max(0, Number(beatState?.bot_hp ?? bot.hp ?? 30));
+      const btMax = Math.max(1, Number(beatState?.bot_max_hp ?? bot.max_hp ?? 30));
+      const btBlock = Number(beatState?.bot_block ?? bot.block ?? 0);
       document.getElementById("raidBotName").textContent = `${bName}（策应）`;
       document.getElementById("raidTargetBotBtn").textContent = bName;
       document.getElementById("raidBotHpText").textContent = `HP ${btHp} / ${btMax}`;
@@ -899,25 +1235,77 @@
       btBar.max = btMax;
       btBar.value = btHp;
       const btBlockEl = document.getElementById("raidBotBlock");
-      btBlockEl.hidden = Number(bot.block ?? 0) <= 0;
-      btBlockEl.textContent = `护盾 ${bot.block ?? 0}`;
+      btBlockEl.hidden = btBlock <= 0;
+      btBlockEl.textContent = `护盾 ${btBlock}`;
 
-      const bond = Math.max(0, Math.min(100, Number(g.bond_gauge ?? 0)));
+      const bThreat = document.getElementById("raidBotThreat");
+      if (bThreat) {
+        const bInc = Number(intentDetail?.bot_incoming || 0);
+        const bUnb = Math.max(0, bInc - btBlock);
+        if (!isFinView && bInc > 0) {
+          bThreat.hidden = false;
+          bThreat.className = `v7-chip-pill ${bUnb === 0 ? "is-jade" : "is-urgent"}`;
+          bThreat.textContent = bUnb === 0 ? "已满防" : `预伤 -${bUnb}`;
+        } else {
+          bThreat.hidden = true;
+        }
+      }
+
+      const bondMax = Math.max(1, Number(g.bond_max ?? 100));
+      const bond = Math.max(0, Math.min(bondMax, Number(beatState?.bond_gauge ?? g.bond_gauge ?? 0)));
+      const synergyReady = bond >= bondMax;
       document.getElementById("raidBondText").textContent = `${bond}%`;
-      document.getElementById("raidBondBar").value = bond;
-      document.getElementById("raidBondWrap").classList.toggle("is-ready", bond >= 100);
-      document.getElementById("raidBondHint").textContent = bond >= 100
+      const bondBar = document.getElementById("raidBondBar");
+      bondBar.max = bondMax;
+      bondBar.value = bond;
+      document.getElementById("raidBondWrap").classList.toggle("is-ready", synergyReady);
+      document.getElementById("raidBondHint").textContent = synergyReady
         ? `★ 羁绊满溢！点击结束回合时将与 ${bName} 协同发动「双人羁绊合击」！`
-        : `出牌与协防累积羁绊，满 100% 时与 ${bName} 发动双人合击！`;
-      document.getElementById("raidBotPlan").textContent = bond >= 100 ? "合击蓄力就绪！" : "随时准备接力协防";
+        : `出牌与协防累积羁绊，满 ${bondMax}% 时与 ${bName} 发动双人合击！`;
+
+      const botPreview = g.bot_preview || null;
+      const botPlanEl = document.getElementById("raidBotPlan");
+      if (botPlanEl) {
+        botPlanEl.classList.toggle("is-ultimate", Boolean(botPreview?.bond_ready || synergyReady));
+        if (botPreview?.skill && !isFinView) {
+          botPlanEl.textContent = `接力预告：${botPreview.skill}`;
+          botPlanEl.title = String(botPreview.desc || "").replace(/搭档/g, bName);
+        } else {
+          botPlanEl.textContent = synergyReady ? "★ 合击蓄力就绪！" : "随时准备接力协防";
+          botPlanEl.title = "";
+        }
+      }
+
+      // Dynamic Tactical Guide Strip
+      const guideEl = document.getElementById("raidGuideText");
+      if (guideEl) {
+        if (isFinView) {
+          guideEl.textContent = isWonView
+            ? `恭喜与 ${bName} 携手击破三层秘境首领！可生成战报卡或开启新一局。`
+            : "秘境探险暂告段落，可复盘战术并随时重新挑战！";
+        } else if (raidPlaybackActive) {
+          guideEl.textContent = "回合战斗演播中… 请观看双人协同与首领交锋！";
+        } else if (synergyReady) {
+          guideEl.textContent = `★ 羁绊已满！用完能量后点击「结束回合」，${bName} 将立刻施放「双人羁绊合击」重创首领并护愈全队！`;
+        } else if (energy <= 0) {
+          guideEl.textContent = `本回合能量已用完 → 点击下方「结束回合」，${bName} 将接力施放「${botPreview?.skill || "协防技能"}」！`;
+        } else if (intentDetail && (intentDetail.human_unblocked > 0 || intentDetail.bot_unblocked > 0)) {
+          const warnParts = [];
+          if (intentDetail.human_unblocked > 0) warnParts.push(`你预计损血 ${intentDetail.human_unblocked}`);
+          if (intentDetail.bot_unblocked > 0) warnParts.push(`${bName} 预计损血 ${intentDetail.bot_unblocked}`);
+          guideEl.textContent = `战术提示：${warnParts.join("，")}；${bName} 接力计划为「${botPreview?.skill || "协防"}」（${String(botPreview?.desc || "").replace(/搭档/g, bName)}）`;
+        } else {
+          guideEl.textContent = `已防稳首领攻势！可全力输出或叠易伤 · ${bName} 接力预告：「${botPreview?.skill || "协同星击"}」`;
+        }
+      }
 
       // Target toggle buttons
       document.querySelectorAll("[data-raid-target]").forEach((btn) => {
         btn.classList.toggle("is-active", btn.dataset.raidTarget === raidAllyTarget);
       });
 
-      // Hand cards
-      const active = canAct(room, g);
+      // Hand cards (locked during playback)
+      const active = canAct(room, g) && !raidPlaybackActive;
       const handEl = document.getElementById("raidHand");
       handEl.replaceChildren();
       const hand = Array.isArray(g.hand) ? g.hand : [];
@@ -950,15 +1338,26 @@
           const desc = document.createElement("p");
           desc.textContent = card.desc || "";
 
-          btn.append(top, name, desc);
+          const tMode = String(card.target_mode || "");
+          const isAllyCard = tMode === "ally" || (!tMode && ["block", "shield", "heal"].includes(card.kind));
+          const isTeamCard = tMode === "none" || ["charge", "heal_shield"].includes(card.kind);
+          const targetBadge = document.createElement("span");
+          targetBadge.className = `raid-card-target${isAllyCard ? " is-ally" : isTeamCard ? " is-team" : " is-boss"}`;
+          targetBadge.textContent = isAllyCard
+            ? `目标：${raidAllyTarget === "bot" ? bName : "自己"}`
+            : isTeamCard
+            ? "目标：全队"
+            : "目标：首领";
+
+          btn.append(top, name, desc, targetBadge);
           btn.addEventListener("click", () => {
+            if (raidPlaybackActive) return;
             host.SoundFX.wood();
-            const tMode = String(card.target_mode || "");
             const target = tMode === "boss"
               ? "boss"
               : tMode === "none"
               ? ""
-              : (tMode === "ally" || ["block", "shield", "heal", "heal_shield"].includes(card.kind))
+              : isAllyCard
               ? raidAllyTarget
               : "boss";
             sendAction("boss_raid/action", {
@@ -972,14 +1371,23 @@
       }
 
       document.getElementById("raidDeckMeta").textContent = `回合 ${g.turn_number ?? 1} · 牌堆 ${g.deck_remaining ?? 0} · 弃牌 ${g.discard_count ?? 0}`;
-      document.getElementById("raidEndTurnText").textContent = `结束回合 · ${bName} 接力`;
+      document.getElementById("raidEndTurnText").textContent = raidPlaybackActive
+        ? "回合演播中…"
+        : synergyReady
+        ? `★ 结束回合 · 发动羁绊合击！`
+        : `结束回合 · ${bName} 接力`;
       document.getElementById("raidEndTurnBtn").disabled = !active;
 
-      renderHistoryBox(document.getElementById("raidHistory"), g.history, bName, `打出战术牌，再交由 ${bName} 协同接力`);
+      host.icons();
+      const rawRaidHist = Array.isArray(g.history) ? g.history : [];
+      const visibleRaidHist = (raidPlaybackActive && raidPlaybackStep)
+        ? rawRaidHist.filter((ev) => Number(ev?.seq || 0) < Number(raidPlaybackStep.seq || 0))
+        : rawRaidHist;
+      renderHistoryBox(document.getElementById("raidHistory"), visibleRaidHist, bName, `打出战术牌，再交由 ${bName} 协同接力`);
     }
 
     /* ======================================================================
-       Game 23: 双人协力扫雷 (Co-op Minesweeper 1v1)
+       Game 23: 双人协力扫雷 (Co-op Minesweeper 1v1 — Dual-Role Sonar & Resonance)
        ====================================================================== */
     function renderCoopMinesweeper() {
       const room = host.getRoom();
@@ -989,11 +1397,21 @@
       if (!g) {
         document.getElementById("msGrid")?.replaceChildren();
         document.getElementById("msAssistBanner").hidden = true;
+        const jNote = document.getElementById("msJammedNote");
+        if (jNote) jNote.hidden = true;
         document.getElementById("msAssistBtn").disabled = true;
         document.getElementById("msAutoAssistBtn").disabled = true;
-        document.getElementById("msAssistBtnText").textContent = `请 ${bName} 协助`;
+        document.getElementById("msAssistBtnText").textContent = `请 ${bName} 协防`;
+        const botRoleEl = document.getElementById("msBotRoleName");
+        if (botRoleEl) botRoleEl.textContent = `${bName} · 声呐侦察员`;
         renderHistoryBox(document.getElementById("msHistory"), [], bName, "点击右侧「开始协力排雷」进入雷区");
         return;
+      }
+
+      const sonarCharges = Number(g.sonar_charges ?? 0);
+      const maxSonar = Number(g.max_sonar_charges ?? 4);
+      if (msMode === "sonar" && sonarCharges <= 0) {
+        msMode = "reveal";
       }
 
       const renderKey = JSON.stringify({
@@ -1020,8 +1438,21 @@
         shieldsEl.appendChild(wrap);
       }
 
+      const sonarPill = document.getElementById("msSonarPill");
+      if (sonarPill) {
+        sonarPill.textContent = `声呐 ${sonarCharges}/${maxSonar}`;
+        sonarPill.className = `v7-chip-pill ${sonarCharges > 0 ? "is-info" : ""}`;
+      }
+
       const minesLeft = Math.max(0, Number(g.total_mines ?? 10) - Number(g.flags_placed ?? 0));
       document.getElementById("msMinesPill").textContent = `剩余雷 ${minesLeft}`;
+
+      const botRoleEl = document.getElementById("msBotRoleName");
+      if (botRoleEl) botRoleEl.textContent = `${bName} · 声呐侦察员`;
+      const hMovesEl = document.getElementById("msHumanMovesText");
+      if (hMovesEl) hMovesEl.textContent = `翻开/标旗 · ${Number(g.human_moves ?? 0)} 步`;
+      const bMovesEl = document.getElementById("msBotMovesText");
+      if (bMovesEl) bMovesEl.textContent = `声呐破译与自动协防 · ${Number(g.bot_moves ?? 0)} 步`;
 
       const safeRev = Number(g.safe_revealed ?? 0);
       const safeTot = Math.max(1, Number(g.safe_total ?? 71));
@@ -1030,10 +1461,28 @@
       bar.max = safeTot;
       bar.value = safeRev;
 
+      const resonance = Number(g.resonance ?? 0);
+      const maxResonance = Math.max(1, Number(g.max_resonance ?? 100));
+      const resText = document.getElementById("msResonanceText");
+      const resBar = document.getElementById("msResonanceBar");
+      if (resText) resText.textContent = `${resonance} / ${maxResonance}`;
+      if (resBar) {
+        resBar.max = maxResonance;
+        resBar.value = resonance;
+      }
+
       const active = canAct(room, g);
       document.getElementById("msModeReveal").classList.toggle("is-active", msMode === "reveal");
       document.getElementById("msModeFlag").classList.toggle("is-active", msMode === "flag");
-      document.getElementById("msAssistBtnText").textContent = `请 ${bName} 协助`;
+      const sonarBtn = document.getElementById("msModeSonar");
+      const sonarLbl = document.getElementById("msModeSonarLabel");
+      if (sonarBtn) {
+        sonarBtn.classList.toggle("is-active", msMode === "sonar");
+        sonarBtn.disabled = !active || sonarCharges <= 0;
+      }
+      if (sonarLbl) sonarLbl.textContent = `声呐扫描 (${sonarCharges})`;
+
+      document.getElementById("msAssistBtnText").textContent = `请 ${bName} 协防`;
       document.getElementById("msAssistBtn").disabled = !active;
 
       const autoBtn = document.getElementById("msAutoAssistBtn");
@@ -1043,6 +1492,22 @@
       const autoSpan = autoBtn.querySelector("span");
       if (autoSpan) autoSpan.textContent = `自动协防：${autoOn ? "开" : "关"}`;
 
+      const jammedExposed = Number(g.jammed_exposed ?? 0);
+      const jammedRemaining = Number(g.jammed_remaining ?? 0);
+      const jammedNote = document.getElementById("msJammedNote");
+      const jammedText = document.getElementById("msJammedNoteText");
+      if (jammedNote && jammedText) {
+        if (!g.finished && (jammedExposed > 0 || jammedRemaining > 0)) {
+          jammedNote.hidden = false;
+          jammedNote.classList.toggle("is-urgent", jammedExposed > 0);
+          jammedText.textContent = jammedExposed > 0
+            ? `发现 ${jammedExposed} 格加密干扰数字（?）！切换到「声呐扫描」点选其 3×3 区域，由 ${bName} 破译并测算雷数！`
+            : `雷区潜伏着 ${jammedRemaining} 格信号干扰格，揭开后可用「声呐扫描」由 ${bName} 破译。`;
+        } else {
+          jammedNote.hidden = true;
+        }
+      }
+
       const assistBanner = document.getElementById("msAssistBanner");
       if (g.last_assist && g.last_assist.reason) {
         assistBanner.hidden = false;
@@ -1051,9 +1516,35 @@
         assistBanner.hidden = true;
       }
 
+      // Precompute 3x3 sonar scan overlay & recent Bot partner steps
+      const sonarScans = Array.isArray(g.sonar_scans) ? g.sonar_scans : [];
+      const sonarCenters = new Map();
+      const sonarZones = new Set();
+      sonarScans.forEach((sc) => {
+        const sr = Number(sc.row);
+        const scCol = Number(sc.col);
+        if (Number.isNaN(sr) || Number.isNaN(scCol)) return;
+        sonarCenters.set(`${sr},${scCol}`, sc);
+        for (let dr = -1; dr <= 1; dr += 1) {
+          for (let dc = -1; dc <= 1; dc += 1) {
+            sonarZones.add(`${sr + dr},${scCol + dc}`);
+          }
+        }
+      });
+
+      const recentBotCoords = new Set();
+      if (Array.isArray(g.last_bot_steps)) {
+        g.last_bot_steps.forEach((st) => {
+          if (st?.row !== undefined && st?.col !== undefined) {
+            recentBotCoords.add(`${st.row},${st.col}`);
+          }
+        });
+      }
+
       const grid = document.getElementById("msGrid");
       const cols = Number(g.cols ?? 9);
       grid.dataset.cols = cols >= 10 ? "10" : "9";
+      grid.classList.toggle("is-sonar-mode", msMode === "sonar" && active);
       grid.replaceChildren();
 
       const cells = Array.isArray(g.cells) ? g.cells : [];
@@ -1066,42 +1557,74 @@
       cells.forEach((rowArr, r) => {
         if (!Array.isArray(rowArr)) return;
         rowArr.forEach((cell, c) => {
+          const coordKey = `${r},${c}`;
           const btn = document.createElement("button");
           btn.type = "button";
           const st = cell?.state || "hidden";
-          const adj = Number(cell?.adjacent || 0);
-          const isPostMine = revealedMines.has(`${r},${c}`) && st === "hidden";
+          const isJammed = Boolean(st === "revealed" && cell?.jammed && !cell?.decoded);
+          const isDecoded = Boolean(cell?.decoded);
+          const adj = cell?.adjacent === null || cell?.adjacent === undefined ? 0 : Number(cell.adjacent);
+          const isPostMine = revealedMines.has(coordKey) && st === "hidden";
+          const centerScan = sonarCenters.get(coordKey) || null;
+          const inSonarZone = Boolean(cell?.scanned || sonarZones.has(coordKey));
+
           const classes = ["ms-cell"];
           if (st === "revealed") {
             classes.push("is-revealed");
-            if (adj > 0) classes.push(`n-${Math.min(8, adj)}`);
+            if (isJammed) classes.push("is-jammed");
+            else if (adj > 0) classes.push(`n-${Math.min(8, adj)}`);
+            if (isDecoded) classes.push("is-decoded");
           } else if (st === "flagged") {
             classes.push("is-flagged");
+            if (cell?.by === "bot") classes.push("is-bot-flag");
           } else if (st === "defused" || isPostMine) {
             classes.push("is-defused");
           }
           if (cell?.by === "bot") classes.push("is-bot-marked");
+          if (recentBotCoords.has(coordKey)) classes.push("is-bot-step");
           if (assistR === r && assistC === c) classes.push("is-assist-ring");
-          btn.className = classes.join(" ");
-          btn.setAttribute("aria-label", `第 ${r + 1} 行第 ${c + 1} 列`);
+          if (inSonarZone) classes.push("is-sonar-zone");
+          if (centerScan) classes.push("is-sonar-center");
 
+          btn.className = classes.join(" ");
+          btn.setAttribute(
+            "aria-label",
+            isJammed
+              ? `第 ${r + 1} 行第 ${c + 1} 列，加密干扰格，需声呐扫描破译`
+              : `第 ${r + 1} 行第 ${c + 1} 列`,
+          );
+
+          const isSonarMode = msMode === "sonar" && sonarCharges > 0;
           if (st === "revealed") {
-            btn.textContent = adj > 0 ? String(adj) : "";
-            btn.disabled = !active || adj <= 0;
+            btn.textContent = isJammed ? "?" : (adj > 0 ? String(adj) : "");
+            btn.disabled = !active || (!isSonarMode && (isJammed || adj <= 0));
           } else if (st === "flagged") {
             btn.textContent = "⚑";
             btn.disabled = !active;
           } else if (st === "defused" || isPostMine) {
             btn.textContent = "✦";
-            btn.disabled = true;
+            btn.disabled = !active || !isSonarMode;
           } else {
             btn.textContent = "";
             btn.disabled = !active;
           }
 
+          if (centerScan) {
+            const scTag = document.createElement("span");
+            scTag.className = "ms-sonar-badge";
+            scTag.textContent = `${centerScan.mines_in_3x3}雷`;
+            scTag.title = `3×3 声呐探测：共 ${centerScan.mines_in_3x3} 颗雷`;
+            btn.appendChild(scTag);
+          }
+
           btn.addEventListener("click", () => {
             if (!active) return;
-            if (st === "revealed" && adj > 0) {
+            if (isSonarMode) {
+              host.SoundFX.chime();
+              sendAction("coop_minesweeper/action", { action: "sonar_scan", row: r, col: c });
+              return;
+            }
+            if (st === "revealed" && !isJammed && adj > 0) {
               host.SoundFX.chime();
               sendAction("coop_minesweeper/action", { action: "chord", row: r, col: c });
             } else if (st === "flagged") {
@@ -1132,9 +1655,94 @@
     }
 
     /* ======================================================================
-       Game 24: 双人代号 (Codenames Duet 1v1)
+       Game 24: 双人代号 (Codenames Duet 1v1 — Dual Keycard + Staged Bot Guesses)
        ====================================================================== */
-    function renderCodenamesDuet() {
+    function cloneCdCards(cards) {
+      return Array.isArray(cards) ? cards.map((c) => ({ ...c })) : [];
+    }
+
+    function advanceCdBotReplay() {
+      window.clearTimeout(cdBotReplayTimer);
+      cdBotReplayTimer = 0;
+
+      if (!cdBotGuessQueue.length) {
+        cdBotReplayActive = false;
+        cdBotReplayStep = null;
+        cdBotReplayCards = null;
+        const liveG = host.getRoom()?.game;
+        if (liveG) cdPrevCards = cloneCdCards(liveG.cards);
+        lastCdKey = "";
+        renderCodenamesDuet(true);
+        return;
+      }
+
+      const ev = cdBotGuessQueue.shift();
+      cdBotReplayActive = true;
+      cdBotReplayStep = ev;
+
+      if (cdBotReplayCards && ev.index !== undefined) {
+        const card = cdBotReplayCards.find((c) => Number(c.index) === Number(ev.index));
+        if (card) {
+          if (ev.role === "agent" || ev.role === "assassin") {
+            card.revealed = true;
+            card.revealed_by = "bot";
+            card.role = ev.role;
+          } else if (ev.role === "bystander") {
+            card.missed_by_bot = true;
+          }
+        }
+      }
+
+      if (ev.role === "agent") host.SoundFX.win();
+      else if (ev.role === "assassin") host.SoundFX.capture();
+      else host.SoundFX.flip();
+
+      lastCdKey = "";
+      renderCodenamesDuet(true);
+
+      const delay = host.isLiteEffects?.() ? 340 : 760;
+      cdBotReplayTimer = window.setTimeout(advanceCdBotReplay, delay);
+    }
+
+    function enqueueCdBotGuessesFromGame(room, g) {
+      if (!room || !g) return;
+      const curSeq = Number(g.event_seq || 0);
+      if (cdRoomId !== room.room_id || curSeq < cdLastSeq) {
+        resetCdReplay();
+        cdRoomId = room.room_id;
+      }
+      if (!cdHydrated) {
+        cdHydrated = true;
+        cdLastSeq = curSeq;
+        cdPrevCards = cloneCdCards(g.cards);
+        return;
+      }
+      if (curSeq <= cdLastSeq) {
+        if (!cdBotReplayActive) cdPrevCards = cloneCdCards(g.cards);
+        return;
+      }
+      const prevSeq = cdLastSeq;
+      cdLastSeq = curSeq;
+
+      const hist = Array.isArray(g.history) ? g.history : [];
+      const botGuesses = hist.filter(
+        (ev) => ev && Number(ev.seq || 0) > prevSeq && ev.actor === "bot" && ev.type === "guess",
+      );
+      if (!botGuesses.length) {
+        if (!cdBotReplayActive) cdPrevCards = cloneCdCards(g.cards);
+        return;
+      }
+
+      if (!cdBotReplayActive) {
+        cdBotReplayCards = cdPrevCards ? cloneCdCards(cdPrevCards) : cloneCdCards(g.cards);
+      }
+      botGuesses.forEach((ev) => cdBotGuessQueue.push(ev));
+      if (!cdBotReplayActive) {
+        advanceCdBotReplay();
+      }
+    }
+
+    function renderCodenamesDuet(fromReplay = false) {
       const room = host.getRoom();
       if (!room || room.game_type !== "codenames_duet") return;
       const g = room.game;
@@ -1149,25 +1757,44 @@
         return;
       }
 
+      if (!fromReplay) {
+        enqueueCdBotGuessesFromGame(room, g);
+      }
+
       const renderKey = JSON.stringify({
         g,
         cdClueCount,
+        cdShowMyKey,
         busy,
         isPlayer: room.is_player,
         status: room.status,
         bName,
+        rp: cdBotReplayActive ? `${cdBotReplayStep?.seq || 0}:${cdBotGuessQueue.length}` : "",
       });
       if (renderKey === lastCdKey) return;
       lastCdKey = renderKey;
 
       const turnsLeft = Number(g.turns_left ?? 0);
       const maxTurns = Number(g.max_turns ?? 9);
-      const agentsFound = Number(g.agents_found ?? 0);
+      const agentsFound = cdBotReplayActive && cdBotReplayStep?.agents_found !== undefined
+        ? Number(cdBotReplayStep.agents_found)
+        : Number(g.agents_found ?? 0);
       const agentsTotal = Number(g.agents_total ?? 8);
+      const hKeyFound = cdBotReplayActive && cdBotReplayStep?.human_key_agents_found !== undefined
+        ? Number(cdBotReplayStep.human_key_agents_found)
+        : Number(g.human_key_agents_found ?? 0);
+      const hKeyTotal = Number(g.human_key_agents_total ?? 5);
+      const bKeyFound = cdBotReplayActive && cdBotReplayStep?.bot_key_agents_found !== undefined
+        ? Number(cdBotReplayStep.bot_key_agents_found)
+        : Number(g.bot_key_agents_found ?? 0);
+      const bKeyTotal = Number(g.bot_key_agents_total ?? 5);
 
       document.getElementById("cdTurnsPill").textContent = `剩余 ${turnsLeft} / ${maxTurns} 回合`;
       const rolePill = document.getElementById("cdRolePill");
-      if (g.finished) {
+      if (cdBotReplayActive) {
+        rolePill.textContent = `${bName} 破译猜词中…`;
+        rolePill.className = "v7-chip-pill is-gold";
+      } else if (g.finished) {
         rolePill.textContent = g.coop_won ? "全员接头成功" : "任务结束";
         rolePill.className = `v7-chip-pill ${g.coop_won ? "is-jade" : "is-urgent"}`;
       } else if (g.turn_role === "bot_guess") {
@@ -1187,18 +1814,61 @@
         gems.appendChild(gem);
       }
 
-      // Active clue banner
+      // Dual Keycard Legend & Toggle
+      const hKeyCounter = document.getElementById("cdHumanKeyCounter");
+      const bKeyCounter = document.getElementById("cdBotKeyCounter");
+      const keyLegendCopy = document.getElementById("cdKeyLegendCopy");
+      const toggleKeyBtn = document.getElementById("cdToggleKeyBtn");
+      const toggleKeyLabel = document.getElementById("cdToggleKeyLabel");
+      if (hKeyCounter) hKeyCounter.textContent = `你密钥特工 ${hKeyFound}/${hKeyTotal}`;
+      if (bKeyCounter) bKeyCounter.textContent = `${bName}密钥特工 ${bKeyFound}/${bKeyTotal}`;
+
+      const showMyKeyCorners = Boolean(
+        room.is_player && !g.finished && (g.turn_role === "bot_guess" || cdShowMyKey),
+      );
+      if (toggleKeyBtn && toggleKeyLabel) {
+        if (!room.is_player || g.finished) {
+          toggleKeyBtn.hidden = true;
+        } else if (g.turn_role === "bot_guess") {
+          toggleKeyBtn.hidden = false;
+          toggleKeyBtn.disabled = true;
+          toggleKeyBtn.setAttribute("aria-pressed", "true");
+          toggleKeyLabel.textContent = "出暗号中 · 已显我方密钥";
+        } else {
+          toggleKeyBtn.hidden = false;
+          toggleKeyBtn.disabled = false;
+          toggleKeyBtn.setAttribute("aria-pressed", String(cdShowMyKey));
+          toggleKeyLabel.textContent = cdShowMyKey ? "隐藏我方角标" : "显示我方角标";
+        }
+      }
+      if (keyLegendCopy) {
+        if (g.finished) {
+          keyLegendCopy.textContent = "终局已揭晓双方完整密钥（2 张双方共有特工 + 各 3 张专属特工 + 各 1 张杀手）";
+        } else if (!room.is_player) {
+          keyLegendCopy.textContent = "观众视角保密双方密钥，仅显示公开已翻开词卡与路人标记";
+        } else if (g.turn_role === "bot_guess") {
+          keyLegendCopy.textContent = `右上角标是你持有的密钥：请引导 ${bName} 猜「你键·特工」，避开「你键·杀手」！`;
+        } else {
+          keyLegendCopy.textContent = `本轮需猜 ${bName} 密钥中的特工（对你不公开）；右上角仅作你方密钥参考（含 2 张共有特工）`;
+        }
+      }
+
+      // Active clue banner (or Bot replay spotlight)
       const clueTitle = document.getElementById("cdClueTitle");
       const clueSub = document.getElementById("cdClueSub");
-      if (g.finished) {
+      if (cdBotReplayActive && cdBotReplayStep) {
+        const rMap = { agent: "命中特工 ✓", bystander: "踩中路人 · 本轮结束", assassin: "误触杀手 ☠" };
+        clueTitle.textContent = `${bName} 正在破译暗号：点选了「${cdBotReplayStep.word || ""}」`;
+        clueSub.textContent = `判定结果：${rMap[cdBotReplayStep.role] || cdBotReplayStep.role || ""}`;
+      } else if (g.finished) {
         clueTitle.textContent = g.coop_won
           ? `恭喜！与 ${bName} 联结了全部 ${agentsTotal} 位特工！`
-          : "本轮秘密行动已结束 · 词板真相已全部揭晓";
+          : "本轮秘密行动已结束 · 双密钥真相已全部揭晓";
         clueSub.textContent = historyLine(g.last_event, bName) || "可点击右侧「申请再来一局」开启新词板";
       } else if (g.turn_role === "bot_guess") {
         clueTitle.textContent = `轮到你给 ${bName} 发送暗号`;
         clueSub.textContent = room.is_player
-          ? "绿色标记为需联结的特工词，红色警告为致命杀手词，请避开杀手给出精准 1 词暗号！"
+          ? `带「你键·特工」角标的是需要 ${bName} 猜出的目标词，切记避开「你键·杀手」！`
           : `观众视角隐藏密钥，正在等待玩家给 ${bName} 发送暗号`;
       } else if (g.active_clue && g.active_clue.word) {
         clueTitle.textContent = `当前暗号：「${g.active_clue.word} · ${g.active_clue.count}」`;
@@ -1208,40 +1878,106 @@
         clueSub.textContent = "稍候即可在下方 4×4 词板中点选特工代号";
       }
 
-      const active = canAct(room, g);
+      const active = canAct(room, g) && !cdBotReplayActive;
       const canHumanGuess = active && g.turn_role === "human_guess";
       const grid = document.getElementById("cdGrid");
       grid.replaceChildren();
-      const cards = Array.isArray(g.cards) ? g.cards : [];
+      const cards = (cdBotReplayActive && cdBotReplayCards)
+        ? cdBotReplayCards
+        : (Array.isArray(g.cards) ? g.cards : []);
+
       cards.forEach((card, idx) => {
         const btn = document.createElement("button");
         btn.type = "button";
         const revealed = Boolean(card.revealed);
-        btn.className = `cd-card${revealed ? " is-revealed" : ""}`;
+        const missedHuman = Boolean(card.missed_by_human);
+        const missedBot = Boolean(card.missed_by_bot);
+        const isSpotlight = Boolean(cdBotReplayActive && Number(cdBotReplayStep?.index) === Number(card.index ?? idx));
+        const myKey = (card.human_key_role && card.human_key_role !== "hidden")
+          ? card.human_key_role
+          : (card.key_role && card.key_role !== "hidden" ? card.key_role : "");
+
+        const classes = ["cd-card"];
+        if (revealed) classes.push("is-revealed");
+        if (missedHuman) classes.push("is-missed-human");
+        if (missedBot) classes.push("is-missed-bot");
+        if (isSpotlight) classes.push("is-bot-spotlight");
+        btn.className = classes.join(" ");
+
         if (revealed && card.role) btn.dataset.role = card.role;
-        if (!revealed && card.key_role && card.key_role !== "hidden") btn.dataset.keyRole = card.key_role;
-        btn.disabled = !canHumanGuess || revealed;
+        if (!revealed && showMyKeyCorners && (myKey === "agent" || myKey === "assassin")) {
+          btn.dataset.keyRole = myKey;
+        }
+        if (g.finished && !revealed && card.role && card.role !== "hidden") {
+          btn.dataset.postRole = card.role;
+        }
+
+        // Block clicking revealed cards OR cards human already missed as bystander!
+        const blocked = revealed || missedHuman;
+        btn.disabled = !canHumanGuess || blocked;
+
+        // Private corner keycard pip (strictly distinct from revealed full-card stamp)
+        if (!revealed && showMyKeyCorners && (myKey === "agent" || myKey === "assassin")) {
+          const pip = document.createElement("span");
+          pip.className = `cd-key-pip is-${myKey}`;
+          pip.textContent = myKey === "agent" ? "你键·特工" : "你键·杀手";
+          btn.appendChild(pip);
+        }
 
         const word = document.createElement("span");
         word.className = "cd-word";
         word.textContent = card.word || "";
         btn.appendChild(word);
 
-        const roleMap = { agent: "特工", assassin: "杀手", bystander: "路人" };
+        const roleMap = { agent: "✓ 特工", assassin: "☠ 杀手", bystander: "路人" };
         if (revealed && roleMap[card.role]) {
           const badge = document.createElement("span");
           badge.className = "cd-badge";
           badge.textContent = roleMap[card.role];
           btn.appendChild(badge);
-        } else if (!revealed && card.key_role && card.key_role !== "hidden" && card.key_role !== "bystander") {
-          const badge = document.createElement("span");
-          badge.className = "cd-badge";
-          badge.textContent = card.key_role === "agent" ? "特工" : "杀手";
-          btn.appendChild(badge);
+        }
+
+        // Per-side bystander miss chips (card stays unrevealed for the other side!)
+        if (!revealed && (missedHuman || missedBot)) {
+          const missRow = document.createElement("div");
+          missRow.className = "cd-miss-row";
+          if (missedHuman) {
+            const tag = document.createElement("span");
+            tag.className = "cd-miss-tag is-human";
+            tag.textContent = "你踩路人";
+            missRow.appendChild(tag);
+          }
+          if (missedBot) {
+            const tag = document.createElement("span");
+            tag.className = "cd-miss-tag is-bot";
+            tag.textContent = `${bName}踩路人`;
+            missRow.appendChild(tag);
+          }
+          btn.appendChild(missRow);
+        }
+
+        // Post-game dual-keycard full truth strip
+        if (g.finished) {
+          const hRole = card.human_key_role || "";
+          const bRole = card.bot_key_role || "";
+          const truthParts = [];
+          if (hRole === "agent" && bRole === "agent") truthParts.push("双键共有特工");
+          else {
+            if (hRole === "agent") truthParts.push("你键特工");
+            if (hRole === "assassin") truthParts.push("你键杀手");
+            if (bRole === "agent") truthParts.push(`${bName}键特工`);
+            if (bRole === "assassin") truthParts.push(`${bName}键杀手`);
+          }
+          if (truthParts.length) {
+            const truth = document.createElement("span");
+            truth.className = "cd-truth-meta";
+            truth.textContent = truthParts.join(" · ");
+            btn.appendChild(truth);
+          }
         }
 
         btn.addEventListener("click", () => {
-          if (!canHumanGuess || revealed) return;
+          if (!canHumanGuess || blocked) return;
           host.SoundFX.flip();
           sendAction("codenames_duet/action", {
             action: "guess",
@@ -1264,7 +2000,12 @@
         b.classList.toggle("is-active", Number(b.dataset.cdCount) === cdClueCount);
       });
 
-      renderHistoryBox(document.getElementById("cdHistory"), g.history, bName, "仔细品味暗语中的意象联结吧");
+      host.icons();
+      const rawCdHist = Array.isArray(g.history) ? g.history : [];
+      const visibleCdHist = (cdBotReplayActive && cdBotReplayStep)
+        ? rawCdHist.filter((ev) => Number(ev?.seq || 0) <= Number(cdBotReplayStep.seq || 0))
+        : rawCdHist;
+      renderHistoryBox(document.getElementById("cdHistory"), visibleCdHist, bName, "仔细品味暗语中的意象联结吧");
     }
 
     /* ======================================================================
@@ -1465,6 +2206,7 @@
         });
       });
       document.getElementById("raidEndTurnBtn")?.addEventListener("click", () => {
+        if (raidPlaybackActive) return;
         host.SoundFX.capture();
         sendAction("boss_raid/action", { action: "end_turn" });
       });
@@ -1482,6 +2224,17 @@
         lastMsKey = "";
         renderCoopMinesweeper();
       });
+      document.getElementById("msModeSonar")?.addEventListener("click", () => {
+        const charges = Number(host.getRoom()?.game?.sonar_charges ?? 0);
+        if (charges <= 0) {
+          host.showToast("声呐充能已用尽，继续协作填满共振槽即可补给声呐！");
+          return;
+        }
+        msMode = msMode === "sonar" ? "reveal" : "sonar";
+        host.SoundFX.chime();
+        lastMsKey = "";
+        renderCoopMinesweeper();
+      });
       document.getElementById("msAssistBtn")?.addEventListener("click", () => {
         host.SoundFX.chime();
         sendAction("coop_minesweeper/action", { action: "bot_assist" });
@@ -1494,7 +2247,16 @@
       });
 
       // Codenames Duet controls
+      document.getElementById("cdToggleKeyBtn")?.addEventListener("click", () => {
+        const g = host.getRoom()?.game;
+        if (!g || g.turn_role === "bot_guess" || g.finished) return;
+        cdShowMyKey = !cdShowMyKey;
+        host.SoundFX.chime();
+        lastCdKey = "";
+        renderCodenamesDuet();
+      });
       document.getElementById("cdEndTurnBtn")?.addEventListener("click", () => {
+        if (cdBotReplayActive) return;
         host.SoundFX.chime();
         sendAction("codenames_duet/action", { action: "end_turn" });
       });

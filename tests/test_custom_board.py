@@ -136,9 +136,84 @@ def test_bonus_roll_loop_guard_prevents_infinite_turns() -> None:
         ev = game.roll("human", value=1)
         assert ev["bonus_roll"] is True
         assert game.turn == "human"
+        assert game.turn_phase == "human_roll"
     ev4 = game.roll("human", value=1)
     assert ev4["bonus_roll"] is False
     assert game.turn == "bot"
+    assert game.turn_phase == "bot_roll"
+
+
+def test_turn_phase_pauses_on_prompt_gates_bot_reply_and_defers_skip() -> None:
+    tpl = make_custom_template(16)
+    # Put prompt cells at 1 and 2, skip at 3
+    tpl["cells"][1] = {"index": 1, "title": "玩家夸夸", "text": "夸夸搭档", "effect": "prompt", "value": 0}
+    tpl["cells"][2] = {"index": 2, "title": "搭档互动", "text": "讲个小笑话", "effect": "prompt", "value": 0}
+    game = CustomBoardGame(template=tpl)
+    assert game.turn_phase == "human_roll"
+
+    # Bot cannot roll during human_roll
+    with pytest.raises(ValueError, match="轮到"):
+        game.roll("bot", value=1)
+
+    # Human lands on prompt cell 1 -> pauses in human_tile_event, roll strictly locked
+    ev_h = game.roll("human", value=1)
+    assert ev_h["turn_phase"] == "human_tile_event"
+    assert game.turn_phase == "human_tile_event"
+    assert game.can_ack is True
+    assert game.prompt_replied is False
+    eid1 = game.event_id
+    with pytest.raises(ValueError, match="互动事件"):
+        game.roll("human", value=1)
+    with pytest.raises(ValueError, match="互动事件"):
+        game.roll("bot", value=1)
+
+    # Human reply marks prompt_replied; ack advances to bot_roll
+    assert game.mark_prompt_replied(eid1, actor="bot") is False
+    assert game.mark_prompt_replied(eid1, actor="human") is True
+    assert game.prompt_replied is True
+    ack1 = game.ack_event()
+    assert ack1["next_turn"] == "bot"
+    assert ack1["turn_phase"] == "bot_roll"
+    assert game.turn_phase == "bot_roll"
+
+    # Bot lands on prompt cell 2 -> pauses in bot_tile_event, normal ack blocked until Bot replies
+    ev_b = game.roll("bot", value=2)
+    assert ev_b["turn_phase"] == "bot_tile_event"
+    assert game.turn_phase == "bot_tile_event"
+    assert game.awaiting_bot_reply is True
+    assert game.can_ack is False
+    eid2 = game.event_id
+    with pytest.raises(ValueError, match="等待搭档"):
+        game.ack_event(skipped=False)
+
+    # Failure clears waiting indicator while keeping normal ack locked
+    assert game.mark_bot_reply_failed(eid2, "模型超时") is True
+    assert game.awaiting_bot_reply is False
+    assert game.bot_reply_error == "模型超时"
+    assert game.can_ack is False
+
+    # Stale event_id ignored; valid bot reply unlocks ack
+    assert game.mark_prompt_replied(eid1, actor="bot") is False
+    assert game.mark_prompt_replied(eid2, actor="bot") is True
+    assert game.can_ack is True
+    assert game.bot_reply_error == ""
+
+    # Deferred human_skip consumed cleanly on ack -> keeps bot_roll!
+    game.human_skip = True
+    ack2 = game.ack_event()
+    assert ack2["skipped_opponent"] is True
+    assert game.human_skip is False
+    assert game.turn == "bot"
+    assert game.turn_phase == "bot_roll"
+
+    # Bot lands on prompt again -> skipped=True escape hatch always works
+    game.bot_pos = 0
+    game.roll("bot", value=2)
+    assert game.turn_phase == "bot_tile_event"
+    ack_skip = game.ack_event(skipped=True)
+    assert ack_skip["skipped"] is True
+    assert game.turn == "human"
+    assert game.turn_phase == "human_roll"
 
 
 def test_edit_cell_export_import_and_xss_sanitization() -> None:

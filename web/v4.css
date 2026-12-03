@@ -649,7 +649,7 @@
 .bs-ship-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   padding: 6px 11px;
   border: 1px solid var(--gc-border-strong);
   border-radius: 9px;
@@ -657,6 +657,7 @@
   color: var(--gc-text-secondary);
   font-size: 12px;
   font-weight: 700;
+  transition: transform 150ms var(--gc-ease), border-color 150ms ease, background 150ms ease;
 }
 
 .bs-ship-btn.is-active {
@@ -665,6 +666,27 @@
   color: var(--gc-accent-text);
   box-shadow: 0 0 14px var(--gc-accent-glow);
 }
+
+.bs-mini-hull {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.bs-mini-hull i {
+  display: block;
+  width: 7px;
+  height: 9px;
+  background: #22c58b;
+  border-radius: 1px;
+}
+.bs-mini-hull i:first-child { border-radius: 5px 1px 1px 5px; }
+.bs-mini-hull i:last-child { border-radius: 1px 3px 3px 1px; }
+
+.bs-ship-btn[data-ship-id="carrier"] .bs-mini-hull i { background: #22c58b; }
+.bs-ship-btn[data-ship-id="cruiser"] .bs-mini-hull i { background: #38bdf8; }
+.bs-ship-btn[data-ship-id="destroyer"] .bs-mini-hull i { background: #f59e0b; }
+.bs-ship-btn[data-ship-id="submarine"] .bs-mini-hull i { background: #a78bfa; }
 
 .bs-setup-tools {
   display: flex;
@@ -713,15 +735,52 @@
   position: relative;
   width: 100%;
   aspect-ratio: 1;
-  padding: 8px;
+  padding: 6px 8px 8px 6px;
   border-radius: 14px;
-  border: 1.5px solid rgba(34, 197, 139, 0.34);
+  border: 1.5px solid rgba(34, 197, 139, 0.36);
   background:
-    radial-gradient(circle at 50% 50%, #0f3829 0%, #082018 70%, #051410 100%);
+    radial-gradient(circle at 50% 50%, #0e3628 0%, #071e16 70%, #04120e 100%);
   box-shadow:
     inset 0 0 28px rgba(0, 0, 0, 0.55),
     0 12px 24px rgba(2, 10, 8, 0.36);
   overflow: hidden;
+}
+
+.bs-axis-shell {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-rows: 16px minmax(0, 1fr);
+  gap: 3px;
+}
+
+.bs-axis-cols {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  align-items: center;
+  text-align: center;
+  font-family: var(--gc-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(167, 243, 208, 0.7);
+  user-select: none;
+}
+
+.bs-axis-rows {
+  display: grid;
+  grid-template-rows: repeat(8, 1fr);
+  gap: 3px;
+  align-items: center;
+  text-align: center;
+  font-family: var(--gc-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: rgba(167, 243, 208, 0.7);
+  user-select: none;
 }
 
 .bs-sonar-sweep {
@@ -756,12 +815,13 @@
 
 .bs-cell {
   position: relative;
-  border: 1px solid rgba(52, 211, 153, 0.22);
+  border: 1px solid rgba(52, 211, 153, 0.2);
   border-radius: 5px;
-  background: rgba(16, 62, 46, 0.42);
+  background: rgba(14, 54, 41, 0.42);
   padding: 0;
   display: grid;
   place-items: center;
+  overflow: visible;
   transition: background 140ms ease, border-color 140ms ease, transform 140ms ease;
 }
 
@@ -769,18 +829,222 @@
   border-color: #6ee7b7;
   background: rgba(34, 197, 139, 0.34);
   transform: scale(1.04);
-  z-index: 2;
+  z-index: 4;
 }
 
-.bs-grid.human-grid.is-setup .bs-cell:hover {
-  border-color: var(--gc-gold);
-  background: rgba(240, 185, 91, 0.28);
-}
-
-.bs-cell.cell-ship {
+/* Fallback flat ship styling if hull metadata unavailable */
+.bs-cell.cell-ship:not(.has-hull) {
   border-color: rgba(110, 231, 183, 0.65);
   background: linear-gradient(135deg, rgba(45, 168, 126, 0.72), rgba(20, 108, 78, 0.85));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.bs-cell.has-hull {
+  background: rgba(9, 36, 28, 0.56);
+  border-color: rgba(52, 211, 153, 0.14);
+}
+
+/* Connected gap-bridging naval ship hull layer */
+.bs-hull {
+  --hull-top: #34d399;
+  --hull-bot: #0f7655;
+  --hull-rim: rgba(167, 243, 208, 0.85);
+  --hull-stripe: rgba(255, 255, 255, 0.24);
+  position: absolute;
+  inset: 3px;
+  z-index: 2;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, var(--hull-top), var(--hull-bot));
+  border: 1.5px solid var(--hull-rim);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.35),
+    0 2px 6px rgba(0, 0, 0, 0.38);
+}
+
+/* Distinct per-ship hull liveries so touching ships NEVER look merged */
+.bs-cell[data-ship-id="carrier"] .bs-hull {
+  --hull-top: #2dd496;
+  --hull-bot: #0b6e4f;
+  --hull-rim: rgba(167, 243, 208, 0.92);
+}
+.bs-cell[data-ship-id="cruiser"] .bs-hull {
+  --hull-top: #38bdf8;
+  --hull-bot: #0369a1;
+  --hull-rim: rgba(186, 230, 253, 0.92);
+}
+.bs-cell[data-ship-id="destroyer"] .bs-hull {
+  --hull-top: #fbbf24;
+  --hull-bot: #b45309;
+  --hull-rim: rgba(254, 243, 199, 0.92);
+}
+.bs-cell[data-ship-id="submarine"] .bs-hull {
+  --hull-top: #a78bfa;
+  --hull-bot: #5b21b6;
+  --hull-rim: rgba(237, 233, 254, 0.92);
+}
+
+/* Horizontal connected hull segments: bridge the 3px grid gap seamlessly */
+.bs-cell[data-ship-ori="h"] .bs-hull {
+  top: 4px;
+  bottom: 4px;
+  background: linear-gradient(180deg, var(--hull-top), var(--hull-bot));
+}
+.bs-cell[data-ship-ori="h"][data-ship-seg="bow"] .bs-hull {
+  left: 2px;
+  right: -4px;
+  border-right: 0;
+  border-radius: 52% 0 0 52% / 50% 0 0 50%;
+}
+.bs-cell[data-ship-ori="h"][data-ship-seg="mid"] .bs-hull {
+  left: -3px;
+  right: -4px;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+}
+.bs-cell[data-ship-ori="h"][data-ship-seg="stern"] .bs-hull {
+  left: -3px;
+  right: 2px;
+  border-left: 0;
+  border-radius: 0 7px 7px 0;
+}
+
+/* Horizontal centerline deck stripe */
+.bs-cell[data-ship-ori="h"] .bs-hull::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 50%;
+  height: 2px;
+  transform: translateY(-50%);
+  background: repeating-linear-gradient(90deg, var(--hull-stripe) 0 4px, transparent 4px 8px);
+}
+
+/* Vertical connected hull segments: bridge the 3px grid gap seamlessly */
+.bs-cell[data-ship-ori="v"] .bs-hull {
+  left: 4px;
+  right: 4px;
+  background: linear-gradient(90deg, var(--hull-top), var(--hull-bot));
+}
+.bs-cell[data-ship-ori="v"][data-ship-seg="bow"] .bs-hull {
+  top: 2px;
+  bottom: -4px;
+  border-bottom: 0;
+  border-radius: 50% 50% 0 0 / 52% 52% 0 0;
+}
+.bs-cell[data-ship-ori="v"][data-ship-seg="mid"] .bs-hull {
+  top: -3px;
+  bottom: -4px;
+  border-top: 0;
+  border-bottom: 0;
+  border-radius: 0;
+}
+.bs-cell[data-ship-ori="v"][data-ship-seg="stern"] .bs-hull {
+  top: -3px;
+  bottom: 2px;
+  border-top: 0;
+  border-radius: 0 0 7px 7px;
+}
+
+/* Vertical centerline deck stripe */
+.bs-cell[data-ship-ori="v"] .bs-hull::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: repeating-linear-gradient(180deg, var(--hull-stripe) 0 4px, transparent 4px 8px);
+}
+
+.bs-hull-tag {
+  position: relative;
+  z-index: 2;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1;
+  color: #061812;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+  letter-spacing: -0.02em;
+}
+
+.bs-cell.cell-sunk .bs-hull {
+  --hull-top: #b45309;
+  --hull-bot: #7f1d1d;
+  --hull-rim: rgba(253, 224, 71, 0.85);
+  filter: saturate(0.85);
+}
+
+.bs-cell.cell-hit .bs-hull {
+  box-shadow: inset 0 0 12px rgba(239, 68, 68, 0.72);
+}
+
+/* Multi-cell Setup Hover Placement Preview */
+.bs-cell.is-preview-valid::after,
+.bs-cell.is-preview-invalid::after {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  z-index: 5;
+  pointer-events: none;
+  border: 2px dashed #6ee7b7;
+  background: rgba(34, 197, 139, 0.34);
+  border-radius: 4px;
+}
+
+.bs-cell.is-preview-invalid::after {
+  border-color: #f87171;
+  background: rgba(239, 68, 68, 0.36);
+}
+
+.bs-cell[data-preview-ori="h"][data-preview-seg="bow"]::after { right: -3px; border-right: 0; border-radius: 46% 0 0 46%; }
+.bs-cell[data-preview-ori="h"][data-preview-seg="mid"]::after { left: -3px; right: -3px; border-left: 0; border-right: 0; border-radius: 0; }
+.bs-cell[data-preview-ori="h"][data-preview-seg="stern"]::after { left: -3px; border-left: 0; border-radius: 0 6px 6px 0; }
+.bs-cell[data-preview-ori="v"][data-preview-seg="bow"]::after { bottom: -3px; border-bottom: 0; border-radius: 46% 46% 0 0; }
+.bs-cell[data-preview-ori="v"][data-preview-seg="mid"]::after { top: -3px; bottom: -3px; border-top: 0; border-bottom: 0; border-radius: 0; }
+.bs-cell[data-preview-ori="v"][data-preview-seg="stern"]::after { top: -3px; border-top: 0; border-radius: 0 0 6px 6px; }
+
+/* Shot Markers layered cleanly over ocean & ship hulls */
+.bs-shot-mark {
+  position: relative;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.bs-shot-mark.is-miss {
+  width: 36%;
+  height: 36%;
+  border-radius: 50%;
+  border: 2px solid rgba(125, 211, 252, 0.8);
+}
+
+.bs-shot-mark.is-hit {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.96), rgba(153, 27, 27, 0.85));
+  color: #fff5f5;
+  font-size: 12px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.82);
+}
+
+.bs-shot-mark.is-sunk {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(245, 158, 11, 0.92), rgba(127, 29, 29, 0.92));
+  color: #fef3c7;
+  font-size: 12px;
+  line-height: 1;
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.78);
 }
 
 .bs-cell.cell-miss {
@@ -788,44 +1052,21 @@
   border-color: rgba(56, 189, 248, 0.32);
 }
 
-.bs-cell.cell-miss::after {
-  content: "";
-  width: 34%;
-  height: 34%;
-  border-radius: 50%;
-  border: 2px solid rgba(125, 211, 252, 0.75);
-}
-
-.bs-cell.cell-hit {
+.bs-cell.cell-hit:not(.has-hull) {
   background: radial-gradient(circle, rgba(248, 113, 113, 0.86), rgba(185, 28, 28, 0.72));
   border-color: #fca5a5;
   box-shadow: 0 0 12px rgba(239, 68, 68, 0.55);
 }
 
-.bs-cell.cell-hit::after {
-  content: "✕";
-  color: #fff5f5;
-  font-size: 13px;
-  font-weight: 900;
-  line-height: 1;
-}
-
-.bs-cell.cell-sunk {
+.bs-cell.cell-sunk:not(.has-hull) {
   background: radial-gradient(circle, rgba(245, 158, 11, 0.72), rgba(127, 29, 29, 0.92));
   border-color: #f5c969;
   box-shadow: 0 0 14px rgba(245, 158, 11, 0.55);
 }
 
-.bs-cell.cell-sunk::after {
-  content: "✹";
-  color: #fef3c7;
-  font-size: 13px;
-  line-height: 1;
-}
-
 .bs-cell.is-last-shot {
   box-shadow: 0 0 0 2px #fde68a, 0 0 14px rgba(253, 224, 71, 0.68);
-  z-index: 3;
+  z-index: 6;
 }
 
 .bs-fleet-chips {
@@ -835,6 +1076,9 @@
 }
 
 .bs-fleet-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 3px 9px;
   border-radius: var(--gc-radius-pill);
   border: 1px solid var(--gc-border);
@@ -844,12 +1088,25 @@
   font-weight: 700;
 }
 
+.bs-fleet-chip::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--gc-accent);
+}
+.bs-fleet-chip[data-ship-id="carrier"]::before { background: #22c58b; }
+.bs-fleet-chip[data-ship-id="cruiser"]::before { background: #38bdf8; }
+.bs-fleet-chip[data-ship-id="destroyer"]::before { background: #f59e0b; }
+.bs-fleet-chip[data-ship-id="submarine"]::before { background: #a78bfa; }
+
 .bs-fleet-chip.is-sunk {
   border-color: var(--gc-danger-border);
   background: var(--gc-danger-soft);
   color: var(--gc-danger);
   text-decoration: line-through;
 }
+.bs-fleet-chip.is-sunk::before { background: var(--gc-danger); }
 
 /* ==========================================================================
    Game 11: 珠玑妙算 (Mastermind 1v1 — Luxury Jewel Vault)

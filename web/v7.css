@@ -937,7 +937,72 @@ button.hanabi-card.is-selected {
   color: var(--gc-accent-text);
 }
 
+.raid-guide-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 20px 0;
+  padding: 9px 13px;
+  border-radius: var(--gc-radius-md);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--gc-text-secondary);
+}
+
+.raid-guide-strip svg { width: 15px; height: 15px; color: var(--gc-accent-text); flex-shrink: 0; }
+
+.raid-battle-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 10px 20px 0;
+  padding: 10px 14px;
+  border-radius: var(--gc-radius-md);
+  border: 1.5px solid var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-text);
+  font-size: 13px;
+}
+
+.raid-battle-banner.is-boss {
+  border-color: rgba(239, 68, 68, 0.72);
+  background: rgba(239, 68, 68, 0.16);
+}
+
+.raid-battle-banner.is-ultimate,
+.raid-battle-banner.is-stage {
+  border-color: #f5c969;
+  background: linear-gradient(135deg, rgba(245, 201, 105, 0.28), rgba(34, 197, 139, 0.2));
+  box-shadow: 0 0 24px rgba(245, 201, 105, 0.28);
+}
+
+.raid-battle-banner.is-bot {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.15);
+}
+
+.raid-battle-banner.is-human {
+  border-color: var(--gc-accent-glow);
+  background: var(--gc-accent-soft);
+}
+
+.raid-battle-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--gc-gold);
+  flex-shrink: 0;
+  animation: v7-dot-pulse 680ms ease-in-out infinite alternate;
+}
+
+.raid-battle-banner.is-boss .raid-battle-dot { background: #ef4444; }
+.raid-battle-banner.is-bot .raid-battle-dot { background: #38bdf8; }
+.raid-battle-banner.is-human .raid-battle-dot { background: #22c58b; }
+
 .raid-boss-card {
+  position: relative;
   margin: 12px 20px 0;
   padding: 14px 16px;
   border-radius: var(--gc-radius-md);
@@ -945,6 +1010,14 @@ button.hanabi-card.is-selected {
   background: linear-gradient(135deg, rgba(240, 106, 96, 0.12), var(--gc-surface-strong));
   display: grid;
   gap: 10px;
+  transition: transform 200ms var(--gc-ease), box-shadow 220ms var(--gc-ease), border-color 220ms var(--gc-ease);
+}
+
+.raid-intent-detail {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--gc-text-secondary);
 }
 
 .raid-boss-top {
@@ -1011,12 +1084,136 @@ button.hanabi-card.is-selected {
 }
 
 .raid-ally-card {
+  position: relative;
   padding: 12px 14px;
   border-radius: var(--gc-radius-md);
   border: 1px solid var(--gc-border);
   background: var(--gc-surface-soft);
   display: grid;
   gap: 8px;
+  transition: transform 200ms var(--gc-ease), box-shadow 220ms var(--gc-ease), border-color 220ms var(--gc-ease);
+}
+
+.raid-ally-badges {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.raid-energy-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.raid-bot-plan {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--gc-info);
+  text-align: right;
+}
+
+.raid-bot-plan.is-ultimate {
+  color: var(--gc-gold);
+}
+
+.raid-boss-card.is-hit-shake,
+.raid-ally-card.is-hit-shake {
+  animation: v7-hit-shake 420ms cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+.raid-boss-card.is-shield-clang,
+.raid-ally-card.is-shield-clang {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.55), 0 0 24px rgba(56, 189, 248, 0.28);
+}
+
+.raid-ally-card.is-heal-flash {
+  border-color: #22c58b;
+  box-shadow: 0 0 0 2px rgba(34, 197, 139, 0.55), 0 0 24px rgba(34, 197, 139, 0.28);
+}
+
+.raid-ally-card.is-acting-pulse {
+  border-color: var(--gc-gold);
+  box-shadow: 0 0 0 2px rgba(245, 201, 105, 0.55), 0 0 20px rgba(245, 201, 105, 0.24);
+}
+
+.raid-boss-card.is-boss-attack {
+  border-color: #ef4444;
+  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.72), 0 0 32px rgba(239, 68, 68, 0.34);
+  transform: translateY(3px);
+}
+
+.raid-boss-card.is-synergy-burst,
+.raid-ally-card.is-synergy-burst {
+  border-color: #f5c969;
+  box-shadow: 0 0 0 2.5px rgba(245, 201, 105, 0.85), 0 0 34px rgba(245, 201, 105, 0.44);
+}
+
+.raid-float-popup {
+  position: absolute;
+  right: 14px;
+  top: -8px;
+  padding: 4px 11px;
+  border-radius: var(--gc-radius-pill);
+  font-size: 12.5px;
+  font-weight: 900;
+  font-family: var(--gc-font-mono);
+  pointer-events: none;
+  z-index: 6;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.38);
+}
+
+.raid-float-popup.is-damage { background: linear-gradient(135deg, #ef4444, #b91c1c); color: #ffffff; }
+.raid-float-popup.is-block { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #ffffff; }
+.raid-float-popup.is-heal { background: linear-gradient(135deg, #22c58b, #059669); color: #ffffff; }
+.raid-float-popup.is-gold { background: linear-gradient(135deg, #f5c969, #d97706); color: #16231d; }
+.raid-float-popup.is-ultimate {
+  background: linear-gradient(135deg, #fef08a, #f59e0b, #ef4444);
+  color: #16231d;
+  font-size: 13.5px;
+}
+
+.raid-float-popup.is-pop {
+  animation: v7-float-up 880ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.raid-card-target {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 750;
+  background: var(--gc-surface-soft);
+  color: var(--gc-muted);
+}
+
+.raid-card-target.is-boss { color: var(--gc-danger); background: var(--gc-danger-soft); }
+.raid-card-target.is-ally { color: var(--gc-info); background: var(--gc-info-soft); }
+.raid-card-target.is-team { color: var(--gc-accent-text); background: var(--gc-accent-soft); }
+
+@keyframes v7-hit-shake {
+  0%, 100% { transform: translateX(0); }
+  18% { transform: translateX(-7px) rotate(-0.8deg); }
+  38% { transform: translateX(6px) rotate(0.8deg); }
+  58% { transform: translateX(-4px); }
+  78% { transform: translateX(3px); }
+}
+
+@keyframes v7-float-up {
+  0% { opacity: 0; transform: translateY(8px) scale(0.86); }
+  20% { opacity: 1; transform: translateY(-4px) scale(1.06); }
+  75% { opacity: 1; transform: translateY(-14px) scale(1); }
+  100% { opacity: 0; transform: translateY(-24px) scale(0.95); }
+}
+
+@keyframes v7-dot-pulse {
+  from { opacity: 0.45; transform: scale(0.85); }
+  to { opacity: 1; transform: scale(1.2); }
 }
 
 .raid-ally-head,
@@ -1207,11 +1404,80 @@ button.hanabi-card.is-selected {
 .ms-shield-icon.is-lost { opacity: 0.25; color: var(--gc-muted); }
 .ms-shield-icon svg { width: 15px; height: 15px; }
 
-.ms-progress-wrap {
+.ms-roles-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px 20px 0;
+}
+
+.ms-role-card {
+  padding: 9px 12px;
+  border-radius: var(--gc-radius-md);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+  display: grid;
+  gap: 3px;
+}
+
+.ms-role-card.is-human { border-left: 3px solid var(--gc-accent); }
+.ms-role-card.is-bot { border-left: 3px solid var(--gc-info); }
+
+.ms-role-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--gc-text);
+}
+
+.ms-role-title svg { width: 14px; height: 14px; color: var(--gc-accent-text); }
+.ms-role-card.is-bot .ms-role-title svg { color: var(--gc-info); }
+
+.ms-meters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
   padding: 10px 20px 0;
+}
+
+.ms-progress-wrap {
+  padding: 0;
   display: grid;
   gap: 6px;
 }
+
+.ms-mode-btn.is-sonar.is-active {
+  background: linear-gradient(135deg, #0284c7, #38bdf8);
+  color: #ffffff;
+}
+
+.ms-mode-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.ms-jammed-note {
+  margin: 10px 20px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(167, 139, 250, 0.48);
+  background: rgba(167, 139, 250, 0.12);
+  color: var(--gc-text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ms-jammed-note.is-urgent {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.ms-jammed-note svg { width: 15px; height: 15px; color: var(--gc-violet); flex-shrink: 0; }
+.ms-jammed-note.is-urgent svg { color: var(--gc-info); }
 
 .ms-progress-head {
   display: flex;
@@ -1353,6 +1619,61 @@ button.hanabi-card.is-selected {
   color: var(--gc-danger);
 }
 
+.ms-grid.is-sonar-mode {
+  border-color: rgba(56, 189, 248, 0.72);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.24), 0 0 26px rgba(56, 189, 248, 0.16);
+}
+
+.ms-grid.is-sonar-mode .ms-cell:not(:disabled) {
+  cursor: crosshair;
+}
+
+.ms-grid.is-sonar-mode .ms-cell:hover:not(:disabled) {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.75);
+}
+
+.ms-cell.is-jammed {
+  border-color: rgba(167, 139, 250, 0.78);
+  background: repeating-linear-gradient(135deg, rgba(167, 139, 250, 0.22) 0 4px, rgba(245, 158, 11, 0.14) 4px 8px), var(--gc-bg-elevated);
+  color: #c084fc;
+  font-weight: 900;
+}
+
+[data-theme="light"] .ms-cell.is-jammed { color: #7e22ce; }
+
+.ms-cell.is-decoded {
+  box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.55);
+}
+
+.ms-cell.is-sonar-zone {
+  box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.36);
+}
+
+.ms-cell.is-sonar-center {
+  border-color: rgba(56, 189, 248, 0.85);
+  box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.72);
+}
+
+.ms-sonar-badge {
+  position: absolute;
+  left: 2px;
+  bottom: 1px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: rgba(2, 132, 199, 0.9);
+  color: #ffffff;
+  font-size: 8.5px;
+  font-weight: 850;
+  line-height: 1.3;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.ms-cell.is-bot-step {
+  box-shadow: 0 0 0 2px rgba(34, 197, 139, 0.85), 0 0 12px rgba(34, 197, 139, 0.42);
+}
+
 .ms-cell.is-assist-ring {
   box-shadow: 0 0 0 2px var(--gc-accent), 0 0 14px var(--gc-accent-glow);
 }
@@ -1424,6 +1745,43 @@ button.hanabi-card.is-selected {
   box-shadow: 0 0 10px var(--gc-accent-glow);
 }
 
+.cd-key-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 10px 20px 0;
+  padding: 9px 13px;
+  border-radius: var(--gc-radius-md);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+}
+
+.cd-key-counters {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cd-key-legend-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1 1 220px;
+  justify-content: flex-end;
+}
+
+.cd-key-toggle {
+  width: auto;
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 11.5px;
+}
+
 .cd-clue-banner {
   margin: 10px 20px 0;
   padding: 12px 16px;
@@ -1484,24 +1842,102 @@ button.hanabi-card.is-selected {
   border-radius: var(--gc-radius-pill);
 }
 
-/* Player keymap hints on bot_guess turn ONLY (unrevealed) */
-.cd-card[data-key-role="agent"]:not(.is-revealed) {
-  border-color: rgba(34, 197, 139, 0.7);
-  box-shadow: inset 0 3px 0 #22c58b;
+/* Private keycard corner pip — visually distinct from publicly revealed full-card fill */
+.cd-key-pip {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  font-size: 9.5px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  line-height: 1.35;
+  pointer-events: none;
 }
-.cd-card[data-key-role="agent"]:not(.is-revealed) .cd-badge {
-  background: var(--gc-accent-soft);
+
+.cd-key-pip.is-agent {
+  border: 1px solid rgba(34, 197, 139, 0.72);
+  background: rgba(34, 197, 139, 0.16);
   color: var(--gc-accent-text);
 }
 
-.cd-card[data-key-role="assassin"]:not(.is-revealed) {
-  border-color: rgba(240, 106, 96, 0.78);
-  box-shadow: inset 0 3px 0 #ef4444;
-  background: linear-gradient(160deg, rgba(240, 106, 96, 0.14), var(--gc-surface-strong));
+.cd-key-pip.is-assassin {
+  border: 1px solid rgba(239, 68, 68, 0.78);
+  background: rgba(239, 68, 68, 0.2);
+  color: #f87171;
 }
-.cd-card[data-key-role="assassin"]:not(.is-revealed) .cd-badge {
-  background: var(--gc-danger-soft);
-  color: var(--gc-danger);
+
+[data-theme="light"] .cd-key-pip.is-assassin { color: #b91c1c; }
+
+.cd-card[data-key-role="agent"]:not(.is-revealed) {
+  border-color: rgba(34, 197, 139, 0.52);
+  box-shadow: inset 0 3px 0 #22c58b;
+  padding-top: 20px;
+}
+
+.cd-card[data-key-role="assassin"]:not(.is-revealed) {
+  border-color: rgba(240, 106, 96, 0.65);
+  box-shadow: inset 0 3px 0 #ef4444;
+  padding-top: 20px;
+}
+
+.cd-miss-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.cd-miss-tag {
+  padding: 1px 6px;
+  border-radius: var(--gc-radius-pill);
+  font-size: 9.5px;
+  font-weight: 750;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+  color: var(--gc-muted);
+}
+
+.cd-miss-tag.is-human {
+  border-color: rgba(148, 163, 184, 0.55);
+  color: var(--gc-text-secondary);
+}
+
+.cd-miss-tag.is-bot {
+  border-color: var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+}
+
+.cd-card.is-missed-human:not(.is-revealed) {
+  border-style: dashed;
+  opacity: 0.72;
+}
+
+.cd-card.is-bot-spotlight {
+  border-color: #f5c969 !important;
+  box-shadow: 0 0 0 2.5px rgba(245, 201, 105, 0.85), 0 0 26px rgba(245, 201, 105, 0.38) !important;
+  transform: scale(1.04);
+  z-index: 3;
+}
+
+.cd-truth-meta {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--gc-muted);
+  line-height: 1.25;
+}
+
+.cd-card[data-post-role="agent"]:not(.is-revealed) {
+  border-color: rgba(34, 197, 139, 0.6);
+  background: rgba(34, 197, 139, 0.12);
+}
+
+.cd-card[data-post-role="assassin"]:not(.is-revealed) {
+  border-color: rgba(239, 68, 68, 0.65);
+  background: rgba(239, 68, 68, 0.14);
 }
 
 /* Revealed states */
@@ -1889,6 +2325,8 @@ button.hanabi-card.is-selected {
   .bomb-freq-chips { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .bomb-led-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+  .raid-guide-strip,
+  .raid-battle-banner { margin: 8px 12px 0; padding: 8px 10px; }
   .raid-boss-card { margin: 10px 12px 0; padding: 12px; }
   .raid-party-row { grid-template-columns: 1fr; padding: 10px 12px 0; }
   .raid-bond-wrap { margin: 10px 12px 0; }
@@ -1896,18 +2334,24 @@ button.hanabi-card.is-selected {
   .raid-hand-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .raid-footer { padding: 10px 12px; }
 
-  .ms-progress-wrap { padding: 8px 12px 0; }
+  .ms-roles-strip,
+  .ms-meters-grid { grid-template-columns: 1fr; padding: 8px 12px 0; gap: 8px; }
   .ms-toolbar { padding: 10px 12px 0; }
+  .ms-jammed-note,
   .ms-assist-banner { margin: 8px 12px 0; }
   .ms-board-wrap { padding: 10px 10px; }
   .ms-grid { gap: 3px; padding: 5px; }
   .ms-cell { font-size: 12px; border-radius: 5px; }
+  .ms-sonar-badge { font-size: 7.5px; }
 
-  .cd-agents-bar { margin: 10px 12px 0; padding: 8px 10px; }
+  .cd-agents-bar,
+  .cd-key-legend { margin: 8px 12px 0; padding: 8px 10px; }
+  .cd-key-legend-right { justify-content: flex-start; }
   .cd-clue-banner { margin: 8px 12px 0; padding: 10px 12px; }
   .cd-grid { gap: 6px; padding: 10px 12px; }
-  .cd-card { min-height: 64px; padding: 7px 4px; border-radius: 9px; }
+  .cd-card { min-height: 68px; padding: 7px 4px; border-radius: 9px; }
   .cd-word { font-size: 13px; }
+  .cd-key-pip { font-size: 8.5px; padding: 1px 4px; }
   .cd-action-dock { padding: 0 12px 12px; }
 
   .tm-resources-bar,
@@ -1931,8 +2375,13 @@ html[data-perf="lite"] .v7-stage {
 }
 
 html[data-perf="lite"] .bomb-timer-lcd.is-urgent,
-html[data-perf="lite"] .tm-medallion {
+html[data-perf="lite"] .tm-medallion,
+html[data-perf="lite"] .raid-boss-card,
+html[data-perf="lite"] .raid-ally-card,
+html[data-perf="lite"] .raid-float-popup,
+html[data-perf="lite"] .raid-battle-dot {
   animation: none !important;
+  transition: none !important;
 }
 
 html[data-perf="lite"] button.hanabi-card:hover,
@@ -1941,13 +2390,19 @@ html[data-perf="lite"] .bomb-wire-btn:hover,
 html[data-perf="lite"] .raid-skill-card:hover,
 html[data-perf="lite"] .ms-cell:hover,
 html[data-perf="lite"] .cd-card:hover,
+html[data-perf="lite"] .cd-card.is-bot-spotlight,
 html[data-perf="lite"] .tm-sig-btn:hover {
   transform: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .bomb-timer-lcd.is-urgent,
-  .tm-medallion {
+  .tm-medallion,
+  .raid-boss-card,
+  .raid-ally-card,
+  .raid-float-popup,
+  .raid-battle-dot {
     animation: none !important;
+    transition: none !important;
   }
 }

@@ -45,8 +45,8 @@ class PigDiceGame:
         if rolled == 1:
             self.turn_total = 0
             self.turn_rolls = 0
-            self._append_event(actor, "bust", value=rolled, lost=before)
             self.turn = "bot" if actor == "human" else "human"
+            self._append_event(actor, "bust", value=rolled, lost=before)
             return rolled
         self.turn_total += rolled
         self.turn_rolls += 1
@@ -69,8 +69,8 @@ class PigDiceGame:
             self.winner = actor
             self._append_event(actor, "win", value=0, banked=banked)
         else:
-            self._append_event(actor, "hold", value=0, banked=banked)
             self.turn = "bot" if actor == "human" else "human"
+            self._append_event(actor, "hold", value=0, banked=banked)
         return banked
 
     def resign_human(self) -> None:
@@ -158,6 +158,9 @@ class PigDiceGame:
                 "turn_rolls": self.turn_rolls,
                 "human_score": self.human_score,
                 "bot_score": self.bot_score,
+                "next_turn": self.turn,
+                "finished": self.finished,
+                "winner": self.winner,
             }
         )
         del self.history[:-60]

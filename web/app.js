@@ -70,7 +70,15 @@
   let lastSeenMessageId = 0;
   let renderedDiceSequence = 0;
   let diceRollParity = 0;
+  let diceHopParity = 0;
   let diceAnimTimer = 0;
+  let dicePlaybackQueue = [];
+  let dicePlaybackActive = false;
+  let dicePlaybackStep = null;
+  let dicePlaybackTimer = 0;
+  let diceEnqueuedSeq = 0;
+  let diceLastRolledValue = 0;
+  let lastOptimisticXiangqiMoveKey = "";
   let drawStrokes = [];
   let activeDrawStroke = null;
   let drawSyncBusy = false;
@@ -649,7 +657,14 @@
     drawDirty = false;
     drawRevision = -1;
     window.clearTimeout(diceAnimTimer);
+    window.clearTimeout(dicePlaybackTimer);
     renderedDiceSequence = 0;
+    dicePlaybackQueue = [];
+    dicePlaybackActive = false;
+    dicePlaybackStep = null;
+    diceEnqueuedSeq = 0;
+    diceLastRolledValue = 0;
+    lastOptimisticXiangqiMoveKey = "";
     lastSoupHistoryKey = "";
     lastSoupSeatsKey = "";
     lastSoupFactsKey = "";
@@ -671,7 +686,7 @@
     const replayBar = document.getElementById("replayBar");
     if (replayBar) replayBar.hidden = true;
 
-    ["matchCardDialog", "cbEditorDialog", "todDeckDialog"].forEach((id) => {
+    ["matchCardDialog", "customBoardDialog", "todDeckDialog"].forEach((id) => {
       const dlg = document.getElementById(id);
       if (dlg?.open && typeof dlg.close === "function") dlg.close();
     });
@@ -716,6 +731,9 @@
       room = nextRoom;
       onGameTypeChanged();
       return;
+    }
+    if (nextType === "pig_dice") {
+      enqueuePigDiceEvents(previousRoom, nextRoom);
     }
     detectBoardTransitions(previousRoom, nextRoom);
     detectOutcomeCelebration(previousRoom, nextRoom);
@@ -1130,6 +1148,7 @@
     }
 
     if (type === "pig_dice") {
+      if (dicePlaybackActive || dicePlaybackQueue.length > 0) return;
       if (game.winner === "human") {
         SoundFX.win();
         showMilestoneBanner({
@@ -1255,25 +1274,30 @@
           startBoardAnimation();
         }
       } else if (type === "xiangqi" && Array.isArray(lastMove) && lastMove.length === 4) {
-        const capturedPiece = prevBoardSnapshot?.[lastMove[2]]?.[lastMove[3]];
-        const wasCapture = Boolean(capturedPiece && capturedPiece !== ".");
-        if (wasCapture) {
-          SoundFX.capture();
-          const major = ["r", "c", "n"].includes(String(capturedPiece).toLowerCase());
-          spawnXiangqiCaptureFx(lastMove[2], lastMove[3], major);
+        const xqSig = `${nextRoom.game.move_count || 0}:${lastMove.join(",")}`;
+        if (xqSig && xqSig === lastOptimisticXiangqiMoveKey) {
+          lastOptimisticXiangqiMoveKey = "";
         } else {
-          SoundFX.wood();
-        }
-        if (!isLiteEffects()) {
-          xiangqiSlide = {
-            fromRow: lastMove[0],
-            fromCol: lastMove[1],
-            toRow: lastMove[2],
-            toCol: lastMove[3],
-            start: now,
-            duration: 230,
-          };
-          startBoardAnimation();
+          const capturedPiece = prevBoardSnapshot?.[lastMove[2]]?.[lastMove[3]];
+          const wasCapture = Boolean(capturedPiece && capturedPiece !== ".");
+          if (wasCapture) {
+            SoundFX.capture();
+            const major = ["r", "c", "n"].includes(String(capturedPiece).toLowerCase());
+            spawnXiangqiCaptureFx(lastMove[2], lastMove[3], major);
+          } else {
+            SoundFX.wood();
+          }
+          if (!isLiteEffects()) {
+            xiangqiSlide = {
+              fromRow: lastMove[0],
+              fromCol: lastMove[1],
+              toRow: lastMove[2],
+              toCol: lastMove[3],
+              start: now,
+              duration: 230,
+            };
+            startBoardAnimation();
+          }
         }
       } else if (type === "tictactoe" && Array.isArray(lastMove)) {
         SoundFX.chime();
@@ -2598,18 +2622,244 @@
   }
 
   /* ========================================================================
-     Game 6: 贪心骰子 (Pig Dice) — Racing Progress & Tactile 3D Die
+     Game 6: 贪心骰子 (Pig Dice) — Racing Progress, Zero-Jitter 3D Die & Staged Replay
      ======================================================================== */
+  const PIG_DIE_PIPS = {
+    1: ["p-center"],
+    2: ["p-tl", "p-br"],
+    3: ["p-tl", "p-center", "p-br"],
+    4: ["p-tl", "p-tr", "p-bl", "p-br"],
+    5: ["p-tl", "p-tr", "p-center", "p-bl", "p-br"],
+    6: ["p-tl", "p-tr", "p-ml", "p-mr", "p-bl", "p-br"],
+  };
+
+  function renderFlatDieFace(value, isBust = false) {
+    const flat = document.getElementById("diceFlatFace");
+    if (!flat) return;
+    flat.className = `dice-flat-face${isBust ? " is-bust" : ""}${!value ? " is-waiting" : ""}`;
+    flat.replaceChildren();
+    const pips = PIG_DIE_PIPS[value] || [];
+    if (!pips.length) {
+      const mark = document.createElement("span");
+      mark.className = "dice-flat-wait";
+      mark.textContent = "?";
+      flat.appendChild(mark);
+      return;
+    }
+    pips.forEach((pos) => {
+      const pip = document.createElement("i");
+      pip.className = `pip ${pos}${value === 1 ? " pip-ruby" : ""}`;
+      flat.appendChild(pip);
+    });
+  }
+
+  function resetPigDicePlayback() {
+    window.clearTimeout(dicePlaybackTimer);
+    window.clearTimeout(diceAnimTimer);
+    dicePlaybackTimer = 0;
+    diceAnimTimer = 0;
+    dicePlaybackQueue = [];
+    dicePlaybackActive = false;
+    dicePlaybackStep = null;
+    diceEnqueuedSeq = 0;
+    renderedDiceSequence = 0;
+    diceLastRolledValue = 0;
+  }
+
+  function triggerPigDiceStepFx(ev) {
+    const cube = document.getElementById("diceCube");
+    const rig = document.getElementById("diceTumbleRig");
+    const spin = document.getElementById("diceSpinShell");
+    const shadow = document.getElementById("diceShadow");
+    const burst = document.getElementById("diceBurstRing");
+    const table = document.getElementById("diceTable");
+    if (!cube || !table) return;
+
+    window.clearTimeout(diceAnimTimer);
+    const val = Number(ev?.value || 0);
+    if (val >= 1 && val <= 6) {
+      diceLastRolledValue = val;
+    }
+    const faceVal = val >= 1 && val <= 6 ? val : diceLastRolledValue;
+    const isBust = ev?.action === "bust";
+    const isBank = ev?.action === "hold" || ev?.action === "win";
+
+    cube.classList.remove("waiting", "is-bust", "is-face-1", "is-face-2", "is-face-3", "is-face-4", "is-face-5", "is-face-6");
+    if (faceVal >= 1 && faceVal <= 6) {
+      cube.classList.add(`is-face-${faceVal}`);
+    } else {
+      cube.classList.add("waiting");
+    }
+    if (isBust) cube.classList.add("is-bust");
+    cube.setAttribute("aria-label", faceVal ? `骰子点数 ${faceVal}` : "尚未掷骰");
+    renderFlatDieFace(faceVal, isBust);
+
+    rig?.classList.remove("is-hop-a", "is-hop-b", "is-bust");
+    shadow?.classList.remove("is-airborne-a", "is-airborne-b");
+    burst?.classList.remove("is-bust-burst", "is-bank-burst");
+    table.classList.remove("is-bust", "is-banked");
+
+    if (isBust) {
+      table.classList.add("is-bust");
+      SoundFX.bust();
+      if (!isLiteEffects()) {
+        diceRollParity = 1 - diceRollParity;
+        if (spin) {
+          spin.classList.toggle("spin-odd", diceRollParity === 1);
+          spin.classList.toggle("spin-even", diceRollParity === 0);
+        }
+        void rig?.offsetWidth;
+        rig?.classList.add("is-bust");
+        burst?.classList.add("is-bust-burst");
+      }
+      diceAnimTimer = window.setTimeout(() => {
+        cube.classList.remove("is-bust");
+        rig?.classList.remove("is-bust");
+        burst?.classList.remove("is-bust-burst");
+        table.classList.remove("is-bust");
+      }, 760);
+    } else if (isBank) {
+      table.classList.add("is-banked");
+      SoundFX.win();
+      if (!isLiteEffects()) {
+        void burst?.offsetWidth;
+        burst?.classList.add("is-bank-burst");
+      }
+      diceAnimTimer = window.setTimeout(() => {
+        burst?.classList.remove("is-bank-burst");
+        table.classList.remove("is-banked");
+      }, 720);
+    } else if (ev?.action === "roll") {
+      SoundFX.dice();
+      if (!isLiteEffects()) {
+        diceRollParity = 1 - diceRollParity;
+        diceHopParity = 1 - diceHopParity;
+        if (spin) {
+          spin.classList.toggle("spin-odd", diceRollParity === 1);
+          spin.classList.toggle("spin-even", diceRollParity === 0);
+        }
+        void rig?.offsetWidth;
+        rig?.classList.add(diceHopParity ? "is-hop-a" : "is-hop-b");
+        shadow?.classList.add(diceHopParity ? "is-airborne-a" : "is-airborne-b");
+        diceAnimTimer = window.setTimeout(() => {
+          rig?.classList.remove("is-hop-a", "is-hop-b");
+          shadow?.classList.remove("is-airborne-a", "is-airborne-b");
+        }, 680);
+      }
+    }
+  }
+
+  function advancePigDicePlayback() {
+    if (!room || room.game_type !== "pig_dice" || !room.game) {
+      resetPigDicePlayback();
+      return;
+    }
+    if (!dicePlaybackQueue.length) {
+      dicePlaybackActive = false;
+      dicePlaybackStep = null;
+      dicePlaybackTimer = 0;
+      renderPigDice();
+      renderTurn();
+      if (room.game.finished) {
+        detectOutcomeCelebration({ game_type: "pig_dice", game: { finished: false } }, room);
+      }
+      return;
+    }
+    const ev = dicePlaybackQueue.shift();
+    dicePlaybackActive = true;
+    dicePlaybackStep = ev;
+    renderedDiceSequence = Math.max(renderedDiceSequence, Number(ev.sequence || 0));
+    triggerPigDiceStepFx(ev);
+    renderPigDice();
+    renderTurn();
+
+    const isBot = ev.actor === "bot";
+    const isTerminalBeat = ev.action === "bust" || ev.action === "hold" || ev.action === "win";
+    const beatMs = isLiteEffects()
+      ? 240
+      : isBot
+      ? (isTerminalBeat ? 980 : 860)
+      : (isTerminalBeat ? 740 : 520);
+    window.clearTimeout(dicePlaybackTimer);
+    dicePlaybackTimer = window.setTimeout(advancePigDicePlayback, beatMs);
+  }
+
+  function enqueuePigDiceEvents(oldRoom, nextRoom) {
+    const nextGame = nextRoom?.game;
+    if (!nextGame) {
+      resetPigDicePlayback();
+      return;
+    }
+    const actionCount = Number(nextGame.action_count || 0);
+    const history = Array.isArray(nextGame.history) ? nextGame.history : [];
+
+    // New game reset detection
+    if (actionCount < diceEnqueuedSeq) {
+      resetPigDicePlayback();
+    }
+
+    // Initial page load into an already-progressed match: snap without replaying stale history
+    if (!oldRoom && diceEnqueuedSeq === 0 && actionCount > 0) {
+      diceEnqueuedSeq = actionCount;
+      renderedDiceSequence = actionCount;
+      const lastRollEv = [...history].reverse().find((h) => Number(h?.value || 0) >= 1 && Number(h?.value || 0) <= 6);
+      diceLastRolledValue = Number(nextGame.last_roll || lastRollEv?.value || 0);
+      return;
+    }
+
+    const unseen = history
+      .filter((ev) => Number(ev?.sequence || 0) > diceEnqueuedSeq)
+      .sort((a, b) => Number(a.sequence || 0) - Number(b.sequence || 0));
+
+    if (!unseen.length) {
+      if (actionCount > diceEnqueuedSeq) {
+        diceEnqueuedSeq = actionCount;
+      }
+      return;
+    }
+
+    if (isLiteEffects()) {
+      const latest = unseen[unseen.length - 1];
+      diceEnqueuedSeq = Math.max(diceEnqueuedSeq, Number(latest.sequence || actionCount));
+      renderedDiceSequence = diceEnqueuedSeq;
+      const lastRollEv = [...unseen].reverse().find((h) => Number(h?.value || 0) >= 1 && Number(h?.value || 0) <= 6);
+      if (lastRollEv) diceLastRolledValue = Number(lastRollEv.value);
+      triggerPigDiceStepFx(latest);
+      return;
+    }
+
+    unseen.forEach((ev) => {
+      diceEnqueuedSeq = Math.max(diceEnqueuedSeq, Number(ev.sequence || 0));
+      dicePlaybackQueue.push(ev);
+    });
+    if (!dicePlaybackActive) {
+      // Defer 1 microtask so `room = nextRoom` is committed before rendering the first queued beat
+      window.setTimeout(() => {
+        if (!dicePlaybackActive && dicePlaybackQueue.length) advancePigDicePlayback();
+      }, 0);
+    }
+  }
+
   function renderPigDice() {
     if (room?.game_type !== "pig_dice") return;
     const game = room.game;
-    if (!game) renderedDiceSequence = 0;
+    const bName = botDisplayName();
+    if (!game) {
+      resetPigDicePlayback();
+    }
 
+    const step = dicePlaybackActive ? dicePlaybackStep : null;
     const target = Math.max(1, Number(game?.target_score ?? 50));
-    const humanScore = Number(game?.human_score ?? 0);
-    const botScore = Number(game?.bot_score ?? 0);
-    const turnTotal = Number(game?.turn_total ?? 0);
-    const turnRolls = Number(game?.turn_rolls ?? 0);
+    const humanScore = Number(step ? step.human_score : (game?.human_score ?? 0));
+    const botScore = Number(step ? step.bot_score : (game?.bot_score ?? 0));
+    const turnTotal = Number(step ? step.turn_total : (game?.turn_total ?? 0));
+    const turnRolls = Number(step ? step.turn_rolls : (game?.turn_rolls ?? 0));
+    const displayFinished = step ? Boolean(step.finished) : Boolean(game?.finished);
+    const displayWinner = step ? (step.winner || null) : (game?.winner || null);
+    const displayTurn = step
+      ? (step.next_turn || (step.action === "roll" ? step.actor : (step.actor === "human" ? "bot" : "human")))
+      : (game?.turn || "human");
+    const potOwner = step ? step.actor : displayTurn;
 
     document.getElementById("diceTarget").textContent = target;
     document.getElementById("diceHumanScore").textContent = humanScore;
@@ -2617,16 +2867,16 @@
     document.getElementById("diceTurnTotal").textContent = turnTotal;
     document.getElementById("diceTurnRolls").textContent = turnRolls > 0
       ? `本回合已连掷 ${turnRolls} 次`
-      : (game?.finished ? "本局已结束" : "准备掷骰");
+      : (displayFinished ? "本局已结束" : "准备掷骰");
     document.getElementById("dicePotCard").classList.toggle("is-hot", turnTotal >= 12);
 
     // Update dual race bars with live pending preview segment
     const humanPct = Math.min(100, (humanScore / target) * 100);
     const botPct = Math.min(100, (botScore / target) * 100);
-    const humanPreviewPct = game?.turn === "human" && !game?.finished
+    const humanPreviewPct = potOwner === "human" && !displayFinished
       ? Math.min(100, ((humanScore + turnTotal) / target) * 100)
       : humanPct;
-    const botPreviewPct = game?.turn === "bot" && !game?.finished
+    const botPreviewPct = potOwner === "bot" && !displayFinished
       ? Math.min(100, ((botScore + turnTotal) / target) * 100)
       : botPct;
 
@@ -2635,69 +2885,50 @@
     document.getElementById("diceBotBar").style.width = `${botPct}%`;
     document.getElementById("diceBotPreview").style.width = `${botPreviewPct}%`;
 
-    document.getElementById("diceRisk").textContent = `Bot 风格：${{
+    document.getElementById("diceRisk").textContent = `${bName} 风格：${{
       cautious: "稳健", balanced: "均衡", bold: "大胆",
     }[game?.risk_style] || "均衡"}`;
 
-    const cube = document.getElementById("diceCube");
-    const rig = document.getElementById("diceTumbleRig");
-    const shadow = document.getElementById("diceShadow");
-    const burst = document.getElementById("diceBurstRing");
-    const table = document.getElementById("diceTable");
-    const value = Number(game?.last_roll || 0);
-    const latestEvent = Array.isArray(game?.history) && game.history.length
-      ? game.history[game.history.length - 1]
-      : null;
-
-    cube.className = value >= 1 && value <= 6 ? `dice-cube is-face-${value}` : "dice-cube waiting";
-    cube.setAttribute("aria-label", value ? `骰子点数 ${value}` : "尚未掷骰");
-
-    if (game?.action_count && game.action_count !== renderedDiceSequence) {
-      renderedDiceSequence = game.action_count;
-      window.clearTimeout(diceAnimTimer);
-      rig?.classList.remove("is-rolling-a", "is-rolling-b", "is-bust");
-      shadow?.classList.remove("is-airborne");
-      burst?.classList.remove("is-bust-burst", "is-bank-burst");
-      table.classList.remove("is-bust", "is-banked");
-
-      if (latestEvent?.action === "bust") {
-        cube.classList.add("is-bust");
-        table.classList.add("is-bust");
-        SoundFX.bust();
-        if (!isLiteEffects()) {
-          void rig?.offsetWidth;
-          rig?.classList.add("is-bust");
-          burst?.classList.add("is-bust-burst");
+    // Sync idle die face ONLY when not mid-animation (never clobber active tumble/bust!)
+    if (!dicePlaybackActive) {
+      const cube = document.getElementById("diceCube");
+      const rawVal = Number(game?.last_roll || 0);
+      if (rawVal >= 1 && rawVal <= 6) diceLastRolledValue = rawVal;
+      const showVal = diceLastRolledValue;
+      if (cube) {
+        const keepBust = cube.classList.contains("is-bust");
+        cube.classList.remove("waiting", "is-face-1", "is-face-2", "is-face-3", "is-face-4", "is-face-5", "is-face-6");
+        if (showVal >= 1 && showVal <= 6) {
+          cube.classList.add(`is-face-${showVal}`);
+        } else {
+          cube.classList.add("waiting");
         }
-        diceAnimTimer = window.setTimeout(() => {
-          cube.classList.remove("is-bust");
-          rig?.classList.remove("is-bust");
-          burst?.classList.remove("is-bust-burst");
-          table.classList.remove("is-bust");
-        }, 600);
-      } else if (latestEvent?.action === "hold" || latestEvent?.action === "win") {
-        table.classList.add("is-banked");
-        SoundFX.win();
-        if (!isLiteEffects()) {
-          void burst?.offsetWidth;
-          burst?.classList.add("is-bank-burst");
-        }
-        diceAnimTimer = window.setTimeout(() => {
-          burst?.classList.remove("is-bank-burst");
-          table.classList.remove("is-banked");
-        }, 640);
+        if (keepBust) cube.classList.add("is-bust");
+        cube.setAttribute("aria-label", showVal ? `骰子点数 ${showVal}` : "尚未掷骰");
+      }
+      renderFlatDieFace(showVal, Boolean(cube?.classList.contains("is-bust")));
+    }
+
+    const actorPill = document.getElementById("diceActorPill");
+    if (actorPill) {
+      if (step && step.actor === "bot") {
+        actorPill.hidden = false;
+        actorPill.className = `dice-actor-pill is-bot${step.action === "bust" ? " is-bust" : ""}`;
+        actorPill.textContent = step.action === "bust"
+          ? `${bName} 爆掉清零`
+          : step.action === "hold" || step.action === "win"
+          ? `${bName} 收手存分`
+          : `${bName} 掷出 ${step.value} 点`;
+      } else if (step && step.actor === "human") {
+        actorPill.hidden = false;
+        actorPill.className = `dice-actor-pill is-human${step.action === "bust" ? " is-bust" : ""}`;
+        actorPill.textContent = step.action === "bust"
+          ? "掷出 1 点爆掉"
+          : step.action === "hold" || step.action === "win"
+          ? `稳稳存入 +${step.banked || 0}`
+          : `你掷出 ${step.value} 点`;
       } else {
-        SoundFX.dice();
-        if (!isLiteEffects() && rig) {
-          diceRollParity = 1 - diceRollParity;
-          void rig.offsetWidth;
-          rig.classList.add(diceRollParity ? "is-rolling-a" : "is-rolling-b");
-          shadow?.classList.add("is-airborne");
-          diceAnimTimer = window.setTimeout(() => {
-            rig.classList.remove("is-rolling-a", "is-rolling-b");
-            shadow?.classList.remove("is-airborne");
-          }, 640);
-        }
+        actorPill.hidden = true;
       }
     }
 
@@ -2706,26 +2937,49 @@
     if (!game) {
       status.textContent = "等待开局";
       tip.textContent = "掷出 2-6 累积本回合分数；掷出 1 则本回合清零换手。";
-    } else if (game.finished) {
-      status.textContent = game.winner === "human" ? "玩家获胜！" : "Bot 获胜";
-      tip.textContent = game.winner === "human"
+    } else if (step) {
+      const who = step.actor === "human" ? "你" : bName;
+      if (step.action === "roll") {
+        status.textContent = `${who}掷出 ${step.value} 点！`;
+        tip.textContent = step.actor === "bot"
+          ? `${bName} 本回合已累计 ${step.turn_total} 分（连掷 ${step.turn_rolls} 次），正在权衡是否继续…`
+          : `本回合已暂存 ${step.turn_total} 分，继续搏一搏还是见好就收？`;
+      } else if (step.action === "bust") {
+        status.textContent = `${who}掷出 1 点 · 本回合清零！`;
+        tip.textContent = `损失暂存的 ${step.lost || 0} 分，攻守互换！`;
+      } else if (step.action === "hold") {
+        status.textContent = `${who}收手存下 +${step.banked || 0} 分`;
+        tip.textContent = step.actor === "bot"
+          ? `${bName} 总分来到 ${step.bot_score} 分，轮到你反击！`
+          : `你的总分来到 ${step.human_score} 分，接下来看 ${bName} 表演！`;
+      } else if (step.action === "win") {
+        status.textContent = step.actor === "human" ? "玩家冲线获胜！" : `${bName} 冲线获胜`;
+        tip.textContent = `${who}存下 +${step.banked || 0} 分，率先突破 ${target} 分目标！`;
+      }
+    } else if (displayFinished) {
+      status.textContent = displayWinner === "human" ? "玩家获胜！" : `${bName} 获胜`;
+      tip.textContent = displayWinner === "human"
         ? `率先突破 ${target} 分目标线，胆识与时机俱佳！`
-        : "Bot 抢先冲线，点击右侧可以申请再来一局。";
+        : `${bName} 抢先冲线，点击右侧可以申请再来一局。`;
     } else if (room.status === "paused") {
       status.textContent = "对局已暂停";
       tip.textContent = "等待恢复对局。";
-    } else if (game.turn === "human") {
+    } else if (displayTurn === "human") {
       status.textContent = "轮到你决策";
       tip.textContent = turnTotal > 0
         ? `现在收手可稳拿 +${turnTotal} 分（总计 ${humanScore + turnTotal} 分），或继续掷搏更高分！`
         : "点击「继续掷」开启本回合，看手感如何。";
     } else {
-      status.textContent = "Bot 正在掷骰…";
-      tip.textContent = "留意 Bot 本回合累计分数，看它何时收手。";
+      status.textContent = `${bName} 正在掷骰…`;
+      tip.textContent = `留意 ${bName} 本回合累计分数，看它何时收手。`;
     }
 
-    const entries = Array.isArray(game?.history) ? game.history.slice(-10).reverse() : [];
-    const histKey = JSON.stringify(entries);
+    const fullHist = Array.isArray(game?.history) ? game.history : [];
+    const visibleHist = step
+      ? fullHist.filter((entry) => Number(entry?.sequence || 0) <= Number(step.sequence || 0))
+      : fullHist;
+    const entries = visibleHist.slice(-10).reverse();
+    const histKey = JSON.stringify({ entries, bName });
     if (histKey !== lastDiceHistoryKey) {
       lastDiceHistoryKey = histKey;
       const history = document.getElementById("diceHistory");
@@ -2739,7 +2993,7 @@
         entries.forEach((entry) => {
           const item = document.createElement("div");
           item.className = `dice-event ${entry.actor || "human"} ${entry.action || "roll"}`;
-          const actor = entry.actor === "human" ? "玩家" : "Bot";
+          const actor = entry.actor === "human" ? "玩家" : bName;
           let text = `${actor} 掷出 ${entry.value} 点`;
           let tag = `+${entry.value}`;
           if (entry.action === "bust") {
@@ -2766,8 +3020,8 @@
     }
 
     const canAct = Boolean(
-      room.is_player && room.status === "active" && game && !game.finished
-      && game.turn === "human" && !busy
+      room.is_player && room.status === "active" && game && !displayFinished
+      && displayTurn === "human" && !busy && !dicePlaybackActive && dicePlaybackQueue.length === 0
     );
     document.getElementById("diceRollAction").disabled = !canAct;
     document.getElementById("diceHoldAction").disabled = !canAct || !(turnTotal > 0);
@@ -3510,15 +3764,24 @@
       return;
     }
     if (room.game_type === "pig_dice") {
+      const step = dicePlaybackActive ? dicePlaybackStep : null;
+      const displayVal = step ? (step.value || diceLastRolledValue || "⚄") : (room.game?.last_roll || diceLastRolledValue || "⚄");
+      const displayFinished = step ? Boolean(step.finished) : Boolean(room.game?.finished);
+      const displayWinner = step ? step.winner : room.game?.winner;
+      const displayTurn = step
+        ? (step.actor === "bot" ? "bot" : (step.next_turn || "human"))
+        : room.game?.turn;
       stone.classList.add("o");
-      stone.textContent = room.game?.last_roll || "⚄";
-      if (room.game?.turn === "human" && !room.game?.finished) panel.classList.add("is-human-turn");
-      else if (room.game?.turn === "bot" && !room.game?.finished) panel.classList.add("is-thinking");
-      label.textContent = room.game?.finished
-        ? (room.game.winner === "human" ? "玩家获胜" : "Bot 获胜")
+      stone.textContent = displayVal;
+      if (displayTurn === "human" && !displayFinished && !dicePlaybackActive) panel.classList.add("is-human-turn");
+      else if ((displayTurn === "bot" || dicePlaybackActive) && !displayFinished) panel.classList.add("is-thinking");
+      label.textContent = displayFinished
+        ? (displayWinner === "human" ? "玩家获胜" : `${botDisplayName()} 获胜`)
         : room.status === "paused"
           ? "已经暂停"
-          : room.game?.turn === "human" ? "玩家回合" : "Bot 回合";
+          : (dicePlaybackActive && step?.actor === "bot")
+          ? `${botDisplayName()} 掷骰中`
+          : displayTurn === "human" ? "玩家回合" : `${botDisplayName()} 回合`;
       return;
     }
     if (room.game_type === "blackjack") {
@@ -3656,13 +3919,23 @@
       stone.classList.add("o");
       stone.textContent = "⚑";
       const g = room.game;
-      if (g && !g.finished && g.turn === "human" && room.is_player) panel.classList.add("is-human-turn");
-      else if (g && !g.finished && g.turn === "bot") panel.classList.add("is-thinking");
+      const tp = g?.turn_phase || (g?.turn === "bot" ? "bot_roll" : "human_roll");
+      if (g && !g.finished && (tp === "human_roll" || tp === "human_tile_event" || tp === "bot_tile_event") && room.is_player) {
+        panel.classList.add("is-human-turn");
+      } else if (g && !g.finished && (tp === "bot_roll" || g.awaiting_bot_reply)) {
+        panel.classList.add("is-thinking");
+      }
       label.textContent = !g
         ? statusLabel(room.status)
         : g.finished
-        ? (g.winner === "human" ? "率先抵达终点" : "Bot 率先抵达")
-        : g.turn === "human" ? "轮到你掷骰前进" : "Bot 行动中";
+        ? (g.winner === "human" ? "率先抵达终点" : `${botDisplayName()} 率先抵达`)
+        : tp === "human_tile_event"
+        ? "互动事件待确认"
+        : tp === "bot_tile_event"
+        ? (g.awaiting_bot_reply ? `${botDisplayName()} 回应事件中` : "确认搭档互动事件")
+        : tp === "bot_roll"
+        ? `${botDisplayName()} 掷骰前进中`
+        : "轮到你掷骰前进";
       return;
     }
     if (room.game_type === "truth_or_dare") {
@@ -4785,15 +5058,24 @@
     const cells = replay
       ? replay.board
       : (room?.game?.board || []).map((row) => row.slice());
-    if (!replay && pendingMove?.kind === "xiangqi") {
-      cells[pendingMove.to_row][pendingMove.to_column] = cells[pendingMove.from_row][pendingMove.from_column];
-      cells[pendingMove.from_row][pendingMove.from_column] = ".";
+    const xqPendingNotCommitted = Boolean(
+      !replay
+      && pendingMove?.kind === "xiangqi"
+      && Number(room?.game?.move_count || 0) <= Number(pendingMove.baseMoveCount ?? -1)
+    );
+    if (xqPendingNotCommitted) {
+      const srcPiece = cells[pendingMove.from_row]?.[pendingMove.from_column];
+      const movedPiece = (srcPiece && srcPiece !== ".") ? srcPiece : (pendingMove.piece || "");
+      if (movedPiece && movedPiece !== ".") {
+        cells[pendingMove.to_row][pendingMove.to_column] = movedPiece;
+        cells[pendingMove.from_row][pendingMove.from_column] = ".";
+      }
     }
 
     // Last move origin & destination corner brackets
     const lastMove = replay
       ? replay.lastMove
-      : pendingMove?.kind === "xiangqi"
+      : xqPendingNotCommitted
       ? [pendingMove.from_row, pendingMove.from_column, pendingMove.to_row, pendingMove.to_column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove) && lastMove.length === 4) {
@@ -5325,6 +5607,8 @@
       if (move) {
         busy = true;
         boardHover = null;
+        const movingPiece = room.game.board?.[move[0]]?.[move[1]] || "";
+        const baseMoveCount = Number(room.game.move_count || 0);
         const capturedTarget = room.game.board?.[move[2]]?.[move[3]];
         if (capturedTarget && capturedTarget !== ".") {
           SoundFX.capture();
@@ -5334,14 +5618,42 @@
           SoundFX.wood();
         }
         pendingMove = {
-          kind: "xiangqi", from_row: move[0], from_column: move[1], to_row: move[2], to_column: move[3],
+          kind: "xiangqi",
+          from_row: move[0],
+          from_column: move[1],
+          to_row: move[2],
+          to_column: move[3],
+          piece: movingPiece,
+          baseMoveCount,
         };
+        lastOptimisticXiangqiMoveKey = `${baseMoveCount + 1}:${move[0]},${move[1]},${move[2]},${move[3]}`;
+        if (!isLiteEffects()) {
+          xiangqiSlide = {
+            fromRow: move[0],
+            fromCol: move[1],
+            toRow: move[2],
+            toCol: move[3],
+            start: performance.now(),
+            duration: 210,
+          };
+          startBoardAnimation();
+        }
         selectedPiece = null;
         render();
         try {
           const submittedMove = pendingMove;
-          const data = await request("POST", "move", { visitor_token: visitorToken, ...pendingMove });
-          if (Array.isArray(prevBoardSnapshot) && submittedMove?.kind === "xiangqi") {
+          const data = await request("POST", "move", {
+            visitor_token: visitorToken,
+            from_row: submittedMove.from_row,
+            from_column: submittedMove.from_column,
+            to_row: submittedMove.to_row,
+            to_column: submittedMove.to_column,
+          });
+          if (
+            Array.isArray(prevBoardSnapshot)
+            && submittedMove?.kind === "xiangqi"
+            && Number(room?.game?.move_count || 0) <= submittedMove.baseMoveCount
+          ) {
             const movedPiece = prevBoardSnapshot[submittedMove.from_row]?.[submittedMove.from_column];
             if (movedPiece && movedPiece !== ".") {
               prevBoardSnapshot[submittedMove.to_row][submittedMove.to_column] = movedPiece;
@@ -5353,6 +5665,7 @@
           render();
         } catch (error) {
           pendingMove = null;
+          lastOptimisticXiangqiMoveKey = "";
           try { await loadState(); } catch (_syncError) { /* polling will retry */ }
           showToast(error?.message || "无法走棋");
         } finally {
@@ -5514,6 +5827,12 @@
     gameLabel,
     difficultyLabel,
     botName: () => botDisplayName(),
+    focusChat: () => {
+      if (window.matchMedia?.("(max-width: 1180px)")?.matches) {
+        setRoomView("chat", true);
+      }
+      window.setTimeout(() => chatInput?.focus(), 60);
+    },
   };
   v4Games = window.GameCompanionV4Games?.create(v4Host) || null;
   v5Games = window.GameCompanionV5Games?.create(v4Host) || null;

@@ -352,7 +352,7 @@ class BattleshipGame:
         """
         reveal_enemy = self.finished
         reveal_human = viewer_is_player or self.finished
-        return {
+        snap: dict[str, Any] = {
             "kind": "battleship",
             "board_size": BOARD_SIZE,
             "phase": self.phase,
@@ -380,6 +380,9 @@ class BattleshipGame:
             "last_human_shot": dict(self.last_human_shot) if self.last_human_shot else None,
             "last_bot_shot": dict(self.last_bot_shot) if self.last_bot_shot else None,
         }
+        if reveal_enemy:
+            snap["enemy_ships"] = [ship.as_dict() for ship in self.bot_ships]
+        return snap
 
     def public_snapshot(self, *, viewer_is_player: bool = True) -> dict[str, Any]:
         """Alias for ``snapshot(viewer_is_player=...)``."""

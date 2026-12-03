@@ -413,6 +413,51 @@ async def test_web_chat_switch_parser_phrasings_negation_and_all_25_games(
         act_en, opts_en = plugin._room_chat_action(room, f"换 {gtype}")
         assert act_en == "switch_game" and opts_en["game_type"] == gtype, gtype
 
+    # Homophones & colloquial aliases across all 25 games (incl. 珠玑秒算, 毛冒险棋, 贪婪骰子, 行动代号, 协作扫雷)
+    homophone_cases = (
+        ("换成珠玑秒算", "mastermind"),
+        ("换到珠玑秒算", "mastermind"),
+        ("来个珠玑", "mastermind"),
+        ("玩毛冒险棋", "custom_board"),
+        ("开个diy棋盘", "custom_board"),
+        ("换成贪婪骰子", "pig_dice"),
+        ("换小猪骰子", "pig_dice"),
+        ("转到行动代号", "codenames_duet"),
+        ("玩协作扫雷", "coop_minesweeper"),
+        ("来一局打boss", "boss_raid"),
+        ("换打古龙", "boss_raid"),
+        ("换大话筛", "liars_dice"),
+        ("换俄罗斯轮盘", "fate_roulette"),
+        ("换飞棋", "ludo"),
+        ("换说谎酒馆", "liars_bar"),
+        ("换抽王八", "old_maid"),
+        ("换拆炸弹", "bomb_defusal"),
+        ("换心有灵犀", "the_mind"),
+        ("换龟汤", "turtle_soup"),
+        ("换二十个问题", "twenty_questions"),
+        ("换翻转棋", "othello"),
+        ("换三子棋", "tictactoe"),
+        ("换五子连珠", "gomoku"),
+        ("换中象", "xiangqi"),
+        ("换我画你猜", "draw_guess"),
+        ("换21 点", "blackjack"),
+    )
+    room.game_type = "hanabi"
+    for phrase, expected in homophone_cases:
+        act, opts = plugin._room_chat_action(room, phrase)
+        assert (act, opts.get("game_type")) == ("switch_game", expected), phrase
+
+    # _game_type() stays 100% synchronized with every alias in _ROOM_CHAT_GAME_ALIASES
+    for expected_game, names in GameCompanionPlugin._ROOM_CHAT_GAME_ALIASES:
+        for alias in names:
+            assert GameCompanionPlugin._game_type(alias) == expected_game, alias
+    assert GameCompanionPlugin._game_type("珠玑秒算") == "mastermind"
+    assert GameCompanionPlugin._game_type("珠玑 秒算") == "mastermind"
+    assert GameCompanionPlugin._game_type("毛冒险棋") == "custom_board"
+    assert GameCompanionPlugin._game_type("贪婪骰子") == "pig_dice"
+    assert GameCompanionPlugin._game_type("行动代号") == "codenames_duet"
+    assert GameCompanionPlugin._game_type("协作扫雷") == "coop_minesweeper"
+
 
 @pytest.mark.asyncio
 async def test_web_chat_decision_fallback_and_http_live_switch_to_xiangqi(

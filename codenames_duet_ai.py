@@ -72,7 +72,7 @@ def parse_clue_response(raw: str, game: CodenamesDuetGame) -> tuple[str, int]:
     if not game.is_legal_clue(cleaned):
         return game.deterministic_bot_clue()
 
-    remaining_agents = max(1, game.agents_total - game.agents_found)
+    remaining_agents = max(1, game.bot_key_agents_remaining)
     try:
         count = int(data.get("count", 1))
     except (TypeError, ValueError):

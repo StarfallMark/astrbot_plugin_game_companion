@@ -8,6 +8,8 @@ import pytest
 from astrbot_plugin_game_companion.codenames_duet import (
     AGENTS_TOTAL,
     BOARD_COUNT,
+    SHARED_AGENTS,
+    SIDE_AGENTS_TOTAL,
     WORD_BANK,
     CodenamesDuetGame,
 )
@@ -34,84 +36,204 @@ def test_word_bank_has_200_plus_unique_tagged_chinese_words() -> None:
         assert len(entry.tags) >= 2
 
 
-def test_board_distribution_and_strict_asymmetric_privacy() -> None:
+def test_dual_keycard_distribution_and_strict_asymmetric_privacy() -> None:
     game = CodenamesDuetGame(max_turns=9, first_role="human_guess")
     assert len(game.cards) == BOARD_COUNT
-    roles = [c.role for c in game.cards]
-    assert roles.count("agent") == AGENTS_TOTAL
-    assert roles.count("assassin") == 1
-    assert roles.count("bystander") == 7
+    shared = [c for c in game.cards if c.human_key_role == "agent" and c.bot_key_role == "agent"]
+    human_only = [c for c in game.cards if c.human_key_role == "agent" and c.bot_key_role != "agent"]
+    bot_only = [c for c in game.cards if c.bot_key_role == "agent" and c.human_key_role != "agent"]
+    human_assassins = [c for c in game.cards if c.human_key_role == "assassin"]
+    bot_assassins = [c for c in game.cards if c.bot_key_role == "assassin"]
+
+    assert len(shared) == SHARED_AGENTS == 2
+    assert len(human_only) == 3
+    assert len(bot_only) == 3
+    assert game.human_key_agents_total == SIDE_AGENTS_TOTAL == 5
+    assert game.bot_key_agents_total == SIDE_AGENTS_TOTAL == 5
+    assert game.agents_total == AGENTS_TOTAL == 8
+    assert len(human_assassins) == 1
+    assert len(bot_assassins) == 1
+    assert human_assassins[0].index != bot_assassins[0].index
     assert game.active_clue is not None
 
-    # On human_guess: BOTH player and spectator see strictly "hidden" for unrevealed cards!
-    for viewer_is_player in (True, False):
-        snap = game.snapshot(viewer_is_player=viewer_is_player)
-        assert snap["kind"] == "codenames_duet"
-        assert snap["turn_role"] == "human_guess"
-        assert all(c["role"] == "hidden" for c in snap["cards"])
-        assert all(c["key_role"] == "hidden" for c in snap["cards"])
+    # On human_guess:
+    # - role & key_role & bot_key_role are strictly "hidden" for BOTH player and spectator!
+    # - human_key_role shows ONLY player's own 5 agents + 1 human-key assassin to player (NEVER bot_key!),
+    #   and strictly "hidden" to spectator!
+    p_snap = game.snapshot(viewer_is_player=True)
+    s_snap = game.snapshot(viewer_is_player=False)
+    assert p_snap["dual_keycard"] is True
+    assert p_snap["human_key_agents_total"] == 5
+    assert p_snap["bot_key_agents_total"] == 5
+    assert all(c["role"] == "hidden" for c in p_snap["cards"])
+    assert all(c["key_role"] == "hidden" for c in p_snap["cards"])
+    assert all(c["bot_key_role"] == "hidden" for c in p_snap["cards"])
+    assert sum(1 for c in p_snap["cards"] if c["human_key_role"] == "agent") == 5
+    assert sum(1 for c in p_snap["cards"] if c["human_key_role"] == "assassin") == 1
+    # Bot-only agents & bot assassin MUST look like bystanders on human_key_role!
+    for card in bot_only + bot_assassins:
+        assert p_snap["cards"][card.index]["human_key_role"] == "bystander"
+        assert p_snap["cards"][card.index]["bot_key_role"] == "hidden"
+
+    assert all(c["role"] == "hidden" for c in s_snap["cards"])
+    assert all(c["key_role"] == "hidden" for c in s_snap["cards"])
+    assert all(c["human_key_role"] == "hidden" for c in s_snap["cards"])
+    assert all(c["bot_key_role"] == "hidden" for c in s_snap["cards"])
 
     # End turn -> transitions to bot_guess!
     game.end_turn()
     assert game.turn_role == "bot_guess"
     assert game.turns_left == 8
 
-    # On bot_guess: player sees key_role (spymaster), spectator STILL sees "hidden"!
+    # On bot_guess: player sees ONLY their own 5-agent + 1-assassin human_key via key_role;
+    # bot_key_role MUST STILL be 100% hidden! Spectator STILL sees all "hidden"!
     player_snap = game.snapshot(viewer_is_player=True)
     spectator_snap = game.snapshot(viewer_is_player=False)
     assert all(c["role"] == "hidden" for c in player_snap["cards"])
-    assert sum(1 for c in player_snap["cards"] if c["key_role"] == "agent") == 8
+    assert all(c["bot_key_role"] == "hidden" for c in player_snap["cards"])
+    assert sum(1 for c in player_snap["cards"] if c["key_role"] == "agent") == 5
     assert sum(1 for c in player_snap["cards"] if c["key_role"] == "assassin") == 1
+    for card in bot_only + bot_assassins:
+        assert player_snap["cards"][card.index]["key_role"] == "bystander"
+
     assert all(c["key_role"] == "hidden" for c in spectator_snap["cards"])
+    assert all(c["human_key_role"] == "hidden" for c in spectator_snap["cards"])
+    assert all(c["bot_key_role"] == "hidden" for c in spectator_snap["cards"])
     assert all(c["role"] == "hidden" for c in spectator_snap["cards"])
 
 
-def test_coop_victory_assassin_defeat_bystander_and_clue_legality() -> None:
-    # 1. Co-op victory by finding all 8 agents
+def test_bystander_miss_never_soft_locks_other_sides_agent_and_blocks_reclick() -> None:
     game = CodenamesDuetGame(max_turns=9, first_role="human_guess")
-    agent_indices = [c.index for c in game.cards if c.role == "agent"]
-    for idx in agent_indices:
-        if game.finished:
-            break
-        if game.turn_role == "bot_guess":
-            rem = game.agents_total - game.agents_found
-            game.give_clue("神秘暗号", min(2, rem))
-            game.apply_bot_guess(idx)
-            if not game.finished and game.turn_role == "bot_guess":
-                game.finish_bot_turn()
-        else:
-            game.guess_card(idx)
+
+    # 1. Human clicks a human-only agent during human_guess -> bystander on bot_key!
+    human_only = next(
+        c for c in game.cards if c.human_key_role == "agent" and c.bot_key_role == "bystander"
+    )
+    ev_h = game.guess_card(human_only.index)
+    assert ev_h["role"] == "bystander"
+    assert ev_h["turn_ended"] is True
+    assert ev_h["seq"] == 1
+    assert human_only.revealed is False
+    assert human_only.missed_by_human is True
+    assert human_only.missed_by_bot is False
+    assert game.turn_role == "bot_guess"
+
+    # Now on bot_guess, Bot CAN STILL guess that exact card and reveal it as an agent!
+    game.give_clue("搭档测试", 2)
+    assert human_only.index in game.unrevealed_public_words()
+    ev_b_hit = game.apply_bot_guess(human_only.index)
+    assert ev_b_hit["role"] == "agent"
+    assert human_only.revealed is True
+    assert game.agents_found == 1
+    assert game.human_key_agents_found == 1
+    assert game.bot_key_agents_found == 0
+
+    # 2. Bot clicks a bot-only agent during bot_guess -> bystander on human_key!
+    bot_only = next(
+        c for c in game.cards if c.bot_key_role == "agent" and c.human_key_role == "bystander"
+    )
+    ev_b_miss = game.apply_bot_guess(bot_only.index)
+    assert ev_b_miss["role"] == "bystander"
+    assert ev_b_miss["turn_ended"] is True
+    assert bot_only.revealed is False
+    assert bot_only.missed_by_bot is True
+    assert bot_only.missed_by_human is False
+    assert game.turn_role == "human_guess"
+    # Excluded from Bot's future guessable word pool, but STILL clickable by Human!
+    assert bot_only.index not in game.unrevealed_public_words(for_actor="bot")
+    assert bot_only.index in game.unrevealed_public_words(for_actor="human")
+
+    ev_h_hit = game.guess_card(bot_only.index)
+    assert ev_h_hit["role"] == "agent"
+    assert bot_only.revealed is True
+    assert game.agents_found == 2
+    assert game.bot_key_agents_found == 1
+
+    # 3. Re-clicking a pure bystander already missed by Human is rejected
+    pure_bystander = next(
+        c
+        for c in game.cards
+        if not c.revealed
+        and c.human_key_role == "bystander"
+        and c.bot_key_role == "bystander"
+    )
+    game.guess_card(pure_bystander.index)
+    assert pure_bystander.missed_by_human is True
+    assert game.turn_role == "bot_guess"
+    game.give_clue("继续测试", 1)
+    game.finish_bot_turn()
+    assert game.turn_role == "human_guess"
+    with pytest.raises(ValueError, match="重复"):
+        game.guess_card(pure_bystander.index)
+
+
+def test_coop_victory_side_exhaustion_auto_skip_assassins_and_clue_legality() -> None:
+    # 1. Co-op victory finding all 5 bot_key agents first -> auto-skips to bot_guess for remaining 3!
+    game = CodenamesDuetGame(max_turns=9, first_role="human_guess")
+    bot_key_agents = [c.index for c in game.cards if c.bot_key_role == "agent"]
+    for idx in bot_key_agents:
+        if game.turn_role != "human_guess":
+            game.give_clue("过渡暗号", 1)
+            game.finish_bot_turn()
+        game.guess_card(idx)
+
+    assert game.bot_key_agents_found == 5
+    assert game.bot_key_agents_remaining == 0
+    assert game.human_key_agents_remaining == 3
+    assert game.finished is False
+    # Automatically handed off to bot_guess because bot_key has 0 agents remaining!
+    assert game.turn_role == "bot_guess"
+
+    # Even if Bot ends turn early with 0 bot_key agents left, turn STAYS on bot_guess!
+    remaining_human_agents = [
+        c.index for c in game.cards if not c.revealed and c.human_key_role == "agent"
+    ]
+    assert len(remaining_human_agents) == 3
+    game.give_clue("一轮测试", 1)
+    game.apply_bot_guess(remaining_human_agents[0])
+    assert game.finished is False
+    assert game.turn_role == "bot_guess"
+
+    game.give_clue("终局暗号", 2)
+    game.apply_bot_guess(remaining_human_agents[1])
+    game.apply_bot_guess(remaining_human_agents[2])
 
     assert game.finished is True
     assert game.coop_won is True
     assert game.winner == "team"
     assert game.agents_found == 8
-    # Full keymap revealed on finish
+    assert game.human_key_agents_found == 5
+    assert game.bot_key_agents_found == 5
+    # Full dual keymap revealed on finish
     fin = game.snapshot(viewer_is_player=False)
     assert all(c["role"] != "hidden" for c in fin["cards"])
+    assert all(c["human_key_role"] != "hidden" for c in fin["cards"])
+    assert all(c["bot_key_role"] != "hidden" for c in fin["cards"])
 
-    # 2. Assassin triggers immediate defeat
+    # 2. Bot-key assassin triggers immediate defeat when Human guesses it
     game2 = CodenamesDuetGame(max_turns=9, first_role="human_guess")
-    assassin_idx = next(c.index for c in game2.cards if c.role == "assassin")
-    ev = game2.guess_card(assassin_idx)
-    assert ev["role"] == "assassin"
+    bot_assassin_idx = next(c.index for c in game2.cards if c.bot_key_role == "assassin")
+    ev2 = game2.guess_card(bot_assassin_idx)
+    assert ev2["role"] == "assassin"
     assert game2.finished is True
     assert game2.coop_won is False
     assert game2.winner == "failed"
 
-    # 3. Bystander immediately ends human_guess turn -> bot_guess
-    game3 = CodenamesDuetGame(max_turns=9, first_role="human_guess")
-    bystander_idx = next(c.index for c in game3.cards if c.role == "bystander")
-    ev3 = game3.guess_card(bystander_idx)
-    assert ev3["role"] == "bystander"
-    assert ev3["turn_ended"] is True
-    assert game3.turn_role == "bot_guess"
-    assert game3.turns_left == 8
+    # 3. Human-key assassin triggers immediate defeat when Bot guesses it
+    game3 = CodenamesDuetGame(max_turns=9, first_role="bot_guess")
+    human_assassin_idx = next(c.index for c in game3.cards if c.human_key_role == "assassin")
+    game3.give_clue("风险测试", 1)
+    ev3 = game3.apply_bot_guess(human_assassin_idx)
+    assert ev3["role"] == "assassin"
+    assert game3.finished is True
+    assert game3.coop_won is False
+    assert game3.winner == "failed"
 
     # 4. Illegal clue matching an unrevealed board word is rejected
-    unrevealed_word = next(c.word for c in game3.cards if not c.revealed)
+    game4 = CodenamesDuetGame(max_turns=9, first_role="bot_guess")
+    unrevealed_word = next(c.word for c in game4.cards if not c.revealed)
     with pytest.raises(ValueError, match="包含"):
-        game3.give_clue(unrevealed_word, 1)
+        game4.give_clue(unrevealed_word, 1)
 
 
 def test_turn_exhaustion_ends_in_defeat() -> None:
@@ -134,6 +256,13 @@ async def test_ai_prompts_privacy_and_decision_client_integration() -> None:
     sys_c, user_c = clue_prompt(game, persona_hint="温柔机智")
     assert "杀手词" in user_c
     assert "JSON" in sys_c
+    # Verify clue_prompt targets strictly bot_key_role (not human_only agents!)
+    bot_assassin_word = next(c.word for c in game.cards if c.bot_key_role == "assassin")
+    human_only_word = next(
+        c.word for c in game.cards if c.human_key_role == "agent" and c.bot_key_role == "bystander"
+    )
+    assert bot_assassin_word in user_c
+    assert human_only_word in user_c.split("路人词")[1]
 
     # Illegal LLM clue echoing a board word falls back cleanly to legal deterministic clue
     board_word = game.cards[0].word
@@ -172,7 +301,7 @@ async def test_ai_prompts_privacy_and_decision_client_integration() -> None:
         return NormalizedDecisionAnswer(
             kind="choice",
             value=first_key,
-            confidence=0.82 if call_num == 1 else 0.15,  # Step 2 low confidence -> cautious stop!
+            confidence=0.82 if call_num == 1 else 0.15,
             probability=0.82 if call_num == 1 else 0.15,
             probabilities={first_key: 0.82 if call_num == 1 else 0.15},
         )
@@ -188,14 +317,13 @@ async def test_ai_prompts_privacy_and_decision_client_integration() -> None:
         decision_client=fake_decision,
         confidence_threshold=0.25,
     )
-    # Stopped cautiously after pick #1 because pick #2 confidence was 0.15 < 0.25!
     assert len(picks) == 1
     serialized_state = json.dumps(captured_states, ensure_ascii=False)
     assert "assassin" not in serialized_state
     assert "bystander" not in serialized_state
     assert "key_role" not in serialized_state
+    assert "bot_key_role" not in serialized_state
 
-    # Unconfigured DecisionClient raises DecisionUnavailableError for clean Main-LLM fallback
     with pytest.raises(DecisionUnavailableError):
         await choose_bot_guesses_with_decision(
             game,

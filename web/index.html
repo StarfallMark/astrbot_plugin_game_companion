@@ -271,48 +271,59 @@
               <div class="dice-pedestal">
                 <span id="diceBurstRing" class="dice-burst-ring" aria-hidden="true"></span>
                 <div class="dice-scene">
-                  <div id="diceTumbleRig" class="dice-tumble-rig">
-                    <div id="diceCube" class="dice-cube waiting" aria-label="尚未掷骰">
-                      <div class="die-face face-1" aria-hidden="true">
-                        <i class="pip p-center pip-ruby"></i>
-                      </div>
-                      <div class="die-face face-2" aria-hidden="true">
-                        <i class="pip p-tl"></i>
-                        <i class="pip p-br"></i>
-                      </div>
-                      <div class="die-face face-3" aria-hidden="true">
-                        <i class="pip p-tl"></i>
-                        <i class="pip p-center"></i>
-                        <i class="pip p-br"></i>
-                      </div>
-                      <div class="die-face face-4" aria-hidden="true">
-                        <i class="pip p-tl"></i>
-                        <i class="pip p-tr"></i>
-                        <i class="pip p-bl"></i>
-                        <i class="pip p-br"></i>
-                      </div>
-                      <div class="die-face face-5" aria-hidden="true">
-                        <i class="pip p-tl"></i>
-                        <i class="pip p-tr"></i>
-                        <i class="pip p-center"></i>
-                        <i class="pip p-bl"></i>
-                        <i class="pip p-br"></i>
-                      </div>
-                      <div class="die-face face-6" aria-hidden="true">
-                        <i class="pip p-tl"></i>
-                        <i class="pip p-tr"></i>
-                        <i class="pip p-ml"></i>
-                        <i class="pip p-mr"></i>
-                        <i class="pip p-bl"></i>
-                        <i class="pip p-br"></i>
+                  <div id="diceTiltFrame" class="dice-tilt-frame">
+                    <div id="diceTumbleRig" class="dice-hop-rig">
+                      <div id="diceSpinShell" class="dice-spin-shell spin-even">
+                        <div id="diceCube" class="dice-cube waiting" aria-label="尚未掷骰">
+                          <span class="die-core die-core-x" aria-hidden="true"></span>
+                          <span class="die-core die-core-y" aria-hidden="true"></span>
+                          <span class="die-core die-core-z" aria-hidden="true"></span>
+                          <div class="die-face face-1" aria-hidden="true">
+                            <i class="pip p-center pip-ruby"></i>
+                          </div>
+                          <div class="die-face face-2" aria-hidden="true">
+                            <i class="pip p-tl"></i>
+                            <i class="pip p-br"></i>
+                          </div>
+                          <div class="die-face face-3" aria-hidden="true">
+                            <i class="pip p-tl"></i>
+                            <i class="pip p-center"></i>
+                            <i class="pip p-br"></i>
+                          </div>
+                          <div class="die-face face-4" aria-hidden="true">
+                            <i class="pip p-tl"></i>
+                            <i class="pip p-tr"></i>
+                            <i class="pip p-bl"></i>
+                            <i class="pip p-br"></i>
+                          </div>
+                          <div class="die-face face-5" aria-hidden="true">
+                            <i class="pip p-tl"></i>
+                            <i class="pip p-tr"></i>
+                            <i class="pip p-center"></i>
+                            <i class="pip p-bl"></i>
+                            <i class="pip p-br"></i>
+                          </div>
+                          <div class="die-face face-6" aria-hidden="true">
+                            <i class="pip p-tl"></i>
+                            <i class="pip p-tr"></i>
+                            <i class="pip p-ml"></i>
+                            <i class="pip p-mr"></i>
+                            <i class="pip p-bl"></i>
+                            <i class="pip p-br"></i>
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
+                <div id="diceFlatFace" class="dice-flat-face" aria-hidden="true"></div>
                 <span id="diceShadow" class="dice-shadow" aria-hidden="true"></span>
               </div>
               <div class="dice-readout">
-                <span class="label">当前战况</span>
+                <div class="dice-readout-top">
+                  <span class="label">当前战况</span>
+                  <span id="diceActorPill" class="dice-actor-pill" hidden>Bot 掷骰中</span>
+                </div>
                 <strong id="diceStatus">等待开局</strong>
                 <span id="diceRisk" class="dice-risk-badge">Bot 风格：均衡</span>
                 <p id="diceTip" class="dice-tip">掷出 2-6 累积本回合分数；掷出 1 则本回合清零换手。</p>
@@ -582,7 +593,12 @@
                 </div>
                 <div class="bs-radar-frame">
                   <div class="bs-sonar-sweep" aria-hidden="true"></div>
-                  <div id="bsEnemyGrid" class="bs-grid enemy-grid" role="grid" aria-label="敌方 8×8 攻击雷达"></div>
+                  <div class="bs-axis-shell">
+                    <span class="bs-axis-corner" aria-hidden="true"></span>
+                    <div class="bs-axis-cols" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
+                    <div class="bs-axis-rows" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+                    <div id="bsEnemyGrid" class="bs-grid enemy-grid" role="grid" aria-label="敌方 8×8 攻击雷达"></div>
+                  </div>
                 </div>
                 <div id="bsSunkList" class="bs-fleet-chips"></div>
               </div>
@@ -593,7 +609,12 @@
                   <span id="bsHumanStats" class="bs-radar-sub">敌军已发射 0 发</span>
                 </div>
                 <div class="bs-radar-frame">
-                  <div id="bsHumanGrid" class="bs-grid human-grid" role="grid" aria-label="我方 8×8 舰队雷达"></div>
+                  <div class="bs-axis-shell">
+                    <span class="bs-axis-corner" aria-hidden="true"></span>
+                    <div class="bs-axis-cols" aria-hidden="true"><span>A</span><span>B</span><span>C</span><span>D</span><span>E</span><span>F</span><span>G</span><span>H</span></div>
+                    <div class="bs-axis-rows" aria-hidden="true"><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span></div>
+                    <div id="bsHumanGrid" class="bs-grid human-grid" role="grid" aria-label="我方 8×8 舰队雷达"></div>
+                  </div>
                 </div>
                 <div id="bsHumanFleetList" class="bs-fleet-chips"></div>
               </div>
@@ -773,22 +794,31 @@
             </header>
 
             <div class="fr-hp-row">
-              <div class="fr-fighter is-human">
+              <div id="frHumanFighter" class="fr-fighter is-human">
                 <div class="fr-fighter-head">
                   <span class="fr-actor-label"><i data-lucide="shield"></i><span>你的生命</span></span>
                   <strong id="frHumanHpText">4 / 4</strong>
                 </div>
                 <div id="frHumanHearts" class="fr-hearts" aria-label="玩家生命值"></div>
                 <span id="frHumanLock" class="fr-status-tag" hidden><i data-lucide="lock"></i><span>本回合定身</span></span>
+                <span id="frHumanPopup" class="fr-float-popup" hidden aria-hidden="true"></span>
+                <span class="fr-reticle-tag" aria-hidden="true"><i data-lucide="crosshair"></i><span>被瞄准</span></span>
               </div>
-              <div class="fr-fighter is-bot">
+              <div id="frBotFighter" class="fr-fighter is-bot">
                 <div class="fr-fighter-head">
-                  <span class="fr-actor-label"><i data-lucide="sparkles"></i><span>Bot 生命</span></span>
+                  <span class="fr-actor-label"><i data-lucide="sparkles"></i><span id="frBotLabel">Bot 生命</span></span>
                   <strong id="frBotHpText">4 / 4</strong>
                 </div>
                 <div id="frBotHearts" class="fr-hearts" aria-label="Bot 生命值"></div>
                 <span id="frBotLock" class="fr-status-tag" hidden><i data-lucide="lock"></i><span>已定身 · 跳过下回合</span></span>
+                <span id="frBotPopup" class="fr-float-popup" hidden aria-hidden="true"></span>
+                <span class="fr-reticle-tag" aria-hidden="true"><i data-lucide="crosshair"></i><span>被瞄准</span></span>
               </div>
+            </div>
+
+            <div id="frSpotlightBar" class="fr-spotlight-bar" hidden aria-live="polite">
+              <span class="fr-spotlight-dot" aria-hidden="true"></span>
+              <strong id="frSpotlightText"></strong>
             </div>
 
             <div class="fr-chamber-arena">
@@ -1009,6 +1039,30 @@
             <div id="cbEventBanner" class="cb-event-banner" aria-live="polite">
               <span class="cb-event-badge" id="cbEventBadge">起点</span>
               <p id="cbEventText">掷骰前进，踩到互动格还可触发伴侣对话，点击右上角可随时 DIY 每一格内容！</p>
+              <span id="cbPhasePill" class="v7-chip-pill is-jade">轮到你掷骰</span>
+            </div>
+
+            <div id="cbEventCard" class="cb-event-card" hidden aria-live="polite">
+              <div class="cb-event-card-head">
+                <div class="cb-event-card-title-row">
+                  <span id="cbEventCardActor" class="v7-chip-pill is-gold">互动事件</span>
+                  <strong id="cbEventCardTitle">格子互动</strong>
+                </div>
+                <span id="cbEventCardCell" class="v5-sub-meta">第 1 格</span>
+              </div>
+              <p id="cbEventCardText" class="cb-event-card-text"></p>
+              <div id="cbEventCardStatus" class="cb-event-card-status"></div>
+              <div class="cb-event-card-actions">
+                <button id="cbJumpChatBtn" class="secondary-action bs-tool-btn" type="button" hidden>
+                  <i data-lucide="message-circle"></i><span>去聊天室回复</span>
+                </button>
+                <button id="cbAckEventBtn" class="primary-action bs-tool-btn" type="button">
+                  <i data-lucide="check"></i><span id="cbAckEventLabel">确认完成 · 继续</span>
+                </button>
+                <button id="cbSkipEventBtn" class="secondary-action bs-tool-btn" type="button">
+                  <i data-lucide="skip-forward"></i><span>跳过事件</span>
+                </button>
+              </div>
             </div>
 
             <div class="cb-board-wrap">
@@ -1017,13 +1071,19 @@
 
             <footer class="cb-footer">
               <div class="cb-legend">
+                <div id="cbDie" class="mini-die cb-mini-die" aria-label="当前掷骰点数"></div>
                 <span class="cb-token-chip is-human"><i></i><span>你</span></span>
-                <span class="cb-token-chip is-bot"><i></i><span>Bot</span></span>
+                <span class="cb-token-chip is-bot"><i></i><span id="cbBotLegendLabel">Bot</span></span>
                 <span id="cbSkipNote" class="v5-sub-meta"></span>
               </div>
-              <button id="cbRollAction" class="primary-action cb-roll-btn" type="button">
-                <i data-lucide="dice-5"></i><span id="cbRollLabel">掷骰前进</span>
-              </button>
+              <div class="cb-footer-actions">
+                <button id="cbBotRollAction" class="secondary-action cb-roll-btn" type="button" hidden>
+                  <i data-lucide="sparkles"></i><span id="cbBotRollLabel">让 Bot 掷骰</span>
+                </button>
+                <button id="cbRollAction" class="primary-action cb-roll-btn" type="button">
+                  <i data-lucide="dice-5"></i><span id="cbRollLabel">掷骰前进</span>
+                </button>
+              </div>
             </footer>
           </section>
 
@@ -1085,12 +1145,18 @@
                       <span id="todCardTargetBadge" class="v5-sub-meta">本轮对象：你</span>
                     </div>
                     <p id="todCardText" class="tod-card-text"></p>
-                    <span id="todCardHint" class="tod-card-hint">完成后点击下方打卡进入下一轮</span>
+                    <div id="todReplyGateBar" class="tod-reply-gate" aria-live="polite">
+                      <span id="todReplyGateDot" class="tod-gate-dot" aria-hidden="true"></span>
+                      <span id="todCardHint" class="tod-card-hint">请先完成对话回应后点击下方打卡</span>
+                      <button id="todJumpChatBtn" class="secondary-action bs-tool-btn tod-chat-jump" type="button" hidden>
+                        <i data-lucide="message-circle"></i><span>去聊天室回复</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
                 <div class="tod-card-actions">
                   <button id="todCompleteAction" class="primary-action" type="button">
-                    <i data-lucide="check"></i><span>完成打卡</span>
+                    <i data-lucide="check"></i><span id="todCompleteLabel">完成打卡</span>
                   </button>
                   <button id="todRerollAction" class="secondary-action" type="button">
                     <i data-lucide="refresh-cw"></i><span>换一题</span>
@@ -1248,7 +1314,18 @@
               <div id="raidStageStepper" class="raid-stepper" aria-label="三层秘境进度"></div>
             </header>
 
+            <div id="raidGuideStrip" class="raid-guide-strip" aria-live="polite">
+              <i data-lucide="compass"></i>
+              <span id="raidGuideText">回合流程：① 消耗能量打战术牌 → ② 结束回合由搭档接力/合击 → ③ 抵挡首领预告攻击</span>
+            </div>
+
+            <div id="raidBattleBanner" class="raid-battle-banner" hidden aria-live="polite">
+              <span class="raid-battle-dot" aria-hidden="true"></span>
+              <strong id="raidBattleBannerText"></strong>
+            </div>
+
             <div id="raidBossCard" class="raid-boss-card">
+              <span id="raidBossPopup" class="raid-float-popup" hidden aria-hidden="true"></span>
               <div class="raid-boss-top">
                 <div class="raid-boss-identity">
                   <span class="raid-boss-crest"><i data-lucide="skull"></i></span>
@@ -1267,30 +1344,42 @@
                 </div>
               </div>
               <progress id="raidBossHpBar" class="v7-progress is-crimson" value="36" max="36" aria-label="Boss 生命值"></progress>
+              <p id="raidBossIntentDetail" class="raid-intent-detail" hidden></p>
             </div>
 
             <div class="raid-party-row">
               <article id="raidHumanCard" class="raid-ally-card is-human">
+                <span id="raidHumanPopup" class="raid-float-popup" hidden aria-hidden="true"></span>
                 <div class="raid-ally-head">
                   <strong>你（先锋）</strong>
-                  <span id="raidHumanBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                  <div class="raid-ally-badges">
+                    <span id="raidHumanThreat" class="v7-chip-pill is-urgent" hidden>受袭</span>
+                    <span id="raidHumanBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                  </div>
                 </div>
                 <progress id="raidHumanHpBar" class="v7-progress is-jade" value="30" max="30" aria-label="你的生命值"></progress>
                 <div class="raid-ally-foot">
                   <span id="raidHumanHpText" class="v5-sub-meta">HP 30 / 30</span>
-                  <div id="raidEnergyCrystals" class="raid-energy-crystals" aria-label="行动能量"></div>
+                  <div class="raid-energy-wrap">
+                    <span id="raidEnergyLabel" class="v5-sub-meta">能量 3/3</span>
+                    <div id="raidEnergyCrystals" class="raid-energy-crystals" aria-label="行动能量"></div>
+                  </div>
                 </div>
               </article>
 
               <article id="raidBotCard" class="raid-ally-card is-bot">
+                <span id="raidBotPopup" class="raid-float-popup" hidden aria-hidden="true"></span>
                 <div class="raid-ally-head">
                   <strong id="raidBotName">搭档（策应）</strong>
-                  <span id="raidBotBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                  <div class="raid-ally-badges">
+                    <span id="raidBotThreat" class="v7-chip-pill is-urgent" hidden>受袭</span>
+                    <span id="raidBotBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                  </div>
                 </div>
                 <progress id="raidBotHpBar" class="v7-progress is-sky" value="30" max="30" aria-label="搭档生命值"></progress>
                 <div class="raid-ally-foot">
                   <span id="raidBotHpText" class="v5-sub-meta">HP 30 / 30</span>
-                  <span id="raidBotPlan" class="v5-sub-meta">准备接力协防</span>
+                  <span id="raidBotPlan" class="raid-bot-plan">准备接力协防</span>
                 </div>
               </article>
             </div>
@@ -1331,20 +1420,41 @@
             <header class="v4-stage-header">
               <div>
                 <span class="label">双人协作 · 协力扫雷</span>
-                <h2>翠影探雷 · 共享护盾清空险区</h2>
+                <h2>前线工兵 × 声呐侦察 · 双人共破雷区</h2>
               </div>
               <div class="v7-header-pills">
                 <div id="msShields" class="ms-shields" aria-label="共享护盾"></div>
+                <span id="msSonarPill" class="v7-chip-pill is-info">声呐 3/4</span>
                 <span id="msMinesPill" class="difficulty">剩余雷 10</span>
               </div>
             </header>
 
-            <div class="ms-progress-wrap">
-              <div class="ms-progress-head">
-                <span class="v5-sub-meta">安全区勘探进度</span>
-                <strong id="msSafeText">0 / 71</strong>
+            <div class="ms-roles-strip">
+              <div class="ms-role-card is-human">
+                <span class="ms-role-title"><i data-lucide="pickaxe"></i><strong>你 · 前线工兵</strong></span>
+                <span id="msHumanMovesText" class="v5-sub-meta">翻开/标旗 · 0 步</span>
               </div>
-              <progress id="msSafeBar" class="v7-progress is-jade" value="0" max="71" aria-label="安全格进度"></progress>
+              <div class="ms-role-card is-bot">
+                <span class="ms-role-title"><i data-lucide="radar"></i><strong id="msBotRoleName">搭档 · 声呐侦察员</strong></span>
+                <span id="msBotMovesText" class="v5-sub-meta">3×3 声呐破译干扰格 · 0 步</span>
+              </div>
+            </div>
+
+            <div class="ms-meters-grid">
+              <div class="ms-progress-wrap">
+                <div class="ms-progress-head">
+                  <span class="v5-sub-meta">安全区勘探进度</span>
+                  <strong id="msSafeText">0 / 71</strong>
+                </div>
+                <progress id="msSafeBar" class="v7-progress is-jade" value="0" max="71" aria-label="安全格进度"></progress>
+              </div>
+              <div class="ms-progress-wrap">
+                <div class="ms-progress-head">
+                  <span class="v5-sub-meta">双人共振（满值 +声呐/+护盾）</span>
+                  <strong id="msResonanceText">0 / 100</strong>
+                </div>
+                <progress id="msResonanceBar" class="v7-progress is-gold" value="0" max="100" aria-label="双人共振进度"></progress>
+              </div>
             </div>
 
             <div class="ms-toolbar">
@@ -1355,15 +1465,23 @@
                 <button id="msModeFlag" class="ms-mode-btn" type="button">
                   <i data-lucide="flag"></i><span>标旗</span>
                 </button>
+                <button id="msModeSonar" class="ms-mode-btn is-sonar" type="button">
+                  <i data-lucide="radar"></i><span id="msModeSonarLabel">声呐扫描</span>
+                </button>
               </div>
               <div class="ms-coop-tools">
                 <button id="msAssistBtn" class="primary-action bs-tool-btn" type="button">
-                  <i data-lucide="radar"></i><span id="msAssistBtnText">请搭档协助</span>
+                  <i data-lucide="sparkles"></i><span id="msAssistBtnText">请搭档协防</span>
                 </button>
-                <button id="msAutoAssistBtn" class="secondary-action bs-tool-btn" type="button" aria-pressed="false">
-                  <i data-lucide="shield-check"></i><span>自动协防：关</span>
+                <button id="msAutoAssistBtn" class="secondary-action bs-tool-btn" type="button" aria-pressed="true">
+                  <i data-lucide="shield-check"></i><span>自动协防：开</span>
                 </button>
               </div>
+            </div>
+
+            <div id="msJammedNote" class="ms-jammed-note" hidden>
+              <i data-lucide="radio"></i>
+              <span id="msJammedNoteText">场上有加密干扰格（?），切换到「声呐扫描」点选附近格即可让搭档破译数字！</span>
             </div>
 
             <div id="msAssistBanner" class="ms-assist-banner" hidden aria-live="polite">
@@ -1392,9 +1510,22 @@
             </header>
 
             <div class="cd-agents-bar">
-              <span class="v7-meter-label"><i data-lucide="key-round"></i>特工联络进度</span>
+              <span class="v7-meter-label"><i data-lucide="key-round"></i>全队特工进度</span>
               <div id="cdAgentGems" class="cd-agent-gems" aria-label="已联络特工"></div>
               <strong id="cdAgentsText">0 / 8</strong>
+            </div>
+
+            <div id="cdKeyLegend" class="cd-key-legend">
+              <div class="cd-key-counters">
+                <span id="cdHumanKeyCounter" class="v7-chip-pill is-jade">你密钥特工 0/5</span>
+                <span id="cdBotKeyCounter" class="v7-chip-pill is-gold">搭档密钥特工 0/5</span>
+              </div>
+              <div class="cd-key-legend-right">
+                <span id="cdKeyLegendCopy" class="v5-sub-meta">角标为你的专属密钥（给搭档出暗号用）；搭档另持一份隐秘密钥供你猜词</span>
+                <button id="cdToggleKeyBtn" class="secondary-action bs-tool-btn cd-key-toggle" type="button" aria-pressed="true">
+                  <i data-lucide="eye"></i><span id="cdToggleKeyLabel">隐藏我方角标</span>
+                </button>
+              </div>
             </div>
 
             <div id="cdClueBanner" class="cd-clue-banner" aria-live="polite">

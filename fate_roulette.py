@@ -118,6 +118,7 @@ class FateRouletteGame:
     human_handcuffed: bool = False
     bot_handcuffed: bool = False
     overloaded: bool = False
+    action_seq: int = 0
     last_event: dict[str, Any] | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
     _chamber: list[ShellType] = field(default_factory=list, repr=False)
@@ -471,6 +472,7 @@ class FateRouletteGame:
             "bot_handcuffed": self.bot_handcuffed,
             "overloaded": self.overloaded,
             "peeked_shell": visible_peek,
+            "action_seq": self.action_seq,
             "last_event": dict(self.last_event) if self.last_event else None,
             "history": [dict(item) for item in self.history[-24:]],
         }
@@ -521,7 +523,36 @@ class FateRouletteGame:
             space = MAX_ITEMS - len(self.bot_items)
             self.bot_items.extend(deal_items(min(grant, space)))
 
+    def _public_state_after(self) -> dict[str, Any]:
+        """Privacy-safe per-step frame for staged Bot replay (NEVER exposes chamber or peeks)."""
+        return {
+            "round_number": self.round_number,
+            "turn": self.turn,
+            "human_hp": self.human_hp,
+            "bot_hp": self.bot_hp,
+            "shells_remaining": self.shells_remaining,
+            "live_remaining": self.live_remaining,
+            "blank_remaining": self.blank_remaining,
+            "chamber_size": self.chamber_size,
+            "overloaded": self.overloaded,
+            "human_handcuffed": self.human_handcuffed,
+            "bot_handcuffed": self.bot_handcuffed,
+            "human_items": [
+                {"slot": idx, **ITEM_DEFS[key]}
+                for idx, key in enumerate(self.human_items)
+            ],
+            "bot_items": [
+                {"slot": idx, **ITEM_DEFS[key]}
+                for idx, key in enumerate(self.bot_items)
+            ],
+            "finished": self.finished,
+            "winner": self.winner,
+        }
+
     def _record_event(self, event: dict[str, Any]) -> None:
+        self.action_seq += 1
+        event["seq"] = self.action_seq
+        event["state_after"] = self._public_state_after()
         self.last_event = dict(event)
         self.history.append(dict(event))
         del self.history[:-48]

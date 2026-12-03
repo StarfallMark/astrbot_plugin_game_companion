@@ -17,6 +17,10 @@ def test_roll_accumulates_until_player_holds() -> None:
     assert game.human_score == 10
     assert game.turn == "bot"
     assert game.turn_total == 0
+    assert game.history[-2]["next_turn"] == "human"
+    assert game.history[-1]["next_turn"] == "bot"
+    assert game.history[-1]["finished"] is False
+    assert game.history[-1]["winner"] is None
 
 
 def test_rolling_one_loses_only_the_unbanked_score() -> None:
@@ -29,6 +33,8 @@ def test_rolling_one_loses_only_the_unbanked_score() -> None:
     assert game.turn_total == 0
     assert game.turn == "bot"
     assert game.history[-1]["lost"] == 5
+    assert game.history[-1]["next_turn"] == "bot"
+    assert game.history[-1]["finished"] is False
 
 
 def test_holding_at_target_finishes_the_game() -> None:
@@ -40,6 +46,8 @@ def test_holding_at_target_finishes_the_game() -> None:
     assert game.finished
     assert game.winner == "human"
     assert game.human_score == 50
+    assert game.history[-1]["finished"] is True
+    assert game.history[-1]["winner"] == "human"
 
 
 def test_bot_strategy_adjusts_to_style_and_score_pressure() -> None:

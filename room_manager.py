@@ -899,7 +899,10 @@ class RoomManager:
                 room.game = BossRaidGame(difficulty=room.difficulty)
                 side_label = ""
             elif room.game_type == "coop_minesweeper":
-                room.game = CoopMinesweeperGame(difficulty=room.difficulty)
+                room.game = CoopMinesweeperGame(
+                    difficulty=room.difficulty,
+                    auto_assist=True,
+                )
                 side_label = ""
             elif room.game_type == "codenames_duet":
                 room.game = CodenamesDuetGame(
@@ -1893,18 +1896,21 @@ class RoomManager:
         text: str = "",
         effect: str = "none",
         value: int = 0,
+        skipped: bool = False,
     ) -> dict[str, Any]:
-        """Execute Custom Board roll, cell edit, preset switch, or template apply."""
+        """Execute one paced Custom Board action (roll, bot_roll, ack, skip_event, DIY)."""
         normalized = str(action or "").strip().lower()
         if normalized not in {
             "roll",
+            "bot_roll",
             "ack",
+            "skip_event",
             "apply_preset",
             "apply_template",
             "edit_cell",
         }:
             raise ValueError(
-                "自定义冒险棋操作只能是 roll、ack、apply_preset、apply_template 或 edit_cell"
+                "自定义冒险棋操作只能是 roll、bot_roll、ack、skip_event、apply_preset、apply_template 或 edit_cell"
             )
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
@@ -1936,27 +1942,38 @@ class RoomManager:
                     int(index), title=title, text=text, effect=effect, value=value
                 )
                 payload["cell"] = cell
-            elif normalized == "ack":
-                game.ack_event()
+            elif normalized in {"ack", "skip_event"}:
+                ack_res = game.ack_event(
+                    skipped=(normalized == "skip_event" or bool(skipped))
+                )
+                payload["ack"] = ack_res
+            elif normalized == "bot_roll":
+                b_ev = game.roll("bot")
+                payload["event"] = b_ev
+                payload["bot_events"] = [b_ev]
+                if b_ev.get("prompt"):
+                    prompt_events.append(
+                        {
+                            "actor": "bot",
+                            "cell": b_ev.get("prompt"),
+                            "event_id": game.event_id,
+                        }
+                    )
+                payload["prompt_events"] = prompt_events
             else:
                 event = game.roll("human")
                 payload["event"] = event
                 if event.get("prompt"):
                     prompt_events.append(
-                        {"actor": "human", "cell": event.get("prompt")}
+                        {
+                            "actor": "human",
+                            "cell": event.get("prompt"),
+                            "event_id": game.event_id,
+                        }
                     )
-                bot_events: list[dict[str, Any]] = []
-                steps = 0
-                while not game.finished and game.turn == "bot" and steps < 6:
-                    steps += 1
-                    b_ev = game.roll("bot")
-                    bot_events.append(b_ev)
-                    if b_ev.get("prompt"):
-                        prompt_events.append(
-                            {"actor": "bot", "cell": b_ev.get("prompt")}
-                        )
-                payload["bot_events"] = bot_events
+                payload["bot_events"] = []
                 payload["prompt_events"] = prompt_events
+            payload["turn_phase"] = game.turn_phase
             room.touch()
             finished = game.finished
         await self._emit("custom_board_changed", room, payload)
@@ -2029,6 +2046,8 @@ class RoomManager:
             emit_payload: dict[str, Any] = {
                 "action": normalized,
                 "result": res,
+                "prompt_id": game.prompt_id,
+                "awaiting_bot_reply": game.awaiting_bot_reply,
                 "target": game.current_target,
                 "kind": game.current_kind,
                 "card": game.current_card,
@@ -2284,8 +2303,8 @@ class RoomManager:
                     )
             else:
                 res = game.end_turn()
-                bot_turn = res.get("bot_turn") or {}
-                if bot_turn.get("bond_unleashed"):
+                bot_turn = res.get("bot_action") or res.get("bot_turn") or {}
+                if isinstance(bot_turn, Mapping) and bot_turn.get("bond_unleashed"):
                     room.add_message(
                         "system",
                         f"羁绊必杀发动！{room.bot_name} 与你合击重创首领！",
@@ -2326,11 +2345,12 @@ class RoomManager:
             "reveal",
             "toggle_flag",
             "chord",
+            "sonar_scan",
             "bot_assist",
             "set_auto_assist",
         }:
             raise ValueError(
-                "协力扫雷操作只能是 reveal、toggle_flag、chord、bot_assist 或 set_auto_assist"
+                "协力扫雷操作只能是 reveal、toggle_flag、chord、sonar_scan、bot_assist 或 set_auto_assist"
             )
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
@@ -2341,7 +2361,7 @@ class RoomManager:
             ):
                 raise ValueError("当前没有正在进行的协力扫雷")
             game = room.game
-            if normalized in {"reveal", "toggle_flag", "chord"}:
+            if normalized in {"reveal", "toggle_flag", "chord", "sonar_scan"}:
                 if row is None or col is None:
                     raise ValueError("扫雷格子操作需要提供 row 和 col")
                 if normalized == "reveal":
@@ -2353,6 +2373,20 @@ class RoomManager:
                         )
                 elif normalized == "toggle_flag":
                     res = game.toggle_flag(int(row), int(col))
+                elif normalized == "sonar_scan":
+                    res = game.sonar_scan(int(row), int(col))
+                    mines_3x3 = int(res.get("mines_in_3x3") or 0)
+                    raw_decoded = res.get("cells_decoded")
+                    decoded = (
+                        len(raw_decoded)
+                        if isinstance(raw_decoded, (list, tuple, set))
+                        else int(raw_decoded or 0)
+                    )
+                    decode_note = f"，解码 {decoded} 处干扰信号" if decoded else ""
+                    room.add_message(
+                        "system",
+                        f"{room.bot_name} 声呐扫描 ({int(row) + 1},{int(col) + 1}) 3×3 区域：探测到 {mines_3x3} 颗地雷{decode_note}。",
+                    )
                 else:
                     res = game.chord(int(row), int(col))
                     if res.get("mines_hit") and not game.finished:
@@ -2360,6 +2394,11 @@ class RoomManager:
                             "system",
                             f"双击展开踩中地雷！剩余护盾 {game.shields}。",
                         )
+                if res.get("resonance_triggered") and not game.finished:
+                    room.add_message(
+                        "system",
+                        f"双人共振达成！声呐充能恢复（当前护盾 {game.shields}）。",
+                    )
             elif normalized == "bot_assist":
                 res = game.bot_assist()
                 reason = str(res.get("reason") or "")
@@ -2484,7 +2523,11 @@ class RoomManager:
             for idx in indices:
                 if game.finished or game.turn_role != "bot_guess":
                     break
-                if not (0 <= idx < len(game.cards)) or game.cards[idx].revealed:
+                if (
+                    not (0 <= idx < len(game.cards))
+                    or game.cards[idx].revealed
+                    or getattr(game.cards[idx], "missed_by_bot", False)
+                ):
                     continue
                 ev = game.apply_bot_guess(int(idx))
                 events.append(ev)
@@ -3028,7 +3071,10 @@ class RoomManager:
                 room.game = BossRaidGame(difficulty=difficulty)
                 side_label = ""
             elif isinstance(room.game, CoopMinesweeperGame):
-                room.game = CoopMinesweeperGame(difficulty=difficulty)
+                room.game = CoopMinesweeperGame(
+                    difficulty=difficulty,
+                    auto_assist=True,
+                )
                 side_label = ""
             elif isinstance(room.game, CodenamesDuetGame):
                 room.game = CodenamesDuetGame(
@@ -4046,7 +4092,7 @@ class RoomManager:
                 return
             if bot_done:
                 return
-            await asyncio.sleep(0.7)
+            await asyncio.sleep(0)
 
     async def _finish_game(self, room: GameRoom) -> None:
         async with room.lock:

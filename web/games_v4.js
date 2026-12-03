@@ -17,6 +17,52 @@
     submarine: "潜艇 (2)",
   };
 
+  const SHIP_SPECS = {
+    carrier: { size: 4, short: "航4" },
+    cruiser: { size: 3, short: "巡3" },
+    destroyer: { size: 3, short: "驱3" },
+    submarine: { size: 2, short: "潜2" },
+  };
+
+  function buildShipCellMap(ships) {
+    const map = new Map();
+    if (!Array.isArray(ships)) return map;
+    ships.forEach((ship) => {
+      if (!ship) return;
+      const shipId = String(ship.id || ship.ship_id || "").toLowerCase();
+      const rawCells = Array.isArray(ship.cells) ? ship.cells : [];
+      if (!rawCells.length) return;
+      const ori = String(ship.orientation || "").toLowerCase() === "v"
+        ? "v"
+        : String(ship.orientation || "").toLowerCase() === "h"
+        ? "h"
+        : (rawCells.length > 1 && Number(rawCells[1][0]) !== Number(rawCells[0][0]) ? "v" : "h");
+      const sorted = rawCells
+        .map(([r, c]) => [Number(r), Number(c)])
+        .sort((a, b) => (ori === "v" ? a[0] - b[0] : a[1] - b[1]));
+      const total = sorted.length;
+      sorted.forEach(([r, c], idx) => {
+        const seg = total <= 1
+          ? "single"
+          : idx === 0
+          ? "bow"
+          : idx === total - 1
+          ? "stern"
+          : "mid";
+        map.set(`${r},${c}`, {
+          shipId,
+          ori,
+          seg,
+          idx,
+          size: total,
+          sunk: Boolean(ship.sunk),
+          short: SHIP_SPECS[shipId]?.short || String(total),
+        });
+      });
+    });
+    return map;
+  }
+
   const DIE_PIPS = {
     1: ["p-center"],
     2: ["p-tl", "p-br"],
@@ -83,6 +129,8 @@
     // Battleship UI state
     let bsSelectedShip = "carrier";
     let bsOrientation = "h";
+    let bsHoverCoord = null;
+    let bsHumanCellEls = [];
     let lastBsRenderKey = "";
 
     // Mastermind UI state
@@ -101,6 +149,8 @@
     function resetTransient() {
       lastLiarsBidKey = "";
       lastLiarsRenderKey = "";
+      bsHoverCoord = null;
+      bsHumanCellEls = [];
       lastBsRenderKey = "";
       lastMmRenderKey = "";
       lastTqHistoryKey = "";
@@ -350,6 +400,64 @@
     /* ======================================================================
        Game 10: 海战棋 (Battleship 1v1 — Emerald Sonar Radar)
        ====================================================================== */
+    function updateBattleshipHoverPreview() {
+      if (!bsHumanCellEls.length) return;
+      bsHumanCellEls.forEach((cell) => {
+        cell.classList.remove("is-preview-valid", "is-preview-invalid");
+        delete cell.dataset.previewOri;
+        delete cell.dataset.previewSeg;
+      });
+      const room = host.getRoom();
+      const game = room?.game;
+      if (
+        !bsHoverCoord
+        || room?.game_type !== "battleship"
+        || !game
+        || game.phase !== "setup"
+        || !room.is_player
+        || room.status !== "active"
+        || busyLocal
+      ) {
+        return;
+      }
+      const [startR, startC] = bsHoverCoord;
+      const spec = SHIP_SPECS[bsSelectedShip] || { size: 3 };
+      const size = spec.size;
+      const footprint = [];
+      let inBounds = true;
+      for (let i = 0; i < size; i += 1) {
+        const r = bsOrientation === "v" ? startR + i : startR;
+        const c = bsOrientation === "h" ? startC + i : startC;
+        if (r < 0 || r >= 8 || c < 0 || c >= 8) {
+          inBounds = false;
+        } else {
+          footprint.push({ r, c, idx: i });
+        }
+      }
+      const otherOccupied = new Set();
+      (Array.isArray(game.human_ships) ? game.human_ships : []).forEach((ship) => {
+        const sid = String(ship?.id || ship?.ship_id || "").toLowerCase();
+        if (sid === bsSelectedShip) return;
+        (Array.isArray(ship?.cells) ? ship.cells : []).forEach(([sr, sc]) => {
+          otherOccupied.add(`${sr},${sc}`);
+        });
+      });
+      const valid = inBounds && footprint.every(({ r, c }) => !otherOccupied.has(`${r},${c}`));
+      footprint.forEach(({ r, c, idx }) => {
+        const el = bsHumanCellEls[r * 8 + c];
+        if (!el) return;
+        el.classList.add(valid ? "is-preview-valid" : "is-preview-invalid");
+        el.dataset.previewOri = bsOrientation;
+        el.dataset.previewSeg = size <= 1
+          ? "single"
+          : idx === 0
+          ? "bow"
+          : idx === size - 1
+          ? "stern"
+          : "mid";
+      });
+    }
+
     function renderBattleship() {
       const room = host.getRoom();
       if (room?.game_type !== "battleship") return;
@@ -366,9 +474,10 @@
       const setupBar = document.getElementById("bsSetupBar");
       const inSetup = Boolean(game && phase === "setup" && room.is_player && room.status === "active");
       setupBar.hidden = !inSetup;
-      document.getElementById("bsRotateLabel").textContent = bsOrientation === "h" ? "方向：横向" : "方向：纵向";
+      if (!inSetup) bsHoverCoord = null;
+      document.getElementById("bsRotateLabel").textContent = bsOrientation === "h" ? "方向：横向 (R)" : "方向：纵向 (R)";
       document.getElementById("bsHumanGridTitle").textContent = inSetup
-        ? "我方海域（点击格点摆放选中舰船）"
+        ? "我方海域（悬停预览 · R 旋转）"
         : "我方舰队海域";
 
       const banner = document.getElementById("bsStatusBanner");
@@ -376,7 +485,7 @@
         banner.textContent = "点击右侧「开始新一局」进入舰队布阵。";
       } else if (phase === "setup") {
         banner.textContent = room.is_player
-          ? "布阵阶段：可随机布阵或选中舰船点击我方海域微调位置，就绪后点击开战！"
+          ? "布阵阶段：选择下方舰船后在我方海域悬停预览整船占格并点击摆放（右键或按 R 旋转），就绪后点击开战！"
           : "玩家正在部署舰队，稍后正式开战…";
       } else if (game.finished) {
         banner.textContent = game.winner === "human"
@@ -405,6 +514,7 @@
         eBoard: game?.enemy_board || [],
         hBoard: game?.human_board || [],
         eSunk: game?.enemy_ships_sunk || [],
+        eShips: game?.enemy_ships || [],
         hShips: game?.human_ships || [],
         lastH: game?.last_human_shot || null,
         lastB: game?.last_bot_shot || null,
@@ -416,14 +526,24 @@
       if (renderKey === lastBsRenderKey) return;
       lastBsRenderKey = renderKey;
 
-      // Setup ship selector buttons
+      // Setup ship selector buttons with mini hull silhouette bars
       const selector = document.getElementById("bsShipSelector");
       selector.replaceChildren();
       ["carrier", "cruiser", "destroyer", "submarine"].forEach((shipId) => {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = `bs-ship-btn${bsSelectedShip === shipId ? " is-active" : ""}`;
-        btn.textContent = SHIP_LABELS[shipId];
+        btn.dataset.shipId = shipId;
+        const mini = document.createElement("span");
+        mini.className = "bs-mini-hull";
+        mini.setAttribute("aria-hidden", "true");
+        const count = SHIP_SPECS[shipId]?.size || 2;
+        for (let i = 0; i < count; i += 1) {
+          mini.appendChild(document.createElement("i"));
+        }
+        const lbl = document.createElement("span");
+        lbl.textContent = SHIP_LABELS[shipId];
+        btn.append(mini, lbl);
         btn.addEventListener("click", () => {
           bsSelectedShip = shipId;
           lastBsRenderKey = "";
@@ -439,6 +559,39 @@
         val === 4 ? "cell-sunk" : val === 3 ? "cell-hit" : val === 2 ? "cell-miss" : val === 1 ? "cell-ship" : ""
       );
 
+      const enemyKnownShips = Array.isArray(game?.enemy_ships) && game.enemy_ships.length
+        ? game.enemy_ships
+        : (Array.isArray(game?.enemy_ships_sunk) ? game.enemy_ships_sunk : []);
+      const enemyShipMap = buildShipCellMap(enemyKnownShips);
+      const humanShipMap = buildShipCellMap(game?.human_ships || []);
+
+      const appendHullAndMarker = (cell, val, shipSeg) => {
+        if (shipSeg) {
+          cell.classList.add("has-hull");
+          cell.dataset.shipId = shipSeg.shipId;
+          cell.dataset.shipOri = shipSeg.ori;
+          cell.dataset.shipSeg = shipSeg.seg;
+          const hull = document.createElement("span");
+          hull.className = "bs-hull";
+          hull.setAttribute("aria-hidden", "true");
+          if (shipSeg.seg === "bow") {
+            const tag = document.createElement("span");
+            tag.className = "bs-hull-tag";
+            tag.textContent = shipSeg.short;
+            hull.appendChild(tag);
+          }
+          cell.appendChild(hull);
+        }
+        if (val === 2 || val === 3 || val === 4) {
+          const mark = document.createElement("span");
+          mark.className = `bs-shot-mark is-${val === 4 ? "sunk" : val === 3 ? "hit" : "miss"}`;
+          mark.setAttribute("aria-hidden", "true");
+          if (val === 3) mark.textContent = "✕";
+          else if (val === 4) mark.textContent = "✹";
+          cell.appendChild(mark);
+        }
+      };
+
       // Enemy 8x8 grid
       const enemyGrid = document.getElementById("bsEnemyGrid");
       enemyGrid.replaceChildren();
@@ -448,12 +601,14 @@
       for (let r = 0; r < 8; r += 1) {
         for (let c = 0; c < 8; c += 1) {
           const val = Number(eBoard[r]?.[c] || 0);
+          const shipSeg = enemyShipMap.get(`${r},${c}`) || null;
           const cell = document.createElement("button");
           cell.type = "button";
           const isLast = game?.last_human_shot && game.last_human_shot.row === r && game.last_human_shot.col === c;
           cell.className = `bs-cell ${cellClass(val)}${isLast ? " is-last-shot" : ""}`;
           cell.disabled = !canFire || val === 2 || val === 3 || val === 4;
           cell.setAttribute("aria-label", `敌方海域 ${String.fromCharCode(65 + c)}${r + 1}`);
+          appendHullAndMarker(cell, val, shipSeg);
           if (!cell.disabled) {
             cell.addEventListener("click", () => battleshipFire(r, c));
           }
@@ -465,19 +620,26 @@
       const humanGrid = document.getElementById("bsHumanGrid");
       humanGrid.classList.toggle("is-setup", inSetup);
       humanGrid.replaceChildren();
+      bsHumanCellEls = [];
       const hBoard = Array.isArray(game?.human_board) && game.human_board.length === 8
         ? game.human_board
         : Array.from({ length: 8 }, () => Array(8).fill(0));
       for (let r = 0; r < 8; r += 1) {
         for (let c = 0; c < 8; c += 1) {
           const val = Number(hBoard[r]?.[c] || 0);
+          const shipSeg = humanShipMap.get(`${r},${c}`) || null;
           const cell = document.createElement("button");
           cell.type = "button";
           const isLast = game?.last_bot_shot && game.last_bot_shot.row === r && game.last_bot_shot.col === c;
           cell.className = `bs-cell ${cellClass(val)}${isLast ? " is-last-shot" : ""}`;
           cell.disabled = !inSetup || busyLocal;
           cell.setAttribute("aria-label", `我方海域 ${String.fromCharCode(65 + c)}${r + 1}`);
+          appendHullAndMarker(cell, val, shipSeg);
           if (inSetup && !busyLocal) {
+            cell.addEventListener("pointerenter", () => {
+              bsHoverCoord = [r, c];
+              updateBattleshipHoverPreview();
+            });
             cell.addEventListener("click", () => battleshipSetup({
               action: "place",
               ship_id: bsSelectedShip,
@@ -486,11 +648,13 @@
               orientation: bsOrientation,
             }));
           }
+          bsHumanCellEls.push(cell);
           humanGrid.appendChild(cell);
         }
       }
+      updateBattleshipHoverPreview();
 
-      // Fleet status chips
+      // Fleet status chips with per-ship color swatch
       const sunkEnemySet = new Set(
         (Array.isArray(game?.enemy_ships_sunk) ? game.enemy_ships_sunk : [])
           .map((s) => (typeof s === "string" ? s : (s?.id || s?.ship_id || ""))),
@@ -500,6 +664,7 @@
       ["carrier", "cruiser", "destroyer", "submarine"].forEach((id) => {
         const chip = document.createElement("span");
         chip.className = `bs-fleet-chip${sunkEnemySet.has(id) ? " is-sunk" : ""}`;
+        chip.dataset.shipId = id;
         chip.textContent = SHIP_LABELS[id];
         sunkList.appendChild(chip);
       });
@@ -511,6 +676,7 @@
         const info = hShips.find((s) => s.id === id || s.ship_id === id);
         const chip = document.createElement("span");
         chip.className = `bs-fleet-chip${info?.sunk ? " is-sunk" : ""}`;
+        chip.dataset.shipId = id;
         chip.textContent = SHIP_LABELS[id];
         humanFleetList.appendChild(chip);
       });
@@ -1310,8 +1476,37 @@
       // Battleship controls
       document.getElementById("bsRotateAction")?.addEventListener("click", () => {
         bsOrientation = bsOrientation === "h" ? "v" : "h";
+        host.SoundFX.chime();
         lastBsRenderKey = "";
         renderBattleship();
+      });
+      document.getElementById("bsHumanGrid")?.addEventListener("pointerleave", () => {
+        if (bsHoverCoord) {
+          bsHoverCoord = null;
+          updateBattleshipHoverPreview();
+        }
+      });
+      document.getElementById("bsHumanGrid")?.addEventListener("contextmenu", (event) => {
+        const room = host.getRoom();
+        if (room?.game_type === "battleship" && room.game?.phase === "setup" && room.is_player) {
+          event.preventDefault();
+          bsOrientation = bsOrientation === "h" ? "v" : "h";
+          host.SoundFX.chime();
+          lastBsRenderKey = "";
+          renderBattleship();
+        }
+      });
+      window.addEventListener("keydown", (event) => {
+        if (event.key !== "r" && event.key !== "R") return;
+        const tag = String(event.target?.tagName || "").toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select") return;
+        const room = host.getRoom();
+        if (room?.game_type === "battleship" && room.game?.phase === "setup" && room.is_player && room.status === "active") {
+          bsOrientation = bsOrientation === "h" ? "v" : "h";
+          host.SoundFX.chime();
+          lastBsRenderKey = "";
+          renderBattleship();
+        }
       });
       document.getElementById("bsRandomizeAction")?.addEventListener("click", () => {
         battleshipSetup({ action: "randomize" });

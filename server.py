@@ -664,6 +664,7 @@ class GameRoomServer:
             text=str(payload.get("text") or ""),
             effect=str(payload.get("effect") or "none"),
             value=int(cell_value) if cell_value is not None else 0,
+            skipped=bool(payload.get("skipped") or payload.get("skip")),
         )
         return self._response(
             {**(result or {}), "room": self._room_snapshot(room, visitor_token)}

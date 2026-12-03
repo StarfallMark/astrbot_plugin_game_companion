@@ -45,6 +45,9 @@
   const LUDO_BOT_HANGAR = [[1.0, 7.8], [1.0, 9.3], [2.4, 7.8], [2.4, 9.3]];
 
   const LUDO_COLORS = ["#22c58b", "#38bdf8", "#f0b95b", "#f06a60"];
+  const LUDO_JUMP_PROGRESS = new Set([2, 6, 10, 18, 22, 26, 30, 34]);
+  const LUDO_SHORTCUT_FROM = 14;
+  const LUDO_SHORTCUT_TO = 26;
 
   function renderDiePips(container, value) {
     if (!container) return;
@@ -64,16 +67,16 @@
     return String(ev.summary || ev.message || ev.text || ev.label || fallback);
   }
 
-  function actorName(actor) {
-    return actor === "bot" ? "Bot" : "你";
+  function actorName(actor, botLabel = "Bot") {
+    return actor === "bot" ? botLabel : "你";
   }
 
-  function formatFrEvent(ev, fallback = "") {
+  function formatFrEvent(ev, fallback = "", botLabel = "Bot") {
     if (!ev) return fallback;
     if (typeof ev === "string") return ev;
-    const who = actorName(ev.actor);
+    const who = actorName(ev.actor, botLabel);
     if (ev.action === "shoot") {
-      const targetWho = ev.target === "self" ? "自己" : (ev.target_actor === "bot" ? "Bot" : "你");
+      const targetWho = ev.target === "self" ? "自己" : (ev.target_actor === "bot" ? botLabel : "你");
       if (ev.shell === "live") {
         const dmg = Number(ev.damage || 1);
         return `${who}射向${targetWho}：实弹命中（-${dmg} HP${ev.overloaded ? " · 过载" : ""}）${ev.reloaded ? " · 重新装填" : ""}`;
@@ -88,15 +91,16 @@
       if (ev.item === "medkit") return `${who}使用【${itemMeta.name}】：回复 1 点生命`;
       if (ev.item === "handcuff") return `${who}使用【${itemMeta.name}】：锁定对手下回合`;
       if (ev.item === "overload") return `${who}使用【${itemMeta.name}】：下发实弹双倍伤害`;
+      if (ev.item === "magnifier") return `${who}使用【${itemMeta.name}】：窥探下一发弹道`;
       return `${who}使用了【${itemMeta.name}】`;
     }
     return eventText(ev, fallback);
   }
 
-  function formatLudoEvent(ev, fallback = "") {
+  function formatLudoEvent(ev, fallback = "", botLabel = "Bot") {
     if (!ev) return fallback;
     if (typeof ev === "string") return ev;
-    const who = actorName(ev.actor);
+    const who = actorName(ev.actor, botLabel);
     if (ev.action === "roll") {
       if (ev.three_sixes_forfeit || ev.triple_six) return `${who}连续三次掷出 6 点，回合自动结束`;
       if (ev.auto_passed || ev.passed) return `${who}掷出 ${ev.roll} 点，暂无可动棋子`;
@@ -147,11 +151,14 @@
     return eventText(ev, fallback);
   }
 
-  function formatCbEvent(ev, fallback = "") {
+  function formatCbEvent(ev, fallback = "", botLabel = "Bot") {
     if (!ev) return fallback;
     if (typeof ev === "string") return ev;
-    const who = actorName(ev.actor);
+    const who = actorName(ev.actor, botLabel);
     if (ev.skipped) return `${who}本回合休息一次`;
+    if (ev.action === "ack") {
+      return `${who}完成了格子互动`;
+    }
     if (ev.roll) {
       const title = ev.cell_title ? `【${ev.cell_title}】` : `第 ${Number(ev.final_pos || 0) + 1} 格`;
       const desc = ev.cell_text ? `：${ev.cell_text}` : "";
@@ -210,6 +217,25 @@
     return text;
   }
 
+  function extractNewEvents(prevList, nextList) {
+    if (!Array.isArray(nextList) || !nextList.length) return [];
+    if (!Array.isArray(prevList) || !prevList.length) return nextList.slice();
+    const prevSigs = prevList.map((e) => JSON.stringify(e));
+    const nextSigs = nextList.map((e) => JSON.stringify(e));
+    const maxOverlap = Math.min(prevSigs.length, nextSigs.length);
+    for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
+      let ok = true;
+      for (let i = 0; i < overlap; i += 1) {
+        if (prevSigs[prevSigs.length - overlap + i] !== nextSigs[i]) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return nextList.slice(overlap);
+    }
+    return nextList.slice(-1);
+  }
+
   function createModule(host) {
     let busyLocal = false;
 
@@ -226,6 +252,43 @@
     let ludoClickableTokens = [];
     let ludoHoverPlane = -1;
 
+    // Fate Roulette staged choreography state
+    let frHydrated = false;
+    let frRoomId = "";
+    let frEnqueuedSeq = 0;
+    let frPlaybackQueue = [];
+    let frPlaybackActive = false;
+    let frPlaybackStep = null;
+    let frPlaybackPhase = "";
+    let frDisplayState = null;
+    let frLastLiveState = null;
+    let frPlaybackTimer = 0;
+    let frSubTimer = 0;
+    let frSpinAlt = false;
+    let frPopupTimer = 0;
+
+    // Ludo staged choreography & hop animation state
+    let ludoHydrated = false;
+    let ludoRoomId = "";
+    let ludoPrevHistory = [];
+    let ludoLastLivePlanes = null;
+    let ludoReplayPlanes = null;
+    let ludoPlaybackQueue = [];
+    let ludoPlaybackActive = false;
+    let ludoPlaybackStep = null;
+    let ludoPlaybackTimer = 0;
+    let ludoRafId = 0;
+    let ludoHopAnim = null;
+    let ludoDieAlt = false;
+
+    // Custom Board paced bot roll & hop highlight state
+    let cbAutoBotRollTimer = 0;
+    let cbAutoBotRollKey = "";
+    let cbLastEventSig = "";
+    let cbHopTimer = 0;
+    let cbHopCell = -1;
+    let cbDieAlt = false;
+
     // Custom Board DIY Studio state
     let cbStudioIndex = 1;
     let cbTemplateNameDraft = "";
@@ -237,6 +300,70 @@
     let todSavedDecks = [];
     let todBound = false;
 
+    function clearFrFxClasses() {
+      const hCard = document.getElementById("frHumanFighter");
+      const bCard = document.getElementById("frBotFighter");
+      const cyl = document.getElementById("frCylinder");
+      const hPop = document.getElementById("frHumanPopup");
+      const bPop = document.getElementById("frBotPopup");
+      const spot = document.getElementById("frSpotlightBar");
+      hCard?.classList.remove("is-targeted", "is-hit-shake", "is-heal-flash", "is-acting-pulse");
+      bCard?.classList.remove("is-targeted", "is-hit-shake", "is-heal-flash", "is-acting-pulse");
+      cyl?.classList.remove("is-spinning-a", "is-spinning-b");
+      if (hPop) hPop.hidden = true;
+      if (bPop) bPop.hidden = true;
+      if (spot) spot.hidden = true;
+    }
+
+    function resetFrPlayback() {
+      window.clearTimeout(frPlaybackTimer);
+      window.clearTimeout(frSubTimer);
+      window.clearTimeout(frPopupTimer);
+      frPlaybackTimer = 0;
+      frSubTimer = 0;
+      frPopupTimer = 0;
+      frHydrated = false;
+      frRoomId = "";
+      frEnqueuedSeq = 0;
+      frPlaybackQueue = [];
+      frPlaybackActive = false;
+      frPlaybackStep = null;
+      frPlaybackPhase = "";
+      frDisplayState = null;
+      frLastLiveState = null;
+      clearFrFxClasses();
+    }
+
+    function resetLudoPlayback() {
+      window.clearTimeout(ludoPlaybackTimer);
+      if (ludoRafId) window.cancelAnimationFrame(ludoRafId);
+      ludoPlaybackTimer = 0;
+      ludoRafId = 0;
+      ludoHydrated = false;
+      ludoRoomId = "";
+      ludoPrevHistory = [];
+      ludoLastLivePlanes = null;
+      ludoReplayPlanes = null;
+      ludoPlaybackQueue = [];
+      ludoPlaybackActive = false;
+      ludoPlaybackStep = null;
+      ludoHopAnim = null;
+      const die = document.getElementById("ludoDie");
+      die?.classList.remove("is-rolling-a", "is-rolling-b");
+    }
+
+    function resetCbTransient() {
+      window.clearTimeout(cbAutoBotRollTimer);
+      window.clearTimeout(cbHopTimer);
+      cbAutoBotRollTimer = 0;
+      cbHopTimer = 0;
+      cbAutoBotRollKey = "";
+      cbLastEventSig = "";
+      cbHopCell = -1;
+      const die = document.getElementById("cbDie");
+      die?.classList.remove("is-rolling-a", "is-rolling-b");
+    }
+
     function resetTransient() {
       lastFrKey = "";
       lastLbKey = "";
@@ -247,6 +374,9 @@
       lbHandSignature = "";
       ludoClickableTokens = [];
       ludoHoverPlane = -1;
+      resetFrPlayback();
+      resetLudoPlayback();
+      resetCbTransient();
     }
 
     async function postGameAction(pathSuffix, payload, errorFallback = "操作失败") {
@@ -271,35 +401,256 @@
     }
 
     /* ======================================================================
-       Game 14: 命运轮盘 (Fate Roulette 1v1)
+       Game 14: 命运轮盘 (Fate Roulette 1v1 — Staged Turn Choreography)
        ====================================================================== */
-    function renderFateRoulette() {
+    function captureFrSnapshotState(g) {
+      if (!g) return null;
+      return {
+        round_number: Number(g.round_number || 1),
+        turn: g.turn || "human",
+        human_hp: Number(g.human_hp ?? g.max_hp ?? 4),
+        bot_hp: Number(g.bot_hp ?? g.max_hp ?? 4),
+        shells_remaining: Number(g.shells_remaining ?? 0),
+        live_remaining: Number(g.live_remaining ?? 0),
+        blank_remaining: Number(g.blank_remaining ?? 0),
+        chamber_size: Number(g.chamber_size || 8),
+        overloaded: Boolean(g.overloaded),
+        human_handcuffed: Boolean(g.human_handcuffed),
+        bot_handcuffed: Boolean(g.bot_handcuffed),
+        human_items: Array.isArray(g.human_items) ? g.human_items.slice() : [],
+        bot_items: Array.isArray(g.bot_items) ? g.bot_items.slice() : [],
+        finished: Boolean(g.finished),
+        winner: g.winner || "",
+      };
+    }
+
+    function showFrPopup(actorSide, text, toneClass) {
+      const el = document.getElementById(actorSide === "human" ? "frHumanPopup" : "frBotPopup");
+      if (!el) return;
+      el.hidden = false;
+      el.textContent = text;
+      el.className = `fr-float-popup ${toneClass}`;
+      // Restart animation without inline styles by toggling class
+      void el.offsetWidth;
+      el.classList.add("is-pop");
+      window.clearTimeout(frPopupTimer);
+      frPopupTimer = window.setTimeout(() => {
+        el.hidden = true;
+        el.classList.remove("is-pop");
+      }, 900);
+    }
+
+    function triggerFrCylinderSpin() {
+      if (host.isLiteEffects?.()) return;
+      const cyl = document.getElementById("frCylinder");
+      if (!cyl) return;
+      frSpinAlt = !frSpinAlt;
+      cyl.classList.remove("is-spinning-a", "is-spinning-b");
+      void cyl.offsetWidth;
+      cyl.classList.add(frSpinAlt ? "is-spinning-a" : "is-spinning-b");
+    }
+
+    function advanceFrPlayback() {
+      window.clearTimeout(frPlaybackTimer);
+      window.clearTimeout(frSubTimer);
+      frPlaybackTimer = 0;
+      frSubTimer = 0;
+
+      if (!frPlaybackQueue.length) {
+        frPlaybackActive = false;
+        frPlaybackStep = null;
+        frPlaybackPhase = "";
+        frDisplayState = null;
+        clearFrFxClasses();
+        const liveG = host.getRoom()?.game;
+        if (liveG) frLastLiveState = captureFrSnapshotState(liveG);
+        lastFrKey = "";
+        renderFateRoulette(true);
+        return;
+      }
+
+      const ev = frPlaybackQueue.shift();
+      frPlaybackActive = true;
+      frPlaybackStep = ev;
+      const isLite = Boolean(host.isLiteEffects?.());
+      const bName = host.botName ? host.botName() : "Bot";
+      const hCard = document.getElementById("frHumanFighter");
+      const bCard = document.getElementById("frBotFighter");
+      hCard?.classList.remove("is-targeted", "is-hit-shake", "is-heal-flash", "is-acting-pulse");
+      bCard?.classList.remove("is-targeted", "is-hit-shake", "is-heal-flash", "is-acting-pulse");
+
+      const applyImpact = () => {
+        frPlaybackPhase = "impact";
+        if (ev.state_after) {
+          frDisplayState = ev.state_after;
+        }
+        hCard?.classList.remove("is-targeted");
+        bCard?.classList.remove("is-targeted");
+
+        if (ev.action === "shoot") {
+          const targetSide = ev.target_actor || (ev.target === "self" ? ev.actor : (ev.actor === "human" ? "bot" : "human"));
+          const targetCard = targetSide === "human" ? hCard : bCard;
+          if (ev.shell === "live") {
+            const dmg = Number(ev.damage || 1);
+            if (!isLite) {
+              targetCard?.classList.add("is-hit-shake");
+            }
+            showFrPopup(targetSide, ev.overloaded ? `-${dmg} 过载!` : `-${dmg} HP`, "is-damage");
+            host.SoundFX.capture();
+          } else {
+            showFrPopup(targetSide, ev.kept_turn ? "空弹 · 连动" : "咔哒 · 空弹", "is-blank");
+            host.SoundFX.flip();
+          }
+        } else if (ev.action === "use_item") {
+          const actorCard = ev.actor === "human" ? hCard : bCard;
+          if (!isLite) actorCard?.classList.add("is-acting-pulse");
+          if (ev.item === "medkit") {
+            if (!isLite) actorCard?.classList.add("is-heal-flash");
+            showFrPopup(ev.actor, "+1 HP", "is-heal");
+          } else if (ev.item === "overload") {
+            showFrPopup(ev.actor, "⚡ 过载双倍", "is-gold");
+          } else if (ev.item === "handcuff") {
+            const victim = ev.actor === "human" ? "bot" : "human";
+            showFrPopup(victim, "🔒 跳过下回合", "is-gold");
+          } else if (ev.item === "ejector" && ev.ejected_shell) {
+            showFrPopup(ev.actor, ev.ejected_shell === "live" ? "退膛：实弹" : "退膛：空弹", ev.ejected_shell === "live" ? "is-damage" : "is-blank");
+          } else if (ev.item === "magnifier") {
+            showFrPopup(ev.actor, "🔍 窥探弹道", "is-gold");
+          }
+          host.SoundFX.chime();
+        }
+
+        lastFrKey = "";
+        renderFateRoulette(true);
+
+        const holdMs = isLite
+          ? (ev.actor === "bot" ? 300 : 120)
+          : (ev.action === "shoot"
+            ? (ev.actor === "bot" ? 640 : 420)
+            : (ev.actor === "bot" ? 760 : 380));
+        frPlaybackTimer = window.setTimeout(advanceFrPlayback, holdMs);
+      };
+
+      // Two-stage aim telegraph -> impact for shots (especially tense for Bot!)
+      if (ev.action === "shoot" && !isLite && (ev.actor === "bot" || frPlaybackQueue.length > 0)) {
+        frPlaybackPhase = "telegraph";
+        const targetSide = ev.target_actor || (ev.target === "self" ? ev.actor : (ev.actor === "human" ? "bot" : "human"));
+        const targetCard = targetSide === "human" ? hCard : bCard;
+        targetCard?.classList.add("is-targeted");
+        triggerFrCylinderSpin();
+        host.SoundFX.card();
+        lastFrKey = "";
+        renderFateRoulette(true);
+        const aimMs = ev.actor === "bot" ? 440 : 220;
+        frSubTimer = window.setTimeout(applyImpact, aimMs);
+      } else {
+        if (ev.action === "shoot") triggerFrCylinderSpin();
+        applyImpact();
+      }
+
+      // Update spotlight text explicitly for telegraph vs impact
+      const spot = document.getElementById("frSpotlightBar");
+      const spotText = document.getElementById("frSpotlightText");
+      if (spot && spotText) {
+        spot.hidden = false;
+        if (frPlaybackPhase === "telegraph") {
+          const who = actorName(ev.actor, bName);
+          const targetWho = ev.target === "self" ? "自己" : (ev.target_actor === "bot" ? bName : "你");
+          spot.className = `fr-spotlight-bar is-aim ${ev.actor === "bot" ? "is-bot" : "is-human"}`;
+          spotText.textContent = `${who} 将枪口瞄准了【${targetWho}】… 弹巢旋转中`;
+        } else {
+          const isLive = ev.action === "shoot" && ev.shell === "live";
+          const isBlank = ev.action === "shoot" && ev.shell === "blank";
+          spot.className = `fr-spotlight-bar ${ev.actor === "bot" ? "is-bot" : "is-human"}${isLive ? " is-danger" : isBlank ? " is-blank" : ""}`;
+          spotText.textContent = formatFrEvent(ev, "", bName);
+        }
+      }
+    }
+
+    function enqueueFrEventsFromGame(room, g) {
+      if (!room || !g) return;
+      const hist = Array.isArray(g.history) ? g.history : [];
+      const curActionSeq = Number(g.action_seq || hist.length || 0);
+      if (frRoomId !== room.room_id || curActionSeq < frEnqueuedSeq) {
+        resetFrPlayback();
+        frRoomId = room.room_id;
+      }
+      if (!frHydrated) {
+        frHydrated = true;
+        frEnqueuedSeq = curActionSeq;
+        frLastLiveState = captureFrSnapshotState(g);
+        return;
+      }
+
+      const fresh = [];
+      hist.forEach((ev, idx) => {
+        const seq = Number(ev?.seq || (idx + 1));
+        if (seq > frEnqueuedSeq) {
+          fresh.push({ ...ev, _seq: seq });
+        }
+      });
+      if (!fresh.length) {
+        if (!frPlaybackActive) frLastLiveState = captureFrSnapshotState(g);
+        return;
+      }
+      frEnqueuedSeq = fresh[fresh.length - 1]._seq;
+
+      // Only stage playback when there is a Bot action or multi-event chain (or a shot in full mode)
+      const hasBotStep = fresh.some((e) => e.actor === "bot");
+      const isLite = Boolean(host.isLiteEffects?.());
+      if (!hasBotStep && (isLite || fresh.every((e) => e.action !== "shoot"))) {
+        frLastLiveState = captureFrSnapshotState(g);
+        return;
+      }
+
+      if (!frPlaybackActive) {
+        frDisplayState = frLastLiveState || captureFrSnapshotState(g);
+      }
+      fresh.forEach((ev) => frPlaybackQueue.push(ev));
+      if (!frPlaybackActive) {
+        advanceFrPlayback();
+      }
+    }
+
+    function renderFateRoulette(fromPlayback = false) {
       const room = host.getRoom();
       if (room?.game_type !== "fate_roulette") return;
       const g = room.game;
+      if (!fromPlayback && g) {
+        enqueueFrEventsFromGame(room, g);
+      }
+
+      const bName = host.botName ? host.botName() : "Bot";
+      const botLabelEl = document.getElementById("frBotLabel");
+      if (botLabelEl) botLabelEl.textContent = `${bName} 生命`;
+
+      const view = (frPlaybackActive && frDisplayState) ? frDisplayState : g;
       const maxHp = Math.max(1, Number(g?.max_hp || 4));
-      const hHp = Math.max(0, Number(g?.human_hp ?? maxHp));
-      const bHp = Math.max(0, Number(g?.bot_hp ?? maxHp));
-      const roundNum = Number(g?.round_number || 1);
-      const chamberSize = Math.max(2, Math.min(8, Number(g?.chamber_size || 8)));
-      const remaining = Math.max(0, Number(g?.shells_remaining ?? 0));
-      const liveRem = Math.max(0, Number(g?.live_remaining ?? 0));
-      const blankRem = Math.max(0, Number(g?.blank_remaining ?? 0));
-      const peek = String(g?.peeked_shell || "").toLowerCase();
+      const hHp = Math.max(0, Number(view?.human_hp ?? maxHp));
+      const bHp = Math.max(0, Number(view?.bot_hp ?? maxHp));
+      const roundNum = Number(view?.round_number || g?.round_number || 1);
+      const chamberSize = Math.max(2, Math.min(8, Number(view?.chamber_size || g?.chamber_size || 8)));
+      const remaining = Math.max(0, Number(view?.shells_remaining ?? 0));
+      const liveRem = Math.max(0, Number(view?.live_remaining ?? 0));
+      const blankRem = Math.max(0, Number(view?.blank_remaining ?? 0));
+      const peek = frPlaybackActive ? "" : String(g?.peeked_shell || "").toLowerCase();
+      const activeTurn = view?.turn || g?.turn || "human";
+      const isFinishedView = frPlaybackActive ? Boolean(view?.finished) : Boolean(g?.finished);
       const canAct = Boolean(
-        room.is_player && room.status === "active" && g && !g.finished && g.turn === "human" && !busyLocal,
+        room.is_player && room.status === "active" && g && !g.finished && g.turn === "human" && !busyLocal && !frPlaybackActive,
       );
 
       document.getElementById("frRoundPill").textContent = `第 ${roundNum} 轮装填`;
-      document.getElementById("frOverloadPill").hidden = !g?.overloaded;
+      document.getElementById("frOverloadPill").hidden = !view?.overloaded;
       document.getElementById("frHumanHpText").textContent = `${hHp} / ${maxHp}`;
       document.getElementById("frBotHpText").textContent = `${bHp} / ${maxHp}`;
-      document.getElementById("frHumanLock").hidden = !g?.human_handcuffed;
-      document.getElementById("frBotLock").hidden = !g?.bot_handcuffed;
+      document.getElementById("frHumanLock").hidden = !view?.human_handcuffed;
+      document.getElementById("frBotLock").hidden = !view?.bot_handcuffed;
 
-      const fighters = document.querySelectorAll("#fateRouletteStage .fr-fighter");
-      fighters[0]?.classList.toggle("is-active-turn", Boolean(g && !g.finished && g.turn === "human"));
-      fighters[1]?.classList.toggle("is-active-turn", Boolean(g && !g.finished && g.turn === "bot"));
+      const hFighter = document.getElementById("frHumanFighter");
+      const bFighter = document.getElementById("frBotFighter");
+      hFighter?.classList.toggle("is-active-turn", Boolean(g && !isFinishedView && activeTurn === "human"));
+      bFighter?.classList.toggle("is-active-turn", Boolean(g && !isFinishedView && activeTurn === "bot"));
 
       document.getElementById("frLiveCount").textContent = `实弹 ${liveRem}`;
       document.getElementById("frBlankCount").textContent = `空弹 ${blankRem}`;
@@ -317,24 +668,49 @@
         peekBadge.hidden = true;
       }
 
+      const spot = document.getElementById("frSpotlightBar");
+      const spotText = document.getElementById("frSpotlightText");
+      if (frPlaybackActive && frPlaybackStep && spot && spotText) {
+        spot.hidden = false;
+        if (frPlaybackPhase === "telegraph") {
+          const who = actorName(frPlaybackStep.actor, bName);
+          const targetWho = frPlaybackStep.target === "self" ? "自己" : (frPlaybackStep.target_actor === "bot" ? bName : "你");
+          spot.className = `fr-spotlight-bar is-aim ${frPlaybackStep.actor === "bot" ? "is-bot" : "is-human"}`;
+          spotText.textContent = `${who} 将枪口瞄准了【${targetWho}】… 弹巢旋转中`;
+        } else {
+          const isLive = frPlaybackStep.action === "shoot" && frPlaybackStep.shell === "live";
+          const isBlank = frPlaybackStep.action === "shoot" && frPlaybackStep.shell === "blank";
+          spot.className = `fr-spotlight-bar ${frPlaybackStep.actor === "bot" ? "is-bot" : "is-human"}${isLive ? " is-danger" : isBlank ? " is-blank" : ""}`;
+          spotText.textContent = formatFrEvent(frPlaybackStep, "", bName);
+        }
+      } else if (spot) {
+        spot.hidden = true;
+      }
+
+      const bannerEv = frPlaybackActive && frPlaybackStep ? frPlaybackStep : g?.last_event;
       document.getElementById("frEventBanner").textContent = !g
         ? "点击右侧「开始新一局」装填命运弹巢。"
-        : g.finished
-        ? (g.winner === "human" ? "你精准掌控了概率与道具，赢得命运轮盘！" : "Bot 熬过枪林弹雨，拿下本局！")
-        : formatFrEvent(g.last_event, "装填完成！可用战术道具探测或改写弹道，再决定扣下扳机。");
+        : isFinishedView && !frPlaybackActive
+        ? (g.winner === "human" ? "你精准掌控了概率与道具，赢得命运轮盘！" : `${bName} 熬过枪林弹雨，拿下本局！`)
+        : formatFrEvent(bannerEv, "装填完成！可用战术道具探测或改写弹道，再决定扣下扳机。", bName);
 
       const cyl = document.getElementById("frCylinder");
-      const lastShell = String(g?.last_event?.shell || "").toLowerCase();
+      const muzzleEv = frPlaybackActive
+        ? (frPlaybackPhase === "impact" ? frPlaybackStep : null)
+        : g?.last_event;
+      const lastShell = String(muzzleEv?.shell || "").toLowerCase();
       cyl.classList.toggle("is-muzzle-live", lastShell === "live");
       cyl.classList.toggle("is-muzzle-blank", lastShell === "blank");
 
+      const hItems = Array.isArray(view?.human_items) ? view.human_items : [];
+      const bItems = Array.isArray(view?.bot_items) ? view.bot_items : [];
       const key = JSON.stringify({
         hHp, bHp, maxHp, chamberSize, remaining, liveRem, blankRem, peek,
-        hItems: g?.human_items || [],
-        bItems: g?.bot_items || [],
+        hItems, bItems,
         hist: g?.history || [],
         canAct,
-        fin: Boolean(g?.finished),
+        fin: isFinishedView,
+        pb: frPlaybackActive ? `${frPlaybackStep?._seq || 0}:${frPlaybackPhase}` : "",
       });
       if (key !== lastFrKey) {
         lastFrKey = key;
@@ -371,7 +747,6 @@
         }
 
         // Human interactive items
-        const hItems = Array.isArray(g?.human_items) ? g.human_items : [];
         document.getElementById("frHumanItemCount").textContent = `${hItems.length} 件`;
         const hBox = document.getElementById("frHumanItems");
         hBox.replaceChildren();
@@ -400,7 +775,6 @@
         }
 
         // Bot visible items
-        const bItems = Array.isArray(g?.bot_items) ? g.bot_items : [];
         document.getElementById("frBotItemCount").textContent = `${bItems.length} 件`;
         const bBox = document.getElementById("frBotItems");
         bBox.replaceChildren();
@@ -414,7 +788,13 @@
             const itemKey = typeof raw === "string" ? raw : String(raw?.key || raw?.id || "");
             const meta = FR_ITEM_META[itemKey] || { name: raw?.name || itemKey, icon: "sparkles", cls: "", tip: "" };
             const chip = document.createElement("span");
-            chip.className = `fr-item-chip ${meta.cls}`;
+            const isJustUsed = Boolean(
+              frPlaybackActive
+              && frPlaybackStep?.actor === "bot"
+              && frPlaybackStep?.action === "use_item"
+              && frPlaybackStep?.item === itemKey,
+            );
+            chip.className = `fr-item-chip ${meta.cls}${isJustUsed ? " is-spotlight-item" : ""}`;
             chip.title = meta.tip;
             const icon = document.createElement("i");
             icon.setAttribute("data-lucide", meta.icon);
@@ -425,10 +805,18 @@
           });
         }
 
-        // History strip
+        // History strip (spoiler-free during staged playback)
         const histEl = document.getElementById("frHistory");
         histEl.replaceChildren();
-        const hist = Array.isArray(g?.history) ? g.history.slice(-8) : [];
+        const rawHist = Array.isArray(g?.history) ? g.history : [];
+        const filteredHist = (frPlaybackActive && frPlaybackStep)
+          ? rawHist.filter((h, idx) => {
+              const seq = Number(h?.seq || (idx + 1));
+              const cur = Number(frPlaybackStep._seq || frPlaybackStep.seq || 0);
+              return frPlaybackPhase === "telegraph" ? seq < cur : seq <= cur;
+            })
+          : rawHist;
+        const hist = filteredHist.slice(-8);
         if (!hist.length) {
           const empty = document.createElement("span");
           empty.className = "tq-tag-empty";
@@ -438,7 +826,7 @@
           hist.forEach((h) => {
             const chip = document.createElement("span");
             chip.className = `v4-chip-event ${h?.actor || ""}`;
-            chip.textContent = formatFrEvent(h);
+            chip.textContent = formatFrEvent(h, "", bName);
             histEl.appendChild(chip);
           });
         }
@@ -451,14 +839,14 @@
 
     async function fateRouletteAction(payload) {
       const room = host.getRoom();
-      if (room?.game_type !== "fate_roulette") return;
-      if (payload.action === "shoot") host.SoundFX.capture();
-      else host.SoundFX.chime();
+      if (room?.game_type !== "fate_roulette" || frPlaybackActive) return;
+      if (payload.action === "use_item") host.SoundFX.chime();
+      else if (host.isLiteEffects?.()) host.SoundFX.capture();
       await postGameAction("fate_roulette/action", payload, "轮盘操作失败");
     }
 
     /* ======================================================================
-       Game 15: 经典飞行棋 (Ludo 1v1 — High-DPI Airfield Canvas)
+       Game 15: 经典飞行棋 (Ludo 1v1 — Upgraded Aviation Tabletop & Hop Replay)
        ====================================================================== */
     function ludoCellCenter(row, col, pad, cell) {
       return [pad + (col + 0.5) * cell, pad + (row + 0.5) * cell];
@@ -471,7 +859,7 @@
         return ludoCellCenter(r, c, pad, cell);
       }
       if (pos >= 45) {
-        const offset = side === "human" ? [0.22, 0.2] : [-0.22, -0.2];
+        const offset = side === "human" ? [0.2, 0.18] : [-0.2, -0.18];
         const spread = (index - 0.5) * 0.14;
         return ludoCellCenter(5 + offset[0] + spread, 5 + offset[1] - spread, pad, cell);
       }
@@ -484,50 +872,193 @@
       return ludoCellCenter(r, c, pad, cell);
     }
 
-    function drawLudoPlaneToken(ctx, x, y, radius, side, num, isLegal, isHovered) {
+    function ludoPlaneHeading(side, pos) {
+      if (pos < 0) return side === "human" ? -Math.PI * 0.25 : Math.PI * 0.75;
+      if (pos >= 40 && pos < 45) return side === "human" ? -Math.PI * 0.5 : Math.PI * 0.5;
+      if (pos >= 45) return side === "human" ? -Math.PI * 0.5 : Math.PI * 0.5;
+      const cur = LUDO_OUTER_GRID[pos % 40];
+      const nxt = LUDO_OUTER_GRID[(pos + 1) % 40];
+      if (!cur || !nxt) return -Math.PI * 0.5;
+      return Math.atan2(nxt[0] - cur[0], nxt[1] - cur[1]);
+    }
+
+    function ludoSimulateHumanPreview(fromPos, roll) {
+      const steps = [];
+      let launched = false;
+      let jumped = false;
+      let shortcut = false;
+      let bounced = false;
+      let toProgress = 0;
+      if (fromPos < 0) {
+        launched = true;
+        toProgress = 0;
+        steps.push(0);
+      } else {
+        const raw = fromPos + roll;
+        if (raw > 45) {
+          bounced = true;
+          toProgress = 45 - (raw - 45);
+          for (let p = fromPos + 1; p <= 45; p += 1) steps.push(p);
+          for (let p = 44; p >= toProgress; p -= 1) steps.push(p);
+        } else {
+          toProgress = raw;
+          for (let p = fromPos + 1; p <= toProgress; p += 1) steps.push(p);
+        }
+        if (toProgress >= 0 && toProgress < 40) {
+          if (toProgress === LUDO_SHORTCUT_FROM) {
+            shortcut = true;
+            toProgress = LUDO_SHORTCUT_TO;
+            steps.push(toProgress);
+          } else if (LUDO_JUMP_PROGRESS.has(toProgress)) {
+            jumped = true;
+            toProgress += 4;
+            steps.push(toProgress);
+            if (toProgress === LUDO_SHORTCUT_FROM) {
+              shortcut = true;
+              toProgress = LUDO_SHORTCUT_TO;
+              steps.push(toProgress);
+            }
+          }
+        }
+      }
+      return { toPos: toProgress, steps, launched, jumped, shortcut, bounced };
+    }
+
+    function drawStarShape(ctx, cx, cy, outerR, innerR, points = 5) {
+      ctx.beginPath();
+      for (let i = 0; i < points * 2; i += 1) {
+        const r = i % 2 === 0 ? outerR : innerR;
+        const angle = (Math.PI / points) * i - Math.PI / 2;
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+    }
+
+    function drawChevronArrow(ctx, cx, cy, angle, size, color) {
       ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(-size * 0.45, -size * 0.55);
+      ctx.lineTo(size * 0.4, 0);
+      ctx.lineTo(-size * 0.45, size * 0.55);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawVectorJet(ctx, x, y, radius, angle, side) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      const r = radius * 0.72;
+      ctx.beginPath();
+      // Sleek swept-wing delta jet silhouette pointing along +X
+      ctx.moveTo(r * 1.05, 0);
+      ctx.lineTo(r * 0.25, r * 0.24);
+      ctx.lineTo(-r * 0.28, r * 0.96);
+      ctx.lineTo(-r * 0.58, r * 0.86);
+      ctx.lineTo(-r * 0.34, r * 0.22);
+      ctx.lineTo(-r * 0.82, r * 0.46);
+      ctx.lineTo(-r * 0.96, r * 0.34);
+      ctx.lineTo(-r * 0.72, 0);
+      ctx.lineTo(-r * 0.96, -r * 0.34);
+      ctx.lineTo(-r * 0.82, -r * 0.46);
+      ctx.lineTo(-r * 0.34, -r * 0.22);
+      ctx.lineTo(-r * 0.58, -r * 0.86);
+      ctx.lineTo(-r * 0.28, -r * 0.96);
+      ctx.lineTo(r * 0.25, -r * 0.24);
+      ctx.closePath();
+      ctx.fillStyle = side === "human" ? "#ecfdf5" : "#fffbeb";
+      ctx.fill();
+      ctx.strokeStyle = side === "human" ? "#064e3b" : "#78350f";
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawLudoPlaneToken(ctx, x, y, radius, side, num, isLegal, isHovered, heading, stackCount = 1, lift = 0) {
+      ctx.save();
+      const drawY = y - lift;
+
       if (isLegal) {
         ctx.beginPath();
-        ctx.arc(x, y, radius + (isHovered ? 8 : 5), 0, Math.PI * 2);
+        ctx.arc(x, drawY, radius + (isHovered ? 8.5 : 5.5), 0, Math.PI * 2);
         ctx.strokeStyle = isHovered ? "#ffffff" : "#f5c969";
         ctx.lineWidth = isHovered ? 3.5 : 2.6;
-        ctx.shadowColor = "rgba(245, 201, 105, 0.85)";
+        ctx.shadowColor = "rgba(245, 201, 105, 0.88)";
         ctx.shadowBlur = 14;
         ctx.stroke();
         ctx.shadowBlur = 0;
       }
 
-      // Drop shadow
+      // Ground drop shadow (scales subtly with jump elevation)
       ctx.beginPath();
-      ctx.arc(x + 1.5, y + 3, radius, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(2, 10, 14, 0.44)";
+      ctx.ellipse(x + 1.5, y + 4.5, radius * Math.max(0.65, 1 - lift * 0.015), radius * 0.82, 0, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(2, 10, 14, ${Math.max(0.18, 0.44 - lift * 0.012)})`;
       ctx.fill();
 
-      // Glossy enamel badge
-      const grad = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.35, 2, x, y, radius);
+      // Glossy enamel fuselage medallion
+      const grad = ctx.createRadialGradient(x - radius * 0.32, drawY - radius * 0.35, 2, x, drawY, radius);
       if (side === "human") {
         grad.addColorStop(0, "#6ee7b7");
-        grad.addColorStop(0.5, "#16a36e");
+        grad.addColorStop(0.52, "#10b981");
         grad.addColorStop(1, "#065f46");
       } else {
         grad.addColorStop(0, "#fef08a");
-        grad.addColorStop(0.5, "#f59e0b");
+        grad.addColorStop(0.52, "#f59e0b");
         grad.addColorStop(1, "#92400e");
       }
       ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
+      ctx.arc(x, drawY, radius, 0, Math.PI * 2);
       ctx.fillStyle = grad;
       ctx.fill();
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isHovered ? "#ffffff" : "rgba(255, 255, 255, 0.92)";
+      ctx.lineWidth = isHovered ? 2.6 : 2;
       ctx.stroke();
 
-      // Crisp plane delta wing + number
-      ctx.fillStyle = side === "human" ? "#03261a" : "#451a03";
-      ctx.font = `800 ${Math.round(radius * 0.95)}px "JetBrains Mono", ui-monospace, sans-serif`;
+      // Crisp swept-wing jet silhouette rotated along heading
+      drawVectorJet(ctx, x, drawY, radius, heading, side);
+
+      // High-contrast aircraft number micro-badge (bottom-right)
+      const badgeR = Math.max(7.5, radius * 0.38);
+      const bx = x + radius * 0.68;
+      const by = drawY + radius * 0.62;
+      ctx.beginPath();
+      ctx.arc(bx, by, badgeR, 0, Math.PI * 2);
+      ctx.fillStyle = side === "human" ? "#042f2e" : "#451a03";
+      ctx.fill();
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = `800 ${Math.round(badgeR * 1.35)}px "JetBrains Mono", ui-monospace, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(`✈${num}`, x, y + 0.5);
+      ctx.fillText(String(num), bx, by + 0.5);
+
+      // Stack badge (top-left) when 2+ friendly planes share a tile
+      if (stackCount > 1) {
+        const sx = x - radius * 0.68;
+        const sy = drawY - radius * 0.62;
+        ctx.beginPath();
+        ctx.arc(sx, sy, badgeR + 1, 0, Math.PI * 2);
+        ctx.fillStyle = "#f5c969";
+        ctx.fill();
+        ctx.strokeStyle = "#16231d";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = "#16231d";
+        ctx.font = `900 ${Math.round(badgeR * 1.15)}px "JetBrains Mono", ui-monospace, sans-serif`;
+        ctx.fillText(`×${stackCount}`, sx, sy + 0.5);
+      }
+
       ctx.restore();
     }
 
@@ -547,107 +1078,330 @@
 
       const isLight = host.getTheme() === "light";
       const g = room.game;
-      const pad = 24;
+      const bName = host.botName ? host.botName() : "Bot";
+      const pad = 22;
       const gridSize = size - pad * 2;
       const cell = gridSize / 11;
 
       ctx.clearRect(0, 0, size, size);
 
-      // Airfield backdrop
-      const bg = ctx.createRadialGradient(size * 0.5, size * 0.45, 40, size * 0.5, size * 0.5, size * 0.72);
+      // Aviation chart backdrop + subtle concentric radar rings
+      const bg = ctx.createRadialGradient(size * 0.5, size * 0.48, 36, size * 0.5, size * 0.5, size * 0.72);
       if (isLight) {
-        bg.addColorStop(0, "#f5faf7");
-        bg.addColorStop(1, "#ddebe4");
+        bg.addColorStop(0, "#f7fcf9");
+        bg.addColorStop(0.65, "#e6f2ec");
+        bg.addColorStop(1, "#d4e6dd");
       } else {
-        bg.addColorStop(0, "#14262e");
-        bg.addColorStop(1, "#091318");
+        bg.addColorStop(0, "#152a33");
+        bg.addColorStop(0.65, "#0d1b22");
+        bg.addColorStop(1, "#071015");
       }
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, size, size);
 
-      // 4 Symmetrical Corner Hangars (3.65 x 3.65 each around the 11x11 cross)
-      const drawHangar = (r, c, w, h, color, label, active) => {
+      // Radar concentric rings & axis hairlines
+      const [cxMid, cyMid] = ludoCellCenter(5, 5, pad, cell);
+      ctx.save();
+      ctx.strokeStyle = isLight ? "rgba(18, 92, 66, 0.08)" : "rgba(110, 231, 183, 0.08)";
+      ctx.lineWidth = 1;
+      [cell * 2.1, cell * 3.6, cell * 5.05].forEach((r) => {
+        ctx.beginPath();
+        ctx.arc(cxMid, cyMid, r, 0, Math.PI * 2);
+        ctx.stroke();
+      });
+      ctx.restore();
+
+      // Active Corner Hangars (SW Human Emerald, NE Bot Amber) & Decorative Aviation Aprons (NW Radar, SE Legend)
+      const drawActiveHangar = (r, c, w, h, color, label, sublabel, active) => {
         const hx = pad + c * cell;
         const hy = pad + r * cell;
         const hw = w * cell;
         const hh = h * cell;
         ctx.save();
         host.roundedRectPath(ctx, hx + 4, hy + 4, hw - 8, hh - 8, 22);
-        ctx.fillStyle = isLight ? `${color}22` : `${color}1f`;
+        const hGrad = ctx.createLinearGradient(hx, hy, hx + hw, hy + hh);
+        hGrad.addColorStop(0, isLight ? `${color}30` : `${color}28`);
+        hGrad.addColorStop(1, isLight ? `${color}12` : `${color}0f`);
+        ctx.fillStyle = hGrad;
         ctx.fill();
+        if (active) {
+          ctx.shadowColor = `${color}80`;
+          ctx.shadowBlur = 18;
+        }
         ctx.strokeStyle = active ? color : `${color}66`;
-        ctx.lineWidth = active ? 2.5 : 1.5;
+        ctx.lineWidth = active ? 2.8 : 1.6;
         ctx.stroke();
-        ctx.fillStyle = isLight ? "#16231d" : "#eef5f1";
-        ctx.font = '700 13px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.shadowBlur = 0;
+
+        // Inner runway bezel
+        ctx.setLineDash([5, 5]);
+        host.roundedRectPath(ctx, hx + 11, hy + 11, hw - 22, hh - 22, 16);
+        ctx.strokeStyle = `${color}44`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Header strip
+        ctx.fillStyle = isLight ? "#12241d" : "#eef8f3";
+        ctx.font = '800 13px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(label, hx + hw / 2, hy + 24);
+        ctx.fillStyle = isLight ? "rgba(22,35,29,0.62)" : "rgba(226,245,238,0.62)";
+        ctx.font = '600 10.5px "PingFang SC", sans-serif';
+        ctx.fillText(sublabel, hx + hw / 2, hy + 40);
         ctx.restore();
       };
 
-      drawHangar(7.15, 0.15, 3.7, 3.7, "#22c58b", "我方翠玉停机坪", g?.turn === "human");
-      drawHangar(0.15, 7.15, 3.7, 3.7, "#f0b95b", "Bot 琥珀停机坪", g?.turn === "bot");
-      drawHangar(0.15, 0.15, 3.7, 3.7, "#38bdf8", "北航区", false);
-      drawHangar(7.15, 7.15, 3.7, 3.7, "#f06a60", "南航区", false);
+      const activeTurn = ludoPlaybackActive && ludoPlaybackStep ? ludoPlaybackStep.actor : g?.turn;
+      drawActiveHangar(7.15, 0.15, 3.7, 3.7, "#22c58b", "我方翠玉航站", "掷 6 起飞 · 绿道冲线", activeTurn === "human");
+      drawActiveHangar(0.15, 7.15, 3.7, 3.7, "#f0b95b", `${bName.slice(0, 6)} 琥珀航站`, "掷 6 起飞 · 金道冲线", activeTurn === "bot");
 
-      // Hangar parking pads
-      [...LUDO_HUMAN_HANGAR.map((p) => [p, "#22c58b"]), ...LUDO_BOT_HANGAR.map((p) => [p, "#f0b95b"])].forEach(([[r, c], col]) => {
+      // NW Decorative Aviation Compass Rose Apron
+      const drawCompassApron = () => {
+        const hx = pad + 0.15 * cell;
+        const hy = pad + 0.15 * cell;
+        const hw = 3.7 * cell;
+        const hh = 3.7 * cell;
+        const cx = hx + hw / 2;
+        const cy = hy + hh / 2 + 6;
+        ctx.save();
+        host.roundedRectPath(ctx, hx + 4, hy + 4, hw - 8, hh - 8, 22);
+        ctx.fillStyle = isLight ? "rgba(56, 189, 248, 0.11)" : "rgba(56, 189, 248, 0.08)";
+        ctx.fill();
+        ctx.strokeStyle = isLight ? "rgba(56, 189, 248, 0.34)" : "rgba(56, 189, 248, 0.28)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = isLight ? "#0369a1" : "#7dd3fc";
+        ctx.font = '700 11.5px "PingFang SC", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("顺时针航线罗盘", cx, hy + 24);
+
+        const rOuter = cell * 1.05;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOuter, 0, Math.PI * 2);
+        ctx.strokeStyle = isLight ? "rgba(3, 105, 161, 0.25)" : "rgba(125, 211, 252, 0.28)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx, cy, rOuter * 0.58, 0, Math.PI * 2);
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // 4-point compass star
+        drawStarShape(ctx, cx, cy, rOuter * 0.72, rOuter * 0.2, 4);
+        ctx.fillStyle = isLight ? "rgba(56, 189, 248, 0.28)" : "rgba(56, 189, 248, 0.26)";
+        ctx.fill();
+        ctx.strokeStyle = isLight ? "#0284c7" : "#7dd3fc";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = isLight ? "#0369a1" : "#bae6fd";
+        ctx.font = '800 10.5px "JetBrains Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("N", cx, cy - rOuter - 9);
+        ctx.fillText("S", cx, cy + rOuter + 9);
+        ctx.fillText("W", cx - rOuter - 10, cy);
+        ctx.fillText("E", cx + rOuter + 10, cy);
+        ctx.restore();
+      };
+      drawCompassApron();
+
+      // SE Decorative Flight Rules & Telemetry Apron
+      const drawLegendApron = () => {
+        const hx = pad + 7.15 * cell;
+        const hy = pad + 7.15 * cell;
+        const hw = 3.7 * cell;
+        const hh = 3.7 * cell;
+        const cx = hx + hw / 2;
+        ctx.save();
+        host.roundedRectPath(ctx, hx + 4, hy + 4, hw - 8, hh - 8, 22);
+        ctx.fillStyle = isLight ? "rgba(240, 106, 96, 0.1)" : "rgba(240, 106, 96, 0.08)";
+        ctx.fill();
+        ctx.strokeStyle = isLight ? "rgba(240, 106, 96, 0.34)" : "rgba(240, 106, 96, 0.28)";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+
+        ctx.fillStyle = isLight ? "#b91c1c" : "#fda4af";
+        ctx.font = '800 11.5px "PingFang SC", sans-serif';
+        ctx.textAlign = "center";
+        ctx.fillText("航线战术图例", cx, hy + 26);
+
+        const rows = [
+          ["★", "#f59e0b", "星标格 · 触发 +4 连跳"],
+          ["⚡", "#22c58b", "虚线航道 · 捷径直飞"],
+          ["✈", "#38bdf8", "同格相撞 · 击落返航"],
+          ["6", "#f472b6", "掷出 6 点 · 再掷一次"],
+        ];
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        rows.forEach(([sym, col, txt], i) => {
+          const ry = hy + 56 + i * 38;
+          ctx.beginPath();
+          ctx.arc(hx + 28, ry, 10, 0, Math.PI * 2);
+          ctx.fillStyle = `${col}2e`;
+          ctx.fill();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 1.3;
+          ctx.stroke();
+          ctx.fillStyle = isLight ? "#16231d" : "#f8fafc";
+          ctx.font = '800 11px "PingFang SC", sans-serif';
+          ctx.textAlign = "center";
+          ctx.fillText(sym, hx + 28, ry + 0.5);
+          ctx.textAlign = "left";
+          ctx.fillStyle = isLight ? "#334155" : "#cbd5e1";
+          ctx.font = '600 11.5px "PingFang SC", sans-serif';
+          ctx.fillText(txt, hx + 46, ry + 0.5);
+        });
+        ctx.restore();
+      };
+      drawLegendApron();
+
+      // Hangar parking helipads with subtle slot numbers
+      const drawHelipad = ([r, c], idx, col) => {
         const [cx, cy] = ludoCellCenter(r, c, pad, cell);
         ctx.save();
         ctx.beginPath();
-        ctx.arc(cx, cy, cell * 0.44, 0, Math.PI * 2);
-        ctx.fillStyle = isLight ? "rgba(255,255,255,0.75)" : "rgba(8, 16, 20, 0.55)";
+        ctx.arc(cx, cy, cell * 0.45, 0, Math.PI * 2);
+        ctx.fillStyle = isLight ? "rgba(255,255,255,0.86)" : "rgba(7, 15, 20, 0.72)";
         ctx.fill();
-        ctx.strokeStyle = `${col}88`;
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = `${col}99`;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
-        ctx.restore();
-      });
 
-      // Draw 40-cell outer loop
-      LUDO_OUTER_GRID.forEach(([r, c], idx) => {
-        const x = pad + c * cell + 3;
-        const y = pad + r * cell + 3;
-        const s = cell - 6;
-        const tint = LUDO_COLORS[idx % 4];
-        ctx.save();
-        host.roundedRectPath(ctx, x, y, s, s, 10);
-        ctx.fillStyle = isLight ? `${tint}2c` : `${tint}29`;
-        ctx.fill();
-        ctx.strokeStyle = idx === 0 ? "#22c58b" : idx === 20 ? "#f0b95b" : `${tint}88`;
-        ctx.lineWidth = (idx === 0 || idx === 20) ? 2.6 : 1.4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, cell * 0.34, 0, Math.PI * 2);
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = `${col}66`;
+        ctx.lineWidth = 1;
         ctx.stroke();
-        if (idx === 0 || idx === 20) {
-          ctx.fillStyle = idx === 0 ? (isLight ? "#047857" : "#6ee7b7") : (isLight ? "#b45309" : "#fde68a");
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = isLight ? "rgba(22,35,29,0.28)" : "rgba(226,245,238,0.22)";
+        ctx.font = '800 12px "JetBrains Mono", monospace';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(`H${idx + 1}`, cx, cy + 0.5);
+        ctx.restore();
+      };
+      LUDO_HUMAN_HANGAR.forEach((p, idx) => drawHelipad(p, idx, "#22c58b"));
+      LUDO_BOT_HANGAR.forEach((p, idx) => drawHelipad(p, idx, "#f0b95b"));
+
+      // Draw 40-cell outer loop with directional chevrons, takeoff pads, star jump pads, and shortcut launchpads
+      LUDO_OUTER_GRID.forEach(([r, c], idx) => {
+        const x = pad + c * cell + 2.5;
+        const y = pad + r * cell + 2.5;
+        const s = cell - 5;
+        const cx = x + s / 2;
+        const cy = y + s / 2;
+        const tint = LUDO_COLORS[idx % 4];
+        const isStartHuman = idx === 0;
+        const isStartBot = idx === 20;
+        const isHumanSc = idx === 14;
+        const isBotSc = idx === 34;
+        const isJumpPad = idx % 4 === 2 && !isHumanSc && !isBotSc;
+        const isHumanTurnIn = idx === 39;
+        const isBotTurnIn = idx === 19;
+
+        ctx.save();
+        host.roundedRectPath(ctx, x, y, s, s, 11);
+        const tileGrad = ctx.createLinearGradient(x, y, x, y + s);
+        if (isStartHuman) {
+          tileGrad.addColorStop(0, isLight ? "rgba(34,197,139,0.45)" : "rgba(34,197,139,0.42)");
+          tileGrad.addColorStop(1, isLight ? "rgba(16,185,129,0.22)" : "rgba(6,95,70,0.42)");
+        } else if (isStartBot) {
+          tileGrad.addColorStop(0, isLight ? "rgba(245,158,11,0.46)" : "rgba(245,158,11,0.4)");
+          tileGrad.addColorStop(1, isLight ? "rgba(217,119,6,0.2)" : "rgba(146,64,14,0.4)");
+        } else {
+          tileGrad.addColorStop(0, isLight ? `${tint}33` : `${tint}2c`);
+          tileGrad.addColorStop(1, isLight ? `${tint}1a` : `${tint}14`);
+        }
+        ctx.fillStyle = tileGrad;
+        ctx.fill();
+        ctx.strokeStyle = isStartHuman || isHumanSc
+          ? "#22c58b"
+          : isStartBot || isBotSc
+          ? "#f0b95b"
+          : `${tint}8c`;
+        ctx.lineWidth = (isStartHuman || isStartBot || isHumanSc || isBotSc) ? 2.4 : 1.4;
+        ctx.stroke();
+
+        // Subtle inner highlight line
+        host.roundedRectPath(ctx, x + 2, y + 2, s - 4, s - 4, 9);
+        ctx.strokeStyle = isLight ? "rgba(255,255,255,0.55)" : "rgba(255,255,255,0.08)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        if (isStartHuman || isStartBot) {
+          ctx.fillStyle = isStartHuman ? (isLight ? "#065f46" : "#a7f3d0") : (isLight ? "#92400e" : "#fef08a");
           ctx.font = '800 11px "PingFang SC", sans-serif';
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.fillText("起飞", x + s / 2, y + s / 2);
+          ctx.fillText("起飞", cx, cy);
+        } else if (isHumanSc || isBotSc) {
+          drawStarShape(ctx, cx, cy, s * 0.26, s * 0.12, 5);
+          ctx.fillStyle = isHumanSc ? "#22c58b" : "#f59e0b";
+          ctx.fill();
+          ctx.fillStyle = isLight ? "#0f172a" : "#ffffff";
+          ctx.font = '900 9px "PingFang SC", sans-serif';
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("捷", cx, cy + 0.5);
+        } else if (isJumpPad) {
+          drawStarShape(ctx, cx, cy, s * 0.24, s * 0.11, 5);
+          ctx.fillStyle = isLight ? "rgba(217, 119, 6, 0.35)" : "rgba(245, 201, 105, 0.34)";
+          ctx.fill();
+          ctx.strokeStyle = isLight ? "#b45309" : "#f5c969";
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        } else if (isHumanTurnIn || isBotTurnIn) {
+          drawChevronArrow(
+            ctx,
+            cx,
+            cy,
+            isHumanTurnIn ? -Math.PI / 2 : Math.PI / 2,
+            s * 0.26,
+            isHumanTurnIn ? "#22c58b" : "#f59e0b",
+          );
+        } else if (idx % 2 === 1) {
+          // Subtle clockwise track direction chevron
+          const nextCell = LUDO_OUTER_GRID[(idx + 1) % 40];
+          const ang = Math.atan2(nextCell[0] - r, nextCell[1] - c);
+          drawChevronArrow(ctx, cx, cy, ang, s * 0.2, isLight ? "rgba(15,23,42,0.22)" : "rgba(255,255,255,0.22)");
         }
         ctx.restore();
       });
 
-      // Draw home runways (Human emerald vertical up, Bot amber vertical down)
-      const drawRunway = (coords, color) => {
-        coords.forEach(([r, c]) => {
+      // Draw illuminated home runways with inward chevrons
+      const drawRunway = (coords, color, heading) => {
+        coords.forEach(([r, c], stepIdx) => {
           const [cx, cy] = ludoCellCenter(r, c, pad, cell);
-          const w = cell * 0.78;
+          const w = cell * 0.8;
           const h = cell * 0.68;
           ctx.save();
-          host.roundedRectPath(ctx, cx - w / 2, cy - h / 2, w, h, 9);
-          ctx.fillStyle = `${color}3a`;
+          host.roundedRectPath(ctx, cx - w / 2, cy - h / 2, w, h, 10);
+          ctx.fillStyle = isLight ? `${color}3a` : `${color}36`;
           ctx.fill();
           ctx.strokeStyle = color;
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.7;
           ctx.stroke();
+          drawChevronArrow(ctx, cx, cy, heading, 8, isLight ? "#16231d" : "#ffffff");
+          // Tiny runway progress dot
+          ctx.fillStyle = isLight ? "rgba(22,35,29,0.45)" : "rgba(255,255,255,0.55)";
+          ctx.font = '700 8.5px "JetBrains Mono", monospace';
+          ctx.textAlign = "right";
+          ctx.textBaseline = "bottom";
+          ctx.fillText(String(stepIdx + 1), cx + w / 2 - 4, cy + h / 2 - 2);
           ctx.restore();
         });
       };
-      drawRunway(LUDO_HUMAN_RUNWAY, "#22c58b");
-      drawRunway(LUDO_BOT_RUNWAY, "#f0b95b");
+      drawRunway(LUDO_HUMAN_RUNWAY, "#22c58b", -Math.PI / 2);
+      drawRunway(LUDO_BOT_RUNWAY, "#f0b95b", Math.PI / 2);
 
-      // Dashed shortcut flight lanes (from backend shortcut_tiles or standard 14->26 / 34->6)
+      // Glowing directional shortcut jetstream trails with arrowheads
       const shortcuts = [];
       const rawSc = g?.shortcut_tiles;
       if (rawSc && typeof rawSc === "object" && !Array.isArray(rawSc)) {
@@ -669,104 +1423,441 @@
         if (!p1 || !p2) return;
         const [x1, y1] = ludoCellCenter(p1[0], p1[1], pad, cell);
         const [x2, y2] = ludoCellCenter(p2[0], p2[1], pad, cell);
+        const ang = Math.atan2(y2 - y1, x2 - x1);
         ctx.save();
-        ctx.setLineDash([7, 6]);
-        ctx.strokeStyle = `${color}aa`;
-        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = `${color}40`;
+        ctx.lineWidth = 7;
+        ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(x1, y1);
         ctx.lineTo(x2, y2);
         ctx.stroke();
+
+        ctx.setLineDash([8, 6]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Midpoint directional jet chevron
+        drawChevronArrow(ctx, (x1 + x2) / 2, (y1 + y2) / 2, ang, 10, color);
         ctx.restore();
       });
 
-      // Central Finish Star Hub [5, 5]
+      // Central Gilded Finish Star Podium [5, 5]
       const [fx, fy] = ludoCellCenter(5, 5, pad, cell);
       ctx.save();
       ctx.beginPath();
-      ctx.arc(fx, fy, cell * 0.56, 0, Math.PI * 2);
-      const hubGrad = ctx.createRadialGradient(fx, fy, 4, fx, fy, cell * 0.56);
-      hubGrad.addColorStop(0, "#fde68a");
-      hubGrad.addColorStop(0.55, "#f0b95b");
-      hubGrad.addColorStop(1, "#168a5c");
+      ctx.arc(fx, fy, cell * 0.62, 0, Math.PI * 2);
+      const hubGrad = ctx.createRadialGradient(fx - 4, fy - 4, 4, fx, fy, cell * 0.62);
+      hubGrad.addColorStop(0, "#fffbeb");
+      hubGrad.addColorStop(0.45, "#f5c969");
+      hubGrad.addColorStop(0.85, "#16a36e");
+      hubGrad.addColorStop(1, "#064e3b");
       ctx.fillStyle = hubGrad;
       ctx.fill();
       ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2.2;
+      ctx.lineWidth = 2.5;
       ctx.stroke();
+      drawStarShape(ctx, fx, fy, cell * 0.42, cell * 0.2, 5);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.24)";
+      ctx.fill();
       ctx.fillStyle = "#16231d";
-      ctx.font = '800 13px "PingFang SC", sans-serif';
+      ctx.font = '900 13px "PingFang SC", sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText("终点", fx, fy + 0.5);
       ctx.restore();
 
-      // Draw planes & collect clickable hit regions
-      ludoClickableTokens = [];
+      // Hover Landing Preview (dashed flight arc + destination halo when hovering legal plane!)
       const legalSet = new Set(Array.isArray(g?.legal_plane_indices) ? g.legal_plane_indices : []);
-      const canMove = Boolean(room.is_player && room.status === "active" && g && g.phase === "move" && g.turn === "human" && !busyLocal);
-      const tokenRadius = cell * 0.36;
+      const canMove = Boolean(
+        room.is_player && room.status === "active" && g && g.phase === "move" && g.turn === "human" && !busyLocal && !ludoPlaybackActive,
+      );
+      if (canMove && ludoHoverPlane >= 0 && legalSet.has(ludoHoverPlane) && g?.current_roll) {
+        const curPos = Number(g.human_planes?.[ludoHoverPlane] ?? -1);
+        const sim = ludoSimulateHumanPreview(curPos, Number(g.current_roll));
+        const [sx, sy] = ludoPlaneXY("human", curPos, ludoHoverPlane, pad, cell);
+        const [tx, ty] = ludoPlaneXY("human", sim.toPos, ludoHoverPlane, pad, cell);
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        const midX = (sx + tx) / 2;
+        const midY = (sy + ty) / 2 - Math.min(48, Math.hypot(tx - sx, ty - sy) * 0.24);
+        ctx.quadraticCurveTo(midX, midY, tx, ty);
+        ctx.setLineDash([6, 5]);
+        ctx.strokeStyle = "#6ee7b7";
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.setLineDash([]);
 
-      // Stack offset helper so overlapping planes remain individually visible & clickable
+        ctx.beginPath();
+        ctx.arc(tx, ty, cell * 0.44, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(34, 197, 139, 0.26)";
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+
+        const previewTag = sim.launched
+          ? "起飞"
+          : sim.toPos === 45
+          ? "冲线!"
+          : sim.shortcut
+          ? "捷径!"
+          : sim.jumped
+          ? "连跳!"
+          : sim.bounced
+          ? "回弹"
+          : "落点";
+        ctx.fillStyle = "#042f2e";
+        host.roundedRectPath(ctx, tx - 22, ty - cell * 0.72, 44, 18, 9);
+        ctx.fill();
+        ctx.strokeStyle = "#6ee7b7";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.fillStyle = "#ecfdf5";
+        ctx.font = '800 10px "PingFang SC", sans-serif';
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(previewTag, tx, ty - cell * 0.72 + 9);
+        ctx.restore();
+      }
+
+      // Draw active hop wake trail if animating
+      if (ludoHopAnim && ludoHopAnim.trail && ludoHopAnim.trail.length > 1) {
+        ctx.save();
+        ctx.beginPath();
+        ludoHopAnim.trail.forEach(([px, py], i) => {
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        });
+        ctx.strokeStyle = ludoHopAnim.side === "human" ? "rgba(110, 231, 183, 0.78)" : "rgba(253, 224, 71, 0.78)";
+        ctx.lineWidth = 4.5;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw planes (using ludoReplayPlanes during staged playback so Bot planes don't teleport)
+      ludoClickableTokens = [];
+      const tokenRadius = cell * 0.37;
+      const botPlanes = (ludoPlaybackActive && ludoReplayPlanes)
+        ? ludoReplayPlanes.bot
+        : (Array.isArray(g?.bot_planes) ? g.bot_planes : []);
+      const humanPlanes = (ludoPlaybackActive && ludoReplayPlanes)
+        ? ludoReplayPlanes.human
+        : (Array.isArray(g?.human_planes) ? g.human_planes : []);
+
+      // Count same-side stacks on active board tiles
+      const countStacks = (planes) => {
+        const map = new Map();
+        planes.forEach((p) => {
+          const n = Number(p);
+          if (n >= 0 && n < 45) map.set(n, (map.get(n) || 0) + 1);
+        });
+        return map;
+      };
+      const botStacks = countStacks(botPlanes);
+      const humanStacks = countStacks(humanPlanes);
+
       const placed = new Map();
       const placeWithJitter = (x, y) => {
         const key = `${Math.round(x / 6)},${Math.round(y / 6)}`;
         const count = placed.get(key) || 0;
         placed.set(key, count + 1);
         if (count === 0) return [x, y];
-        const angle = count * 1.45;
-        return [x + Math.cos(angle) * 10, y + Math.sin(angle) * 10];
+        const angle = count * 1.55;
+        return [x + Math.cos(angle) * 11, y + Math.sin(angle) * 11];
       };
 
-      const botPlanes = Array.isArray(g?.bot_planes) ? g.bot_planes : [];
+      // Draw static non-animating planes first, animating plane on top
       botPlanes.forEach((pos, idx) => {
-        const [bx, by] = placeWithJitter(...ludoPlaneXY("bot", Number(pos), idx, pad, cell));
-        drawLudoPlaneToken(ctx, bx, by, tokenRadius, "bot", idx + 1, false, false);
+        if (ludoHopAnim && ludoHopAnim.side === "bot" && ludoHopAnim.planeIndex === idx) return;
+        const pNum = Number(pos);
+        const [bx, by] = placeWithJitter(...ludoPlaneXY("bot", pNum, idx, pad, cell));
+        drawLudoPlaneToken(ctx, bx, by, tokenRadius, "bot", idx + 1, false, false, ludoPlaneHeading("bot", pNum), botStacks.get(pNum) || 1, 0);
       });
 
-      const humanPlanes = Array.isArray(g?.human_planes) ? g.human_planes : [];
       humanPlanes.forEach((pos, idx) => {
-        const [hx, hy] = placeWithJitter(...ludoPlaneXY("human", Number(pos), idx, pad, cell));
+        if (ludoHopAnim && ludoHopAnim.side === "human" && ludoHopAnim.planeIndex === idx) return;
+        const pNum = Number(pos);
+        const [hx, hy] = placeWithJitter(...ludoPlaneXY("human", pNum, idx, pad, cell));
         const isLegal = canMove && legalSet.has(idx);
-        drawLudoPlaneToken(ctx, hx, hy, tokenRadius, "human", idx + 1, isLegal, isLegal && ludoHoverPlane === idx);
+        drawLudoPlaneToken(ctx, hx, hy, tokenRadius, "human", idx + 1, isLegal, isLegal && ludoHoverPlane === idx, ludoPlaneHeading("human", pNum), humanStacks.get(pNum) || 1, 0);
         if (isLegal) {
           ludoClickableTokens.push({ idx, x: hx, y: hy, r: tokenRadius + 10 });
         }
       });
+
+      // Draw currently hopping plane on top with elevation & heading
+      if (ludoHopAnim) {
+        drawLudoPlaneToken(
+          ctx,
+          ludoHopAnim.x,
+          ludoHopAnim.y,
+          tokenRadius * 1.06,
+          ludoHopAnim.side,
+          ludoHopAnim.planeIndex + 1,
+          false,
+          false,
+          ludoHopAnim.heading,
+          1,
+          ludoHopAnim.lift,
+        );
+      }
     }
 
-    function renderLudo() {
+    function triggerLudoDieSpin(rollVal) {
+      const die = document.getElementById("ludoDie");
+      renderDiePips(die, rollVal || 6);
+      if (!die || host.isLiteEffects?.()) return;
+      ludoDieAlt = !ludoDieAlt;
+      die.classList.remove("is-rolling-a", "is-rolling-b");
+      void die.offsetWidth;
+      die.classList.add(ludoDieAlt ? "is-rolling-a" : "is-rolling-b");
+    }
+
+    function advanceLudoPlayback() {
+      window.clearTimeout(ludoPlaybackTimer);
+      if (ludoRafId) {
+        window.cancelAnimationFrame(ludoRafId);
+        ludoRafId = 0;
+      }
+      ludoHopAnim = null;
+
+      if (!ludoPlaybackQueue.length) {
+        ludoPlaybackActive = false;
+        ludoPlaybackStep = null;
+        ludoReplayPlanes = null;
+        const liveG = host.getRoom()?.game;
+        if (liveG) {
+          ludoLastLivePlanes = {
+            human: (liveG.human_planes || []).map(Number),
+            bot: (liveG.bot_planes || []).map(Number),
+          };
+        }
+        renderLudo(true);
+        return;
+      }
+
+      const ev = ludoPlaybackQueue.shift();
+      ludoPlaybackActive = true;
+      ludoPlaybackStep = ev;
+      const isLite = Boolean(host.isLiteEffects?.());
+      const side = ev.actor === "bot" ? "bot" : "human";
+      const oppSide = side === "human" ? "bot" : "human";
+
+      if (ev.action === "roll") {
+        triggerLudoDieSpin(ev.roll || 6);
+        host.SoundFX.dice();
+        renderLudo(true);
+        const delay = isLite ? (side === "bot" ? 280 : 120) : (side === "bot" ? 560 : 340);
+        ludoPlaybackTimer = window.setTimeout(advanceLudoPlayback, delay);
+        return;
+      }
+
+      if (ev.action === "move") {
+        const pIdx = Number(ev.plane_index || 0);
+        const fromPos = Number(ev.from_pos ?? -1);
+        const toPos = Number(ev.to_pos ?? fromPos);
+        const stepList = Array.isArray(ev.steps) && ev.steps.length ? ev.steps.map(Number) : [toPos];
+
+        const commitMove = () => {
+          ludoHopAnim = null;
+          if (ludoReplayPlanes) {
+            ludoReplayPlanes[side][pIdx] = toPos;
+            if (Array.isArray(ev.bumped)) {
+              ev.bumped.forEach((bIdx) => {
+                if (bIdx >= 0 && bIdx < ludoReplayPlanes[oppSide].length) {
+                  ludoReplayPlanes[oppSide][bIdx] = -1;
+                }
+              });
+            }
+          }
+          if (ev.bumped && ev.bumped.length) host.SoundFX.capture();
+          else if (ev.finished_plane) host.SoundFX.win();
+          else if (ev.shortcut || ev.jumped) host.SoundFX.chime();
+          else host.SoundFX.wood();
+          renderLudo(true);
+          ludoPlaybackTimer = window.setTimeout(advanceLudoPlayback, isLite ? 260 : 340);
+        };
+
+        if (isLite) {
+          renderLudo(true);
+          commitMove();
+          return;
+        }
+
+        // Smooth hop animation along ev.steps
+        const pad = 22;
+        const cell = (720 - pad * 2) / 11;
+        const waypoints = [ludoPlaneXY(side, fromPos, pIdx, pad, cell)];
+        stepList.forEach((pos) => waypoints.push(ludoPlaneXY(side, pos, pIdx, pad, cell)));
+        const segCount = Math.max(1, waypoints.length - 1);
+        const perSegMs = Math.max(95, Math.min(180, Math.round(780 / segCount)));
+        const totalMs = segCount * perSegMs;
+        const startTs = window.performance.now();
+
+        renderLudo(true);
+        const tick = (now) => {
+          const elapsed = now - startTs;
+          const progress = Math.min(1, elapsed / totalMs);
+          const scaled = progress * segCount;
+          const segIdx = Math.min(segCount - 1, Math.floor(scaled));
+          const localT = Math.min(1, scaled - segIdx);
+          const [x0, y0] = waypoints[segIdx];
+          const [x1, y1] = waypoints[segIdx + 1];
+          const easeT = localT < 0.5 ? 2 * localT * localT : 1 - Math.pow(-2 * localT + 2, 2) / 2;
+          const curX = x0 + (x1 - x0) * easeT;
+          const curY = y0 + (y1 - y0) * easeT;
+          const dist = Math.hypot(x1 - x0, y1 - y0);
+          const arcHeight = dist > cell * 2.2 ? 32 : 16;
+          const lift = Math.sin(localT * Math.PI) * arcHeight;
+          const heading = dist > 2 ? Math.atan2(y1 - y0, x1 - x0) : ludoPlaneHeading(side, toPos);
+
+          ludoHopAnim = {
+            side,
+            planeIndex: pIdx,
+            x: curX,
+            y: curY,
+            lift,
+            heading,
+            trail: [...waypoints.slice(0, segIdx + 1), [curX, curY]],
+          };
+          drawLudoCanvas();
+
+          if (progress < 1) {
+            ludoRafId = window.requestAnimationFrame(tick);
+          } else {
+            ludoRafId = 0;
+            commitMove();
+          }
+        };
+        ludoRafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      // Unknown event type fallback
+      renderLudo(true);
+      ludoPlaybackTimer = window.setTimeout(advanceLudoPlayback, 200);
+    }
+
+    function enqueueLudoEventsFromGame(room, g) {
+      if (!room || !g) return;
+      const hist = Array.isArray(g.history) ? g.history : [];
+      if (ludoRoomId !== room.room_id || (ludoHydrated && hist.length < ludoPrevHistory.length && hist.length === 0)) {
+        resetLudoPlayback();
+        ludoRoomId = room.room_id;
+      }
+      if (!ludoHydrated) {
+        ludoHydrated = true;
+        ludoPrevHistory = hist.slice();
+        ludoLastLivePlanes = {
+          human: (g.human_planes || []).map(Number),
+          bot: (g.bot_planes || []).map(Number),
+        };
+        return;
+      }
+
+      const fresh = extractNewEvents(ludoPrevHistory, hist);
+      ludoPrevHistory = hist.slice();
+      if (!fresh.length) {
+        if (!ludoPlaybackActive) {
+          ludoLastLivePlanes = {
+            human: (g.human_planes || []).map(Number),
+            bot: (g.bot_planes || []).map(Number),
+          };
+        }
+        return;
+      }
+
+      const actionable = fresh.filter((e) => e && (e.action === "roll" || e.action === "move"));
+      if (!actionable.length) return;
+
+      // Skip queueing single human roll (immediate crisp die spin instead of locking UI!)
+      if (actionable.length === 1 && actionable[0].actor === "human" && actionable[0].action === "roll" && !actionable[0].auto_passed) {
+        triggerLudoDieSpin(actionable[0].roll || 6);
+        ludoLastLivePlanes = {
+          human: (g.human_planes || []).map(Number),
+          bot: (g.bot_planes || []).map(Number),
+        };
+        return;
+      }
+
+      if (!ludoPlaybackActive) {
+        const base = ludoLastLivePlanes || {
+          human: (g.human_planes || []).map(Number),
+          bot: (g.bot_planes || []).map(Number),
+        };
+        ludoReplayPlanes = {
+          human: base.human.slice(),
+          bot: base.bot.slice(),
+        };
+      }
+      actionable.forEach((ev) => ludoPlaybackQueue.push(ev));
+      if (!ludoPlaybackActive) {
+        advanceLudoPlayback();
+      }
+    }
+
+    function renderLudo(fromPlayback = false) {
       const room = host.getRoom();
       if (room?.game_type !== "ludo") return;
       const g = room.game;
+      if (!fromPlayback && g) {
+        enqueueLudoEventsFromGame(room, g);
+      }
+
+      const bName = host.botName ? host.botName() : "Bot";
       const perSide = Number(g?.planes_per_side || 2);
-      const hDone = (g?.human_planes || []).filter((p) => Number(p) >= 45).length;
-      const bDone = (g?.bot_planes || []).filter((p) => Number(p) >= 45).length;
+      const hPlanes = (ludoPlaybackActive && ludoReplayPlanes) ? ludoReplayPlanes.human : (g?.human_planes || []);
+      const bPlanes = (ludoPlaybackActive && ludoReplayPlanes) ? ludoReplayPlanes.bot : (g?.bot_planes || []);
+      const hDone = hPlanes.filter((p) => Number(p) >= 45).length;
+      const bDone = bPlanes.filter((p) => Number(p) >= 45).length;
 
       document.getElementById("ludoHumanProgress").textContent = `我方抵达 ${hDone}/${perSide}`;
-      document.getElementById("ludoBotProgress").textContent = `Bot 抵达 ${bDone}/${perSide}`;
-      renderDiePips(document.getElementById("ludoDie"), g?.current_roll || 6);
+      document.getElementById("ludoBotProgress").textContent = `${bName} 抵达 ${bDone}/${perSide}`;
+      const shownRoll = (ludoPlaybackActive && ludoPlaybackStep?.roll) ? ludoPlaybackStep.roll : (g?.current_roll || 6);
+      renderDiePips(document.getElementById("ludoDie"), shownRoll);
 
-      const canRoll = Boolean(room.is_player && room.status === "active" && g && !g.finished && g.phase === "roll" && g.turn === "human" && !busyLocal);
-      const canMove = Boolean(room.is_player && room.status === "active" && g && !g.finished && g.phase === "move" && g.turn === "human" && !busyLocal);
+      const canRoll = Boolean(
+        room.is_player && room.status === "active" && g && !g.finished && g.phase === "roll" && g.turn === "human" && !busyLocal && !ludoPlaybackActive,
+      );
+      const canMove = Boolean(
+        room.is_player && room.status === "active" && g && !g.finished && g.phase === "move" && g.turn === "human" && !busyLocal && !ludoPlaybackActive,
+      );
 
       document.getElementById("ludoPromptTitle").textContent = !g
         ? "等待开局起飞"
+        : ludoPlaybackActive && ludoPlaybackStep
+        ? (ludoPlaybackStep.actor === "bot" ? `${bName} 航线执行中…` : "我方战机飞行中…")
         : g.finished
-        ? (g.winner === "human" ? "全部战机凯旋 · 获胜！" : "Bot 率先完成全机着陆")
+        ? (g.winner === "human" ? "全部战机凯旋 · 获胜！" : `${bName} 率先完成全机着陆`)
         : g.phase === "move" && g.turn === "human"
         ? `掷出 ${g.current_roll} 点 · 请选择要移动的飞机`
         : g.turn === "human"
         ? "轮到你掷骰起飞"
-        : "Bot 飞行中…";
+        : `${bName} 飞行中…`;
+
+      const shownEv = (ludoPlaybackActive && ludoPlaybackStep) ? ludoPlaybackStep : g?.last_event;
       document.getElementById("ludoEventLine").textContent = formatLudoEvent(
-        g?.last_event,
-        "掷出 6 点可起飞并再掷一次，踩中同色格跳跃前进！",
+        shownEv,
+        "掷出 6 点可起飞并再掷一次，踩中星标格连跳 +4 格！",
+        bName,
       );
 
       const rollBtn = document.getElementById("ludoRollAction");
       rollBtn.disabled = !canRoll;
-      document.getElementById("ludoRollLabel").textContent = canMove ? `已掷出 ${g.current_roll} 点` : "掷骰子";
+      document.getElementById("ludoRollLabel").textContent = ludoPlaybackActive
+        ? "飞行演播中…"
+        : canMove
+        ? `已掷出 ${g.current_roll} 点`
+        : "掷骰子";
 
       const planeBtns = document.getElementById("ludoPlaneButtons");
       planeBtns.replaceChildren();
@@ -777,6 +1868,16 @@
           btn.className = "ludo-plane-btn";
           const pos = Number(g.human_planes?.[pIdx] ?? -1);
           btn.textContent = pos < 0 ? `✈${pIdx + 1} 起飞` : `移动 ✈${pIdx + 1}`;
+          btn.addEventListener("pointerenter", () => {
+            ludoHoverPlane = pIdx;
+            drawLudoCanvas();
+          });
+          btn.addEventListener("pointerleave", () => {
+            if (ludoHoverPlane === pIdx) {
+              ludoHoverPlane = -1;
+              drawLudoCanvas();
+            }
+          });
           btn.addEventListener("click", () => ludoAction({ action: "move", plane_index: pIdx }));
           planeBtns.appendChild(btn);
         });
@@ -787,7 +1888,7 @@
 
     async function ludoAction(payload) {
       const room = host.getRoom();
-      if (room?.game_type !== "ludo") return;
+      if (room?.game_type !== "ludo" || ludoPlaybackActive) return;
       if (payload.action === "roll") host.SoundFX.dice();
       else host.SoundFX.wood();
       await postGameAction("ludo/action", payload, "飞行棋操作失败");
@@ -1101,7 +2202,7 @@
     }
 
     /* ======================================================================
-       Game 18: 空白自定义冒险棋 (Custom Board 1v1 + DIY Studio Modal)
+       Game 18: 空白自定义冒险棋 (Custom Board 1v1 — Paced Turns & Event Lock)
        ====================================================================== */
     function effectShortLabel(effect, value) {
       if (!effect || effect === "none") return "";
@@ -1110,40 +2211,234 @@
       return CB_EFFECT_LABELS[effect] || effect;
     }
 
+    function triggerCbDieSpin(rollVal) {
+      const die = document.getElementById("cbDie");
+      renderDiePips(die, rollVal || 6);
+      if (!die || host.isLiteEffects?.()) return;
+      cbDieAlt = !cbDieAlt;
+      die.classList.remove("is-rolling-a", "is-rolling-b");
+      void die.offsetWidth;
+      die.classList.add(cbDieAlt ? "is-rolling-a" : "is-rolling-b");
+    }
+
+    function startCbHopSequence(ev) {
+      window.clearTimeout(cbHopTimer);
+      cbHopTimer = 0;
+      cbHopCell = -1;
+      if (!ev || !ev.roll || host.isLiteEffects?.()) return;
+      const fromPos = Number(ev.from_pos ?? 0);
+      const landedPos = Number(ev.landed_pos ?? ev.final_pos ?? fromPos);
+      const finalPos = Number(ev.final_pos ?? landedPos);
+      const path = [];
+      const dir1 = landedPos >= fromPos ? 1 : -1;
+      for (let p = fromPos + dir1; dir1 > 0 ? p <= landedPos : p >= landedPos; p += dir1) {
+        path.push(p);
+      }
+      if (finalPos !== landedPos) {
+        path.push(finalPos);
+      }
+      if (!path.length) return;
+      let step = 0;
+      const tick = () => {
+        if (step >= path.length) {
+          cbHopCell = -1;
+          lastCbKey = "";
+          renderCustomBoard();
+          return;
+        }
+        cbHopCell = path[step];
+        step += 1;
+        lastCbKey = "";
+        renderCustomBoard();
+        cbHopTimer = window.setTimeout(tick, 130);
+      };
+      tick();
+    }
+
     function renderCustomBoard() {
       const room = host.getRoom();
       if (room?.game_type !== "custom_board") return;
       const g = room.game;
+      const bName = host.botName ? host.botName() : "Bot";
       const cells = Array.isArray(g?.cells) ? g.cells : [];
       const size = Number(g?.board_size || cells.length || 28);
       const hPos = Number(g?.human_pos || 0);
       const bPos = Number(g?.bot_pos || 0);
+      const turnPhase = g?.finished
+        ? "finished"
+        : String(g?.turn_phase || (g?.turn === "bot" ? "bot_roll" : "human_roll"));
+      const canPlayerAct = Boolean(room.is_player && room.status === "active" && g && !g.finished && !busyLocal);
+
+      // Detect newly arrived roll event -> spin mini die & hop cell highlight
+      const evSig = g?.last_event
+        ? `${room.room_id}:${g.last_event.at || ""}:${g.last_event.actor || ""}:${g.last_event.roll || 0}:${g.last_event.final_pos ?? ""}`
+        : "";
+      if (evSig && evSig !== cbLastEventSig) {
+        const hadPrev = Boolean(cbLastEventSig);
+        cbLastEventSig = evSig;
+        if (hadPrev && g?.last_event?.roll) {
+          triggerCbDieSpin(g.last_event.roll);
+          startCbHopSequence(g.last_event);
+        }
+      }
+      renderDiePips(document.getElementById("cbDie"), g?.last_event?.roll || 6);
 
       document.getElementById("cbTemplateTitle").textContent = g?.template_name || "温馨日常模板";
-      document.getElementById("cbPosPill").textContent = `我 ${hPos + 1}/${size} · Bot ${bPos + 1}/${size}`;
+      document.getElementById("cbPosPill").textContent = `我 ${hPos + 1}/${size} · ${bName} ${bPos + 1}/${size}`;
+      const botLegend = document.getElementById("cbBotLegendLabel");
+      if (botLegend) botLegend.textContent = bName;
       document.getElementById("cbSkipNote").textContent = g?.human_skip
         ? "你下回合将休息一次"
-        : g?.bot_skip ? "Bot 下回合休息一次" : "";
+        : g?.bot_skip ? `${bName} 下回合休息一次` : "";
+
+      const phasePill = document.getElementById("cbPhasePill");
+      if (phasePill) {
+        const phaseMap = {
+          human_roll: ["轮到你掷骰", "is-jade"],
+          human_tile_event: ["等待确认互动", "is-gold"],
+          bot_roll: [`${bName} 准备掷骰`, "is-gold"],
+          bot_tile_event: [`${bName} 互动进行中`, "is-gold"],
+          finished: ["冒险已结束", "is-jade"],
+        };
+        const [label, cls] = phaseMap[turnPhase] || ["进行中", "is-jade"];
+        phasePill.textContent = label;
+        phasePill.className = `v7-chip-pill ${cls}`;
+      }
 
       const curCell = cells[hPos] || null;
       document.getElementById("cbEventBadge").textContent = g?.last_event?.roll
-        ? `掷出 ${g.last_event.roll} 点`
+        ? `${actorName(g.last_event.actor, bName)}掷 ${g.last_event.roll} 点`
         : (curCell?.title || `第 ${hPos + 1} 格`);
+      const promptObj = g?.pending_prompt && typeof g.pending_prompt === "object" ? g.pending_prompt : null;
       const promptFallback = typeof g?.pending_prompt === "string"
         ? g.pending_prompt
-        : (g?.pending_prompt?.text || g?.pending_prompt?.title || "");
+        : (promptObj?.text || promptObj?.title || "");
       document.getElementById("cbEventText").textContent = !g
         ? "点击右侧「开始新一局」即可开启冒险棋，随时点击右上角 DIY 任意格子！"
         : g.finished
-        ? (g.winner === "human" ? "恭喜率先抵达终点！可生成战报卡或再来一局。" : "Bot 抢先冲线抵达终点啦！")
-        : formatCbEvent(g.last_event, promptFallback || curCell?.text || "掷骰前进，解锁每一格的专属互动！");
+        ? (g.winner === "human" ? "恭喜率先抵达终点！可生成战报卡或再来一局。" : `${bName} 抢先冲线抵达终点啦！`)
+        : formatCbEvent(g.last_event, promptFallback || curCell?.text || "掷骰前进，解锁每一格的专属互动！", bName);
 
-      const canRoll = Boolean(room.is_player && room.status === "active" && g && !g.finished && g.turn === "human" && !busyLocal);
-      document.getElementById("cbRollAction").disabled = !canRoll;
-      document.getElementById("cbRollLabel").textContent = g?.finished ? "本局已结束" : "掷骰前进";
+      // Interactive Tile-Event Lock Card (human_tile_event / bot_tile_event)
+      const eventCard = document.getElementById("cbEventCard");
+      const inTileEvent = Boolean(g && !g.finished && (turnPhase === "human_tile_event" || turnPhase === "bot_tile_event"));
+      if (eventCard) {
+        eventCard.hidden = !inTileEvent;
+        if (inTileEvent) {
+          const evActor = promptObj?.actor || (turnPhase === "bot_tile_event" ? "bot" : "human");
+          const cellIdx = Number(promptObj?.cell_index ?? (evActor === "bot" ? bPos : hPos));
+          const cellRef = cells[cellIdx] || {};
+          document.getElementById("cbEventCardActor").textContent = evActor === "bot" ? `${bName} 触发互动` : "你触发了互动";
+          document.getElementById("cbEventCardActor").className = `v7-chip-pill ${evActor === "bot" ? "is-gold" : "is-jade"}`;
+          document.getElementById("cbEventCardTitle").textContent = promptObj?.title || cellRef.title || "格子互动";
+          document.getElementById("cbEventCardCell").textContent = `第 ${cellIdx + 1} 格`;
+          document.getElementById("cbEventCardText").textContent = promptObj?.text || cellRef.text || "完成互动后点击下方确认继续冒险！";
+
+          const statusEl = document.getElementById("cbEventCardStatus");
+          const jumpBtn = document.getElementById("cbJumpChatBtn");
+          const ackBtn = document.getElementById("cbAckEventBtn");
+          const ackLabel = document.getElementById("cbAckEventLabel");
+          const skipBtn = document.getElementById("cbSkipEventBtn");
+          const canAck = g.can_ack !== false;
+
+          if (turnPhase === "bot_tile_event") {
+            if (g.prompt_replied) {
+              statusEl.className = "cb-event-card-status is-ready";
+              statusEl.textContent = `✓ ${bName} 已在聊天室完成回应！点击下方确认进入下一回合。`;
+              jumpBtn.hidden = true;
+            } else if (g.awaiting_bot_reply) {
+              statusEl.className = "cb-event-card-status is-waiting";
+              statusEl.textContent = `${bName} 正在聊天室输入回应… 请稍候片刻（也可直接跳过事件）`;
+              jumpBtn.hidden = true;
+            } else if (g.bot_reply_error) {
+              statusEl.className = "cb-event-card-status is-warn";
+              statusEl.textContent = `⚠️ ${g.bot_reply_error}（可在聊天室提醒 ${bName}，或点击「跳过事件」）`;
+              jumpBtn.hidden = false;
+            } else {
+              statusEl.className = "cb-event-card-status is-waiting";
+              statusEl.textContent = g.ack_block_reason || `等待 ${bName} 在聊天室回应后即可确认继续`;
+              jumpBtn.hidden = false;
+            }
+            ackLabel.textContent = canAck ? "确认完成 · 继续" : `等待 ${bName} 回应…`;
+          } else {
+            if (g.prompt_replied) {
+              statusEl.className = "cb-event-card-status is-ready";
+              statusEl.textContent = "✓ 你已在聊天室完成回应！点击「确认完成 · 继续」进入下一回合。";
+              jumpBtn.hidden = true;
+            } else {
+              statusEl.className = "cb-event-card-status is-info";
+              statusEl.textContent = "可在右侧聊天室回复互动内容，完成后点击下方确认进入下一回合。";
+              jumpBtn.hidden = false;
+            }
+            ackLabel.textContent = canAck ? "确认完成 · 继续" : (g.ack_block_reason || "请先完成互动");
+          }
+          ackBtn.disabled = !canPlayerAct || !canAck;
+          skipBtn.disabled = !canPlayerAct;
+        }
+      }
+
+      // Paced Auto bot_roll scheduler + manual fallback button
+      const botRollBtn = document.getElementById("cbBotRollAction");
+      const botRollLabel = document.getElementById("cbBotRollLabel");
+      const rollBtn = document.getElementById("cbRollAction");
+      const rollLabel = document.getElementById("cbRollLabel");
+
+      const canHumanRoll = canPlayerAct && turnPhase === "human_roll";
+      const inBotRoll = Boolean(g && !g.finished && turnPhase === "bot_roll");
+      if (botRollBtn) {
+        botRollBtn.hidden = !(inBotRoll && room.is_player);
+        botRollBtn.disabled = !canPlayerAct || !inBotRoll;
+      }
+      if (botRollLabel) botRollLabel.textContent = `立即让 ${bName} 掷骰`;
+
+      rollBtn.disabled = !canHumanRoll;
+      rollLabel.textContent = g?.finished
+        ? "本局已结束"
+        : turnPhase === "human_tile_event" || turnPhase === "bot_tile_event"
+        ? "请先处理互动卡"
+        : inBotRoll
+        ? `${bName} 掷骰中…`
+        : "掷骰前进";
       document.getElementById("cbOpenStudioBtn").disabled = !g;
 
-      const key = JSON.stringify({ cells, hPos, bPos, canRoll, fin: Boolean(g?.finished), isPlayer: room.is_player });
+      if (inBotRoll && canPlayerAct) {
+        const autoKey = `${room.room_id}:${g.event_id ?? 0}:${(g.history || []).length}:${hPos}:${bPos}`;
+        if (cbAutoBotRollKey !== autoKey) {
+          cbAutoBotRollKey = autoKey;
+          window.clearTimeout(cbAutoBotRollTimer);
+          const delayMs = host.isLiteEffects?.() ? 480 : 920;
+          cbAutoBotRollTimer = window.setTimeout(() => {
+            cbAutoBotRollTimer = 0;
+            const curRoom = host.getRoom();
+            if (
+              curRoom?.game_type === "custom_board"
+              && curRoom.is_player
+              && curRoom.status === "active"
+              && !curRoom.game?.finished
+              && curRoom.game?.turn_phase === "bot_roll"
+              && !busyLocal
+            ) {
+              host.SoundFX.dice();
+              postGameAction("custom_board/action", { action: "bot_roll" }, `${bName} 掷骰失败`);
+            }
+          }, delayMs);
+        }
+      } else {
+        window.clearTimeout(cbAutoBotRollTimer);
+        cbAutoBotRollTimer = 0;
+        if (!inBotRoll) cbAutoBotRollKey = "";
+      }
+
+      const activeEventCell = inTileEvent
+        ? Number(promptObj?.cell_index ?? (turnPhase === "bot_tile_event" ? bPos : hPos))
+        : -1;
+      const key = JSON.stringify({
+        cells, hPos, bPos, canHumanRoll,
+        fin: Boolean(g?.finished),
+        isPlayer: room.is_player,
+        cbHopCell,
+        activeEventCell,
+      });
       if (key === lastCbKey) return;
       lastCbKey = key;
 
@@ -1155,7 +2450,9 @@
         el.type = "button";
         const isStart = idx === 0;
         const isFinish = idx === cells.length - 1;
-        el.className = `cb-cell ef-${ef}${isStart ? " is-start" : ""}${isFinish ? " is-finish" : ""}${(hPos === idx || bPos === idx) ? " has-player" : ""}`;
+        const isHop = cbHopCell === idx;
+        const isEventTile = activeEventCell === idx;
+        el.className = `cb-cell ef-${ef}${isStart ? " is-start" : ""}${isFinish ? " is-finish" : ""}${(hPos === idx || bPos === idx) ? " has-player" : ""}${isHop ? " is-hop-cell" : ""}${isEventTile ? " is-active-event" : ""}`;
         el.title = `${idx + 1}. ${cell?.title || "空白格"}${cell?.text ? `：${cell.text}` : ""}`;
 
         const top = document.createElement("div");
@@ -1328,6 +2625,7 @@
       const room = host.getRoom();
       if (room?.game_type !== "truth_or_dare") return;
       const g = room.game;
+      const bName = host.botName ? host.botName() : "Bot";
       const phase = g?.phase || "spin";
       const tier = g?.tier || "chill";
       const target = g?.current_target || "";
@@ -1351,16 +2649,16 @@
       } else if (g.finished) {
         spinText.textContent = "本场真心话大冒险已圆满结束！可生成纪念战报卡或再来一场。";
       } else if (phase === "spin") {
-        spinText.textContent = "点击「转盘抽签」决定本轮对象，或直接指定你 / Bot！";
+        spinText.textContent = `点击「转盘抽签」决定本轮对象，或直接指定你 / ${bName}！`;
       } else if (phase === "choose") {
-        const who = target === "bot" ? "Bot" : "你";
+        const who = target === "bot" ? bName : "你";
         const sr = g.spin_result;
         const rollPrefix = (sr?.mode === "spin" && sr.human_roll && sr.bot_roll)
           ? `掷骰 ${sr.human_roll} vs ${sr.bot_roll} → `
           : "转盘定格：";
         spinText.textContent = `${rollPrefix}本轮由【${who}】接受挑战！请选择真心话或大冒险`;
       } else {
-        const who = target === "bot" ? "Bot" : "你";
+        const who = target === "bot" ? bName : "你";
         spinText.textContent = `本轮对象：【${who}】· ${kind === "dare" ? "大冒险" : "真心话"}进行中`;
       }
 
@@ -1372,8 +2670,8 @@
       document.getElementById("todChooseTruth").disabled = !canAct;
       document.getElementById("todChooseDare").disabled = !canAct;
 
+      let gateAllows = false;
       if (phase === "reveal" && g) {
-        const bName = host.botName ? host.botName() : "Bot";
         const shell = document.getElementById("todCardShell");
         const isDare = kind === "dare";
         shell.className = `tod-card-shell${isDare ? " is-dare" : ""}`;
@@ -1384,16 +2682,58 @@
         document.getElementById("todCardText").textContent = typeof g.current_card === "string"
           ? g.current_card
           : (g.current_card?.text || "请完成本轮挑战！");
-        document.getElementById("todCardHint").textContent = target === "bot"
-          ? `${bName} 已在右侧聊天室回应本轮题目，满意后点击「完成打卡」！`
-          : "可在右侧聊天室回复你的回答或打卡，然后点击下方进入下一轮。";
+
+        gateAllows = typeof g.can_complete === "boolean"
+          ? g.can_complete
+          : (target === "bot" ? g.bot_replied !== false : g.human_replied !== false);
+
+        const gateBar = document.getElementById("todReplyGateBar");
+        const hintEl = document.getElementById("todCardHint");
+        const jumpBtn = document.getElementById("todJumpChatBtn");
+        const completeLabel = document.getElementById("todCompleteLabel");
+
+        if (target === "bot") {
+          if (gateAllows) {
+            if (gateBar) gateBar.className = "tod-reply-gate is-ready";
+            hintEl.textContent = `✓ ${bName} 已在聊天室作答！满意后点击下方「完成打卡」进入下一轮。`;
+            if (jumpBtn) jumpBtn.hidden = true;
+            if (completeLabel) completeLabel.textContent = "完成打卡";
+          } else if (g.awaiting_bot_reply) {
+            if (gateBar) gateBar.className = "tod-reply-gate is-waiting";
+            hintEl.textContent = `${bName} 正在聊天室认真组织回答，请稍候片刻…（也可随时换一题或跳过）`;
+            if (jumpBtn) jumpBtn.hidden = true;
+            if (completeLabel) completeLabel.textContent = `等待 ${bName} 回复…`;
+          } else if (g.bot_reply_error) {
+            if (gateBar) gateBar.className = "tod-reply-gate is-warn";
+            hintEl.textContent = `⚠️ ${g.bot_reply_error}（可在聊天室催一下 ${bName}，或点击「换一题 / 跳过」）`;
+            if (jumpBtn) jumpBtn.hidden = false;
+            if (completeLabel) completeLabel.textContent = `等待 ${bName} 回复`;
+          } else {
+            if (gateBar) gateBar.className = "tod-reply-gate is-waiting";
+            hintEl.textContent = g.complete_block_reason || `等待 ${bName} 在聊天室作答后即可打卡。`;
+            if (jumpBtn) jumpBtn.hidden = false;
+            if (completeLabel) completeLabel.textContent = `等待 ${bName} 回复`;
+          }
+        } else {
+          if (gateAllows) {
+            if (gateBar) gateBar.className = "tod-reply-gate is-ready";
+            hintEl.textContent = "✓ 你已在聊天室完成回应！点击下方「完成打卡」进入下一轮。";
+            if (jumpBtn) jumpBtn.hidden = true;
+            if (completeLabel) completeLabel.textContent = "完成打卡";
+          } else {
+            if (gateBar) gateBar.className = "tod-reply-gate is-locked";
+            hintEl.textContent = g.complete_block_reason || "请先在右侧聊天室回复你的回答，发送后将自动解锁「完成打卡」。";
+            if (jumpBtn) jumpBtn.hidden = false;
+            if (completeLabel) completeLabel.textContent = "先在聊天室回复";
+          }
+        }
       }
 
-      document.getElementById("todCompleteAction").disabled = !canAct;
+      document.getElementById("todCompleteAction").disabled = !(canAct && phase === "reveal" && gateAllows);
       document.getElementById("todRerollAction").disabled = !canAct;
       document.getElementById("todSkipAction").disabled = !canAct;
       document.getElementById("todFinishAction").disabled = !canAct;
-      document.getElementById("todStatsLine").textContent = `已完成：你 ${g?.completed_human || 0} · Bot ${g?.completed_bot || 0} · 跳过 ${g?.skipped || 0}`;
+      document.getElementById("todStatsLine").textContent = `已完成：你 ${g?.completed_human || 0} · ${bName} ${g?.completed_bot || 0} · 跳过 ${g?.skipped || 0}`;
 
       const key = JSON.stringify({ hist: g?.history || [] });
       if (key !== lastTodKey) {
@@ -1410,7 +2750,7 @@
           hist.forEach((h) => {
             const chip = document.createElement("span");
             chip.className = `v4-chip-event ${h?.target || ""}`;
-            const who = h?.target === "bot" ? "Bot" : "你";
+            const who = h?.target === "bot" ? bName : "你";
             const k = h?.kind === "dare" ? "大冒险" : "真心话";
             chip.textContent = eventText(h, `${who}·${k}${h?.skipped ? "（跳过）" : "✓"}`);
             histEl.appendChild(chip);
@@ -1617,6 +2957,25 @@
         host.SoundFX.dice();
         postGameAction("custom_board/action", { action: "roll" }, "冒险棋掷骰失败");
       });
+      document.getElementById("cbBotRollAction")?.addEventListener("click", () => {
+        window.clearTimeout(cbAutoBotRollTimer);
+        cbAutoBotRollTimer = 0;
+        host.SoundFX.dice();
+        postGameAction("custom_board/action", { action: "bot_roll" }, "Bot 掷骰失败");
+      });
+      document.getElementById("cbAckEventBtn")?.addEventListener("click", () => {
+        const btn = document.getElementById("cbAckEventBtn");
+        if (btn?.disabled) return;
+        host.SoundFX.chime();
+        postGameAction("custom_board/action", { action: "ack" }, "确认事件失败");
+      });
+      document.getElementById("cbSkipEventBtn")?.addEventListener("click", () => {
+        host.SoundFX.flip();
+        postGameAction("custom_board/action", { action: "ack", skipped: true }, "跳过事件失败");
+      });
+      document.getElementById("cbJumpChatBtn")?.addEventListener("click", () => {
+        host.focusChat?.();
+      });
       document.getElementById("cbOpenStudioBtn")?.addEventListener("click", openCustomBoardStudio);
       const cbDialog = document.getElementById("customBoardDialog");
       document.getElementById("cbStudioClose")?.addEventListener("click", () => cbDialog?.close());
@@ -1738,8 +3097,13 @@
         postGameAction("truth_or_dare/action", { action: "choose_kind", kind: "dare" }, "抽卡失败");
       });
       document.getElementById("todCompleteAction")?.addEventListener("click", () => {
+        const btn = document.getElementById("todCompleteAction");
+        if (btn?.disabled) return;
         host.SoundFX.win();
         postGameAction("truth_or_dare/action", { action: "complete" }, "打卡失败");
+      });
+      document.getElementById("todJumpChatBtn")?.addEventListener("click", () => {
+        host.focusChat?.();
       });
       document.getElementById("todRerollAction")?.addEventListener("click", () => {
         host.SoundFX.card();

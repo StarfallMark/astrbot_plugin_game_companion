@@ -171,7 +171,7 @@ async def _setup_room(
 
 
 def test_v7_registry_aliases_assets_and_lean_tool_schema() -> None:
-    assert PLUGIN_VERSION == "0.7.2"
+    assert PLUGIN_VERSION == "0.8.0"
     assert len(SUPPORTED_GAMES) == 25
     assert len(GAME_CATALOG) == 25
     assert "games_v7.js" in GameRoomServer.ASSETS
@@ -409,12 +409,17 @@ async def test_boss_raid_http_flow_and_coop_victory_badge(tmp_path: Path) -> Non
         )
         assert r_play.status == 200
 
+        # Charge bond to 100 and end_turn -> verify bot_action bond_unleashed system banner fires!
+        room.game.bond_gauge = 100
         r_end = await client.post(
             f"/api/room/{room.access_token}/boss_raid/action",
             json={"visitor_token": player.token, "action": "end_turn"},
             headers=_headers(client),
         )
         assert r_end.status == 200
+        end_data = (await r_end.json())["data"]
+        assert end_data["result"]["bot_action"]["bond_unleashed"] is True
+        assert any("羁绊必杀发动" in str(m.get("content") or "") for m in room.messages)
 
         # Finish stage 3 boss cleanly
         room.game.stage = 3
@@ -460,6 +465,7 @@ async def test_coop_minesweeper_http_flow_privacy_and_bot_assist(tmp_path: Path)
     server = _make_server(plugin)
     room, player, anon = await _setup_room(plugin, "coop_minesweeper", "70004")
     assert isinstance(room.game, CoopMinesweeperGame)
+    assert room.game.auto_assist is True
 
     async with TestClient(TestServer(server._build_app())) as client:
         # First reveal guarantees safe 3x3 and places mines without leaking them
@@ -472,6 +478,18 @@ async def test_coop_minesweeper_http_flow_privacy_and_bot_assist(tmp_path: Path)
         for tok in (player.token, anon.token):
             assert "mines" not in room.public_snapshot(tok)["game"]
         assert '"mines"' not in json.dumps(room.admin_snapshot())
+
+        # Bot Sonar Scan via HTTP endpoint: returns aggregate count without leaking mine coords
+        r_sonar = await client.post(
+            f"/api/room/{room.access_token}/coop_minesweeper/action",
+            json={"visitor_token": player.token, "action": "sonar_scan", "row": 1, "col": 1},
+            headers=_headers(client),
+        )
+        assert r_sonar.status == 200
+        sonar_data = (await r_sonar.json())["data"]
+        assert "mines_in_3x3" in sonar_data["result"]
+        assert "mines" not in sonar_data["room"]["game"]
+        assert any("声呐扫描" in str(m.get("content") or "") for m in room.messages)
 
         r_assist = await client.post(
             f"/api/room/{room.access_token}/coop_minesweeper/action",
@@ -529,15 +547,27 @@ async def test_codenames_duet_http_decision_client_privacy_and_fallback(
     room, player, anon = await _setup_room(plugin, "codenames_duet", "70005")
     assert isinstance(room.game, CodenamesDuetGame)
 
-    # Privacy on human_guess turn: key_role MUST be hidden for BOTH player and spectator!
-    for tok in (player.token, anon.token):
-        cards = room.public_snapshot(tok)["game"]["cards"]
-        assert all(c["role"] == "hidden" and c["key_role"] == "hidden" for c in cards)
+    # Privacy on human_guess turn: bot_key_role & unrevealed key_role MUST be hidden!
+    # Spectator must NEVER see human_key_role or bot_key_role either.
+    p_init = room.public_snapshot(player.token)["game"]
+    s_init = room.public_snapshot(anon.token)["game"]
+    assert p_init["dual_keycard"] is True
+    assert all(
+        c["role"] == "hidden" and c["key_role"] == "hidden" and c["bot_key_role"] == "hidden"
+        for c in p_init["cards"]
+    )
+    assert all(
+        c["role"] == "hidden"
+        and c["key_role"] == "hidden"
+        and c["human_key_role"] == "hidden"
+        and c["bot_key_role"] == "hidden"
+        for c in s_init["cards"]
+    )
     assert "assassin" not in json.dumps(room.admin_snapshot())
 
     async with TestClient(TestServer(server._build_app())) as client:
-        # Pick one agent card on human_guess turn, then end_turn -> bot_guess
-        agent_idx = next(c.index for c in room.game.cards if c.role == "agent")
+        # Pick one bot_key_role agent card on human_guess turn, then end_turn -> bot_guess
+        agent_idx = next(c.index for c in room.game.cards if c.bot_key_role == "agent")
         r_g = await client.post(
             f"/api/room/{room.access_token}/codenames_duet/action",
             json={"visitor_token": player.token, "action": "guess", "index": agent_idx},
@@ -552,17 +582,21 @@ async def test_codenames_duet_http_decision_client_privacy_and_fallback(
         assert r_end.status == 200
         assert room.game.turn_role == "bot_guess"
 
-        # Privacy on bot_guess turn: player sees key_role; spectator STILL sees hidden!
+        # Privacy on bot_guess turn: player sees ONLY human_key_role (never bot_key_role!);
+        # spectator STILL sees hidden!
         p_cards = room.public_snapshot(player.token)["game"]["cards"]
         s_cards = room.public_snapshot(anon.token)["game"]["cards"]
         assert any(c["key_role"] == "assassin" for c in p_cards)
+        assert all(c["bot_key_role"] == "hidden" for c in p_cards)
         assert all(
             c["key_role"] == "hidden" for c in s_cards if not c["revealed"]
         )
 
-        # Configure DecisionClient to pick a non-assassin unrevealed agent cleanly
+        # Configure DecisionClient to pick a non-assassin unrevealed human_key agent cleanly
         safe_agent = next(
-            c.index for c in room.game.cards if not c.revealed and c.role == "agent"
+            c.index
+            for c in room.game.cards
+            if not c.revealed and c.human_key_role == "agent"
         )
         decision.pick_fn = lambda opts, _st: (
             str(safe_agent) if str(safe_agent) in opts else next(iter(opts)),
@@ -600,7 +634,9 @@ async def test_codenames_duet_http_decision_client_privacy_and_fallback(
                 headers=_headers(client),
             )
         next_agent = next(
-            c.index for c in room.game.cards if not c.revealed and c.role == "agent"
+            c.index
+            for c in room.game.cards
+            if not c.revealed and c.human_key_role == "agent"
         )
         decision.fail = True
         provider.reply = json.dumps({"indices": [next_agent]})
@@ -617,15 +653,15 @@ async def test_codenames_duet_http_decision_client_privacy_and_fallback(
         assert r_fb.status == 200
         assert (await r_fb.json())["data"]["source"] == "llm"
 
-        # Finish remaining agents to verify cooperative victory & badge
+        # Finish remaining bot_key agents via human_guess & human_key agents via bot_guess
         for card in room.game.cards:
-            if not card.revealed and card.role == "agent":
-                if room.game.finished:
-                    break
+            if room.game.finished:
+                break
+            if not card.revealed and card.bot_key_role == "agent":
                 if room.game.turn_role != "human_guess":
                     room.game.turn_role = "human_guess"
-                    room.game.active_clue = {"word": "终章", "count": 4, "giver": "bot"}
-                    room.game.guesses_remaining = 5
+                    room.game.active_clue = {"word": "终章", "count": 5, "giver": "bot"}
+                    room.game.guesses_remaining = 6
                 r_fin = await client.post(
                     f"/api/room/{room.access_token}/codenames_duet/action",
                     json={
@@ -637,8 +673,36 @@ async def test_codenames_duet_http_decision_client_privacy_and_fallback(
                 )
                 assert r_fin.status == 200
 
+        remaining_human_agents = [
+            card.index
+            for card in room.game.cards
+            if not card.revealed and card.human_key_role == "agent"
+        ]
+        if remaining_human_agents and not room.game.finished:
+            if room.game.turn_role != "bot_guess":
+                await client.post(
+                    f"/api/room/{room.access_token}/codenames_duet/action",
+                    json={"visitor_token": player.token, "action": "end_turn"},
+                    headers=_headers(client),
+                )
+            provider.reply = json.dumps({"indices": remaining_human_agents})
+            r_fin_b = await client.post(
+                f"/api/room/{room.access_token}/codenames_duet/action",
+                json={
+                    "visitor_token": player.token,
+                    "action": "give_clue",
+                    "clue": "收官",
+                    "count": len(remaining_human_agents),
+                },
+                headers=_headers(client),
+            )
+            assert r_fin_b.status == 200
+
         assert room.status == "finished"
         assert room.game.coop_won is True
+        # After game finishes, bot_key_role is now revealed cleanly!
+        fin_cards = room.public_snapshot(player.token)["game"]["cards"]
+        assert any(c["bot_key_role"] == "assassin" for c in fin_cards)
 
     profile = plugin.stats_store.get_profile("70005")
     assert profile["per_game"]["codenames_duet"]["wins"] == 1
@@ -726,5 +790,6 @@ async def test_coop_live_state_and_private_context_zero_secret_leakage(
             assert f"Bot手牌{secret_card}" not in combined
             assert "严禁" in live
         elif isinstance(room.game, CodenamesDuetGame):
-            assassin_word = next(c.word for c in room.game.cards if c.role == "assassin")
-            assert assassin_word not in combined
+            for c in room.game.cards:
+                if c.human_key_role == "assassin" or c.bot_key_role == "assassin":
+                    assert c.word not in combined

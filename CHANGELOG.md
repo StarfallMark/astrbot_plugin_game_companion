@@ -2,6 +2,39 @@
 
 本文件记录游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.8.0 - 2026-12-04
+
+### 实机体验修复与全栈玩法升级（12 项实测打磨）
+
+- **修复中国象棋我方刚走棋子在 Bot 思考期间消失的问题（`web/app.js`）**：
+  - 根因是玩家落子提交后、Bot 思考期间轮询回传了已提交的人类落子局面（源格已为空），旧乐观渲染盲目将空源格覆写至目标格导致棋子短暂消失；现于 `pendingMove` 持久化 `piece` 与 `baseMoveCount`，仅在局面尚未步进时叠加乐观位置，并同步去重 `detectBoardTransitions` 避免重复滑子与音效；顺带修复切换游戏时关闭自定义冒险棋弹窗的 ID 笔误（`cbEditorDialog` → `customBoardDialog`）。
+- **全 25 款游戏中文谐音与口语别名全覆盖（`main.py`）**：
+  - 补齐 `珠玑秒算` → `mastermind` 及全部 25 款游戏常见谐音与口语简称（如 `毛冒险棋`、`diy棋盘`、`贪婪骰子`、`行动代号`、`协作扫雷`、`打boss`、`大话筛`、`俄罗斯轮盘`、`拆炸弹`、`心有灵犀`、`龟汤`、`翻转棋`、`21 点` 等），将 `_ROOM_CHAT_GAME_ALIASES` 自动同步至 `_game_type()` 并支持空白折叠，扩充切换前缀动词（`换到`/`转到`/`来个`/`开个`），彻底消除对话切换与命令识别漂移。
+- **重构双人代号为原版双面非对称密钥卡（`codenames_duet.py`, `codenames_duet_ai.py`, `room_manager.py`, `web/games_v7.js`, `web/v7.css`）**：
+  - 修复旧版单密钥卡在第二轮 `bot_guess` 暴露全部 8 名特工导致后续回合泄底的设计缺陷：改为真实 4×4 双面密钥卡（2 名共同特工 + 3 名仅玩家密钥特工 + 3 名仅 Bot 密钥特工 = 8 名唯一特工、每方各见 5 名；1 名玩家侧杀手 + 1 名 Bot 侧杀手；6 名纯路人），`bot_key_role` 在对局结束前绝对不向任何客户端下发。
+  - 单侧猜中路人时仅标记 `missed_by_human` / `missed_by_bot` 而保持卡牌未翻开，彻底杜绝另一侧仍为特工的卡牌死锁；某侧 5 名特工找齐后自动跳过该侧回合；WebUI 新增双侧进度计数、可开关的角标密钥标记（与公开翻牌态清晰区分）及 Bot 逐步猜词演出。
+- **海战棋船体一体化可视化与布阵预览（`battleship.py`, `web/games_v4.js`, `web/v4.css`, `web/index.html`）**：
+  - 新增 `A–H`/`1–8` 坐标轴、跨格无缝桥接的船艏/船身/船艉连通舰体轮廓、四舰差异涂装与舰首长度标签（`航4`/`巡3`/`驱3`/`潜2`），相邻战舰之间保留清晰水道不再糊成色块；布阵阶段支持完整多格有效/冲突悬浮预览及右键/`R` 键快速旋转；终局后完整展示未击沉的敌方舰体布局（进行中严格隐藏）。
+- **贪心骰子去鬼畜 3D 骰子重构 + 命运轮盘 / 贪心骰子分步 Bot 演出（`pig_dice.py`, `fate_roulette.py`, `room_manager.py`, `web/app.js`, `web/app.css`, `web/games_v5.js`, `web/v5.css`）**：
+  - 将贪心骰子 3D 骰子拆解为三层解耦变换（静态倾角框 + 弹跳层 + 奇偶平滑旋转壳 + 统一双轴六面体与实心内挡板），根治动画打架、3/4 点矩阵翻转、轮询打断回弹与空心缝隙问题，并提供清爽 2D 精简/降动效模式；移除 `_pig_dice_bot_turn` 阻塞 HTTP 的 `sleep(0.7)` 并新增前端按 `history[].sequence` 驱动的分步播放队列（每步 ~860–980ms，回放期间锁定按钮防乱点）。
+  - 命运轮盘为每次道具/开火事件附带单调 `seq` 与严格脱敏的 `state_after` 快照（绝不泄露 `_chamber` 与 `_bot_peek`），前端按序分两拍回放（道具聚焦/瞄准准星预告 → 弹巢旋转、实/空弹闪光、后坐力震动与伤害浮字）。
+- **飞行棋高清航图桌面与动画全面重绘（`web/games_v5.js`, `web/v5.css`）**：
+  - 重绘 720×720 高 DPI 航图 Canvas（雷达同心环、西北罗盘玫瑰、东南规则图例、停机坪起降垫、顺时针航向箭头、同色跳格星标、发光飞跃捷径航线与金色终点台），升级为随航向旋转的矢量战机棋子与叠机徽标（`×2`）、悬浮落点虚线弧预览，以及步进抛物线跳格动画与 Bot 分步回放。
+- **自定义冒险棋回合阶段状态机与互动格暂停锁（`custom_board.py`, `room_manager.py`, `server.py`, `main.py`, `web/games_v5.js`, `web/v5.css`, `web/index.html`）**：
+  - 彻底解决单次掷骰瞬间连带 Bot 走完并允许连点跳过所有互动格的问题：新增服务端权威 `turn_phase` 状态机（`human_roll` → `human_tile_event` → `bot_roll` → `bot_tile_event` → `finished`），每次请求仅执行单方单次掷骰；踩中互动格即弹出 `#cbEventCard` 锁定继续掷骰，记录玩家/搭档聊天回应，Bot 回合延迟节拍推进并严格等待 Bot 完成互动回应后解锁（含 `skip_event` 兜底与 `event_id` 并发防串扰）。
+- **真心话大冒险回复门禁校验（`truth_or_dare.py`, `room_manager.py`, `main.py`, `web/games_v5.js`, `web/v5.css`, `web/index.html`）**：
+  - 新增 `prompt_id`、`human_replied`、`bot_replied`、`awaiting_bot_reply`、`bot_reply_error`、`can_complete` 与 `complete_block_reason`：轮到玩家时必须先在右侧聊天室发出回应才可点击「完成打卡」；轮到 Bot 时必须等待 Bot 回应至少一次（无论接招或按人设婉拒）才解锁打卡；「换一题」与「跳过」始终可用，换题递增 `prompt_id` 自动丢弃过期异步回复，Bot 回应超时/失败自动释放等待态并提示可催聊或跳过。
+- **秘境共斗战斗演出与羁绊必杀修复（`boss_raid.py`, `room_manager.py`, `main.py`, `web/games_v7.js`, `web/v7.css`, `web/index.html`）**：
+  - 修复 `room_manager.py` 与 `main.py` 错读 `bot_turn` 而非 `bot_action` 导致「羁绊必杀发动」系统播报与人格点评从未触发的 Bug；引擎新增单调 `event_seq`、保留格挡重置前瞬态的 `last_turn_events` 分拍演出流、零副作用实时 `bot_preview` 与 `intent_detail` 伤害预估，前端配套动态战术引导条、卡牌目标标识、黄金羁绊必杀演出与浮字/震屏/盾击特效。
+- **协力扫雷升级为真实双角色非对称协作（`coop_minesweeper.py`, `room_manager.py`, `web/games_v7.js`, `web/v7.css`, `web/index.html`）**：
+  - 升级为**玩家（前线工兵）× Bot（后方声呐侦察员）**双角色协作：新增信号干扰格（`jammed` 翻开显示 `?` 需声呐解码）、Bot 专属 `sonar_scan`（消耗声呐充能扫描 3×3 区域返回总雷数并解码干扰格、0 雷自动清扫且将 3×3 方程注入 Bot 逻辑求解器，零地雷坐标泄露）、房间默认开启 `auto_assist=True` 主动协同扫雷/标旗，以及 0–100 **双人共振槽**（满值回复声呐与护盾）；前端配备三模式切换（翻开/标旗/声呐扫描）、青色 3×3 声呐覆盖层与共振进度条。
+- **海龟汤 `DecisionClient` 裁判链路加固（`main.py`）**：
+  - 在 `DecisionClient` 启用时，对 `bot_host` 对话区未带问号/关键词的陈述句推理（如「我觉得老板是盲人」）零主 LLM Token 精准路由至海龟汤裁判；问答裁判新增防提示词注入边界、明确 `partial` 覆盖「既是又不是」，并过滤 `no`/`irrelevant` 下的误触关键事实；终局推理裁判补入 `discovered_facts` 上下文、关键事实覆盖率门禁与矛盾结果自动回退主模型；右侧回复改用温暖零泄底零 Token 伴游语（保留左侧 Q&A 严格 `是/否/无关/部分正确` 标签），并用 `commentary_cooldown` 节流重复气泡，返回 `judge_backend` 便于观测。
+
+### 验证
+
+- `run_checks.ps1` 全量 **449** 项单元测试与集成测试 100% 通过，`ruff` 与全部 6 个 JS 文件 `node --check` 零告警；严格 CSP 审计零违规（零内联脚本/样式/事件处理器/外链，零 `.style.` 注入）；QQ 常驻工具 Schema 保持 **303 o200k tokens**，7 类决策模型卸载主 LLM 消耗维持 **0 tokens**；完成覆盖全部 12 项升级的 **14/14** 无头 Chrome 实机端到端交互与双端视觉验收（桌面 `1440×900` + 移动 `390×844` + 精简模式，零控制台/网络/CSP 报错与零水平溢出）。
+
 ## 0.7.2 - 2026-12-03
 
 ### 修复与增强

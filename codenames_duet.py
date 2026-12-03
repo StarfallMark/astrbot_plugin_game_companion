@@ -15,8 +15,12 @@ DuetPhase = Literal["playing", "finished"]
 
 BOARD_COUNT = 16
 AGENTS_TOTAL = 8
+SHARED_AGENTS = 2
+SIDE_ONLY_AGENTS = 3
+SIDE_AGENTS_TOTAL = SHARED_AGENTS + SIDE_ONLY_AGENTS
 ASSASSIN_TOTAL = 1
-BYSTANDER_TOTAL = BOARD_COUNT - AGENTS_TOTAL - ASSASSIN_TOTAL
+SIDE_ASSASSINS = 1
+BYSTANDER_TOTAL = BOARD_COUNT - AGENTS_TOTAL - 2 * SIDE_ASSASSINS
 
 
 @dataclass(frozen=True, slots=True)
@@ -293,17 +297,48 @@ def clean_clue_word(value: Any) -> str:
 
 @dataclass(slots=True)
 class DuetCard:
+    """One board word card carrying an authentic double-sided Codenames Duet keycard.
+
+    - ``human_key_role`` is Human's spymaster side (guides Human's clues for Bot;
+      Bot's guesses are evaluated against ``human_key_role``).
+    - ``bot_key_role`` is Bot's spymaster side (guides Bot's clues for Human;
+      Human's guesses are evaluated against ``bot_key_role``; strictly server-only
+      until the match finishes!).
+    - Bystander misses on one side set ``missed_by_human`` / ``missed_by_bot``
+      while keeping ``revealed = False`` so a card that is still an agent on the
+      other side's keycard never soft-locks.
+    """
+
     index: int
     word: str
-    role: CardRole
+    human_key_role: CardRole
+    bot_key_role: CardRole
     tags: tuple[str, ...]
     revealed: bool = False
     revealed_by: Literal["", "human", "bot"] = ""
+    revealed_role: Literal["", "agent", "assassin"] = ""
+    missed_by_human: bool = False
+    missed_by_bot: bool = False
+
+    @property
+    def is_team_agent(self) -> bool:
+        return self.human_key_role == "agent" or self.bot_key_role == "agent"
+
+    @property
+    def role(self) -> CardRole:
+        """Combined team role (used for revealed stamps & post-game reveal)."""
+        if self.revealed_role:
+            return self.revealed_role
+        if self.is_team_agent:
+            return "agent"
+        if self.human_key_role == "assassin" or self.bot_key_role == "assassin":
+            return "assassin"
+        return "bystander"
 
 
 @dataclass(slots=True)
 class CodenamesDuetGame:
-    """Co-op 1v1 Codenames Duet with strict asymmetric role privacy."""
+    """Co-op 1v1 Codenames Duet with authentic double-sided asymmetric keycards."""
 
     difficulty: Difficulty = "normal"
     max_turns: int = 9
@@ -321,6 +356,7 @@ class CodenamesDuetGame:
     used_clues: list[str] = field(default_factory=list)
     coop_won: bool = False
     winner: str = ""
+    event_seq: int = 0
     last_event: dict[str, Any] | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
 
@@ -332,6 +368,8 @@ class CodenamesDuetGame:
         )
         if not self.cards:
             self._deal_board()
+        else:
+            self.agents_total = sum(1 for c in self.cards if c.is_team_agent)
         if self.turn_role == "human_guess" and self.auto_opening_clue:
             clue, count = self.deterministic_bot_clue()
             self.set_bot_clue(clue, count, source="deterministic")
@@ -344,39 +382,103 @@ class CodenamesDuetGame:
     def draw(self) -> bool:
         return False
 
+    @property
+    def human_key_agents_total(self) -> int:
+        return sum(1 for c in self.cards if c.human_key_role == "agent")
+
+    @property
+    def human_key_agents_found(self) -> int:
+        return sum(1 for c in self.cards if c.revealed and c.human_key_role == "agent")
+
+    @property
+    def human_key_agents_remaining(self) -> int:
+        return max(0, self.human_key_agents_total - self.human_key_agents_found)
+
+    @property
+    def bot_key_agents_total(self) -> int:
+        return sum(1 for c in self.cards if c.bot_key_role == "agent")
+
+    @property
+    def bot_key_agents_found(self) -> int:
+        return sum(1 for c in self.cards if c.revealed and c.bot_key_role == "agent")
+
+    @property
+    def bot_key_agents_remaining(self) -> int:
+        return max(0, self.bot_key_agents_total - self.bot_key_agents_found)
+
     def _deal_board(self) -> None:
         pool = list(WORD_BANK)
         rng = secrets.SystemRandom()
         chosen = rng.sample(pool, BOARD_COUNT)
-        roles: list[CardRole] = (
-            ["agent"] * AGENTS_TOTAL
-            + ["assassin"] * ASSASSIN_TOTAL
-            + ["bystander"] * BYSTANDER_TOTAL
+        # Authentic double-sided keycard distribution on 4x4 (16 cards):
+        # - 2 shared agents (agent on BOTH keys)
+        # - 3 human-key-only agents (Bot must find via Human's clues)
+        # - 3 bot-key-only agents (Human must find via Bot's clues; NEVER shown on human_key!)
+        # - 1 human-key assassin (bystander on bot_key; fatal if Bot guesses)
+        # - 1 bot-key assassin (bystander on human_key; fatal if Human guesses)
+        # - 6 pure bystanders
+        # Union = 8 unique team agents; each side holds 5 agents + 1 assassin.
+        role_pairs: list[tuple[CardRole, CardRole]] = (
+            [("agent", "agent")] * SHARED_AGENTS
+            + [("agent", "bystander")] * SIDE_ONLY_AGENTS
+            + [("bystander", "agent")] * SIDE_ONLY_AGENTS
+            + [("assassin", "bystander")] * SIDE_ASSASSINS
+            + [("bystander", "assassin")] * SIDE_ASSASSINS
+            + [("bystander", "bystander")] * BYSTANDER_TOTAL
         )
-        rng.shuffle(roles)
+        rng.shuffle(role_pairs)
         self.cards = [
             DuetCard(
                 index=idx,
                 word=entry.word,
-                role=role,
+                human_key_role=human_role,
+                bot_key_role=bot_role,
                 tags=entry.tags,
             )
-            for idx, (entry, role) in enumerate(zip(chosen, roles))
+            for idx, (entry, (human_role, bot_role)) in enumerate(
+                zip(chosen, role_pairs)
+            )
         ]
+        self.agents_total = sum(1 for c in self.cards if c.is_team_agent)
 
-    def unrevealed_public_words(self) -> dict[int, str]:
-        """Return ONLY unrevealed card indices and words (zero role leakage!)."""
-        return {card.index: card.word for card in self.cards if not card.revealed}
+    def unrevealed_public_words(
+        self, *, for_actor: Literal["", "human", "bot"] = "bot"
+    ) -> dict[int, str]:
+        """Return ONLY eligible unrevealed card indices and words (zero role leakage!).
+
+        Defaults to ``for_actor="bot"`` so Bot guessers never re-pick cards that Bot
+        already confirmed as bystanders (``missed_by_bot``).
+        """
+        result: dict[int, str] = {}
+        for card in self.cards:
+            if card.revealed:
+                continue
+            if for_actor == "bot" and card.missed_by_bot:
+                continue
+            if for_actor == "human" and card.missed_by_human:
+                continue
+            result[card.index] = card.word
+        return result
 
     def bot_clue_targets(self) -> dict[str, list[str]]:
-        """Return remaining role buckets strictly for spymaster clue generation."""
+        """Return remaining ``bot_key_role`` buckets strictly for Bot's spymaster clue generation."""
         return {
-            "agents": [c.word for c in self.cards if not c.revealed and c.role == "agent"],
+            "agents": [
+                c.word
+                for c in self.cards
+                if not c.revealed and c.bot_key_role == "agent"
+            ],
             "assassin": [
-                c.word for c in self.cards if not c.revealed and c.role == "assassin"
+                c.word
+                for c in self.cards
+                if not c.revealed and c.bot_key_role == "assassin"
             ],
             "bystanders": [
-                c.word for c in self.cards if not c.revealed and c.role == "bystander"
+                c.word
+                for c in self.cards
+                if not c.revealed
+                and not c.missed_by_human
+                and c.bot_key_role == "bystander"
             ],
         }
 
@@ -396,9 +498,9 @@ class CodenamesDuetGame:
         return True
 
     def deterministic_bot_clue(self) -> tuple[str, int]:
-        """Zero-LLM semantic tag clue generator avoiding the assassin & bystanders."""
+        """Zero-LLM semantic tag clue generator using strictly ``bot_key_role``."""
         unrevealed_agents = [
-            c for c in self.cards if not c.revealed and c.role == "agent"
+            c for c in self.cards if not c.revealed and c.bot_key_role == "agent"
         ]
         if not unrevealed_agents:
             return "终点", 1
@@ -406,12 +508,12 @@ class CodenamesDuetGame:
         assassin_tags = {
             tag
             for c in self.cards
-            if not c.revealed and c.role == "assassin"
+            if not c.revealed and c.bot_key_role == "assassin"
             for tag in c.tags
         }
         bystander_tags: dict[str, int] = {}
         for c in self.cards:
-            if not c.revealed and c.role == "bystander":
+            if not c.revealed and not c.missed_by_human and c.bot_key_role == "bystander":
                 for tag in c.tags:
                     bystander_tags[tag] = bystander_tags.get(tag, 0) + 1
 
@@ -439,7 +541,6 @@ class CodenamesDuetGame:
                 best_count = min(count, 3)
 
         if not best_tag:
-            # Safe fallback: pick any legal semantic tag from an unrevealed agent.
             for card in unrevealed_agents:
                 for tag in card.tags:
                     if self.is_legal_clue(tag):
@@ -467,7 +568,7 @@ class CodenamesDuetGame:
         if not self.is_legal_clue(cleaned):
             cleaned, count = self.deterministic_bot_clue()
 
-        remaining_agents = max(1, self.agents_total - self.agents_found)
+        remaining_agents = max(1, self.bot_key_agents_remaining)
         clamped_count = max(1, min(int(count), remaining_agents))
 
         self.active_clue = {
@@ -483,7 +584,7 @@ class CodenamesDuetGame:
         return dict(self.active_clue)
 
     def guess_card(self, index: int) -> dict[str, Any]:
-        """Human flips one card during a human_guess turn."""
+        """Human flips one card during a human_guess turn (evaluated against ``bot_key_role``)."""
         if self.finished:
             raise ValueError("本局双人代号已经结束")
         if self.turn_role != "human_guess":
@@ -516,10 +617,12 @@ class CodenamesDuetGame:
         try:
             parsed_count = int(count)
         except (TypeError, ValueError) as exc:
-            raise ValueError("提示词数必须是 1 到 8 之间的整数") from exc
-        remaining_agents = max(1, self.agents_total - self.agents_found)
+            raise ValueError("提示词数必须是整数") from exc
+        remaining_agents = max(1, self.human_key_agents_remaining)
         if not (1 <= parsed_count <= remaining_agents):
-            raise ValueError(f"提示词数必须在 1 到 {remaining_agents} 之间")
+            raise ValueError(
+                f"提示词数必须在 1 到 {remaining_agents} 之间（你的密钥卡还剩 {remaining_agents} 名特工）"
+            )
 
         self.active_clue = {
             "word": cleaned,
@@ -531,7 +634,9 @@ class CodenamesDuetGame:
         if cleaned not in self.used_clues:
             self.used_clues.append(cleaned)
 
+        self.event_seq += 1
         event: dict[str, Any] = {
+            "seq": self.event_seq,
             "type": "clue",
             "actor": "human",
             "clue": cleaned,
@@ -546,7 +651,7 @@ class CodenamesDuetGame:
         return dict(event)
 
     def apply_bot_guess(self, index: int) -> dict[str, Any]:
-        """Bot flips one card during a bot_guess turn."""
+        """Bot flips one card during a bot_guess turn (evaluated against ``human_key_role``)."""
         if self.finished:
             raise ValueError("本局双人代号已经结束")
         if self.turn_role != "bot_guess":
@@ -569,7 +674,9 @@ class CodenamesDuetGame:
         self.phase = "finished"
         self.coop_won = False
         self.winner = "failed"
+        self.event_seq += 1
         event: dict[str, Any] = {
+            "seq": self.event_seq,
             "type": "resign",
             "actor": "human",
             "finished": True,
@@ -581,12 +688,19 @@ class CodenamesDuetGame:
         self._append_history(event)
 
     def snapshot(self, viewer_is_player: bool = True) -> dict[str, Any]:
-        """Return strictly privacy-safe snapshot.
+        """Return strictly privacy-safe dual-keycard snapshot.
 
+        Privacy invariants:
+        - ``bot_key_role`` is STRICTLY ``"hidden"`` for every viewer (player AND
+          spectator) while the game is active; revealed ONLY when ``finished=True``.
+        - ``human_key_role`` is visible ONLY to the active bound player (or when
+          finished) — NEVER to spectators!
+        - ``key_role`` shows ``human_key_role`` on ``bot_guess`` turns (and on
+          finish), and remains ``"hidden"`` on unrevealed cards during ``human_guess``
+          (while ``human_key_role`` enables optional player key-card peeking).
         - ``role`` is ``"hidden"`` for every unrevealed card while active.
-        - ``key_role`` is ONLY visible to the active bound player on ``bot_guess`` turns
-          (or once finished). Strictly ``"hidden"`` on ``human_guess`` turns and for spectators!
         """
+        show_human_key = self.finished or viewer_is_player
         reveal_keymap = self.finished or (
             viewer_is_player and self.turn_role == "bot_guess"
         )
@@ -595,20 +709,34 @@ class CodenamesDuetGame:
             public_role: PublicCardRole = (
                 card.role if (card.revealed or self.finished) else "hidden"
             )
+            human_key_out: PublicCardRole = (
+                card.human_key_role if show_human_key else "hidden"
+            )
+            bot_key_out: PublicCardRole = (
+                card.bot_key_role if self.finished else "hidden"
+            )
             key_role: PublicCardRole = (
-                card.role if (card.revealed or reveal_keymap) else "hidden"
+                card.human_key_role
+                if reveal_keymap
+                else (public_role if card.revealed else "hidden")
             )
             cards_out.append(
                 {
                     "index": card.index,
                     "word": card.word,
                     "revealed": card.revealed,
+                    "revealed_by": card.revealed_by,
                     "role": public_role,
                     "key_role": key_role,
+                    "human_key_role": human_key_out,
+                    "bot_key_role": bot_key_out,
+                    "missed_by_human": card.missed_by_human,
+                    "missed_by_bot": card.missed_by_bot,
                 }
             )
         return {
             "kind": "codenames_duet",
+            "dual_keycard": True,
             "phase": self.phase,
             "turn_role": self.turn_role,
             "finished": self.finished,
@@ -620,9 +748,15 @@ class CodenamesDuetGame:
             "max_turns": self.max_turns,
             "agents_found": self.agents_found,
             "agents_total": self.agents_total,
+            "human_key_agents_found": self.human_key_agents_found,
+            "human_key_agents_total": self.human_key_agents_total,
+            "bot_key_agents_found": self.bot_key_agents_found,
+            "bot_key_agents_total": self.bot_key_agents_total,
+            "shared_agents_total": SHARED_AGENTS,
             "guesses_remaining": self.guesses_remaining,
             "active_clue": dict(self.active_clue) if self.active_clue else None,
             "cards": cards_out,
+            "event_seq": self.event_seq,
             "last_event": dict(self.last_event) if self.last_event else None,
             "history": [dict(item) for item in self.history[-60:]],
         }
@@ -639,13 +773,24 @@ class CodenamesDuetGame:
         card = self.cards[idx]
         if card.revealed:
             raise ValueError("这张词卡已经翻开了")
+        if actor == "human" and card.missed_by_human:
+            raise ValueError("这张词卡已确认不是对方密钥中的特工，无需重复点选")
+        if actor == "bot" and card.missed_by_bot:
+            raise ValueError("搭档已经排查过这张词卡")
 
-        card.revealed = True
-        card.revealed_by = actor
+        # Asymmetric dual-keycard resolution:
+        # Human guesses against Bot's keycard; Bot guesses against Human's keycard.
+        effective_role: CardRole = (
+            card.bot_key_role if actor == "human" else card.human_key_role
+        )
         self.guesses_made_this_turn += 1
         turn_ended = False
+        end_reason = "limit_reached"
 
-        if card.role == "agent":
+        if effective_role == "agent":
+            card.revealed = True
+            card.revealed_by = actor
+            card.revealed_role = "agent"
             self.agents_found += 1
             self.guesses_remaining = max(0, self.guesses_remaining - 1)
             if self.agents_found >= self.agents_total:
@@ -654,27 +799,51 @@ class CodenamesDuetGame:
                 self.winner = "team"
                 self.guesses_remaining = 0
                 turn_ended = True
+            elif (actor == "human" and self.bot_key_agents_remaining <= 0) or (
+                actor == "bot" and self.human_key_agents_remaining <= 0
+            ):
+                self.guesses_remaining = 0
+                turn_ended = True
+                end_reason = "side_cleared"
             elif self.guesses_remaining <= 0:
                 turn_ended = True
-        elif card.role == "assassin":
+                end_reason = "limit_reached"
+        elif effective_role == "assassin":
+            card.revealed = True
+            card.revealed_by = actor
+            card.revealed_role = "assassin"
             self.phase = "finished"
             self.coop_won = False
             self.winner = "failed"
             self.guesses_remaining = 0
             turn_ended = True
         else:
-            # Bystander ends the current guessing turn immediately.
+            # Bystander on the active side's keycard: keep card.revealed = False so
+            # it can STILL be found if it is an agent on the OTHER side's keycard!
+            if actor == "human":
+                card.missed_by_human = True
+            else:
+                card.missed_by_bot = True
             self.guesses_remaining = 0
             turn_ended = True
+            end_reason = "bystander"
 
+        self.event_seq += 1
         event: dict[str, Any] = {
+            "seq": self.event_seq,
             "type": "guess",
             "actor": actor,
             "index": card.index,
             "word": card.word,
-            "role": card.role,
+            "role": effective_role,
             "agents_found": self.agents_found,
             "agents_total": self.agents_total,
+            "human_key_agents_found": self.human_key_agents_found,
+            "human_key_agents_total": self.human_key_agents_total,
+            "bot_key_agents_found": self.bot_key_agents_found,
+            "bot_key_agents_total": self.bot_key_agents_total,
+            "missed_by_human": card.missed_by_human,
+            "missed_by_bot": card.missed_by_bot,
             "turn_ended": turn_ended,
             "finished": self.finished,
             "coop_won": self.coop_won,
@@ -686,7 +855,7 @@ class CodenamesDuetGame:
 
         if turn_ended and not self.finished:
             self._advance_turn(
-                reason="bystander" if card.role == "bystander" else "limit_reached",
+                reason=end_reason,
                 actor=actor,
                 record_event=False,
             )
@@ -696,6 +865,8 @@ class CodenamesDuetGame:
             event["coop_won"] = self.coop_won
             event["winner"] = self.winner
             self.last_event = dict(event)
+            if self.history:
+                self.history[-1] = dict(event)
         else:
             event["next_turn_role"] = self.turn_role
             event["turns_left"] = self.turns_left
@@ -719,14 +890,33 @@ class CodenamesDuetGame:
             self.coop_won = False
             self.winner = "failed"
         else:
-            self.turn_role = (
+            desired: TurnRole = (
                 "bot_guess" if self.turn_role == "human_guess" else "human_guess"
             )
+            # Authentic Codenames Duet rule: if one keycard's 5 agents are all found,
+            # automatically stay on the side that still has unfound agents!
+            if (
+                desired == "bot_guess"
+                and self.human_key_agents_remaining <= 0
+                and self.bot_key_agents_remaining > 0
+            ):
+                desired = "human_guess"
+            elif (
+                desired == "human_guess"
+                and self.bot_key_agents_remaining <= 0
+                and self.human_key_agents_remaining > 0
+            ):
+                desired = "bot_guess"
+
+            self.turn_role = desired
             if self.turn_role == "human_guess" and self.auto_opening_clue:
                 clue, count = self.deterministic_bot_clue()
                 self.set_bot_clue(clue, count, source="deterministic")
 
+        if record_event:
+            self.event_seq += 1
         event: dict[str, Any] = {
+            "seq": self.event_seq,
             "type": "turn_end",
             "actor": actor,
             "reason": reason,

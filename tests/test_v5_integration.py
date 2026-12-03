@@ -350,6 +350,64 @@ async def test_custom_board_http_diy_templates_and_anon_gating(tmp_path: Path) -
         assert roll_data["prompt_events"]
         assert roll_data["prompt_events"][0]["cell"]["title"] == "星光补给"
         assert roll_data["prompt_events"][0]["cell"]["text"] == "互相夸夸一句！"
+        # Paced turn state machine: roll ONLY moved human and paused in human_tile_event!
+        assert roll_data["bot_events"] == []
+        assert roll_data["room"]["game"]["turn_phase"] == "human_tile_event"
+        assert roll_data["room"]["game"]["bot_pos"] == 0
+
+        # Spam-clicking roll while in human_tile_event MUST be rejected (HTTP 400)
+        r_spam = await client.post(
+            f"/api/room/{room.access_token}/custom_board/action",
+            json={"visitor_token": player.token, "action": "roll"},
+            headers=_headers(client),
+        )
+        assert r_spam.status == 400
+
+        # Player chats in room -> prompt_replied flips True
+        r_chat = await client.post(
+            f"/api/room/{room.access_token}/chat",
+            json={"visitor_token": player.token, "text": "你今天表现超棒！"},
+            headers=_headers(client),
+        )
+        assert r_chat.status == 200
+        assert (await r_chat.json())["data"]["room"]["game"]["prompt_replied"] is True
+
+        # Ack advances cleanly to bot_roll
+        r_ack = await client.post(
+            f"/api/room/{room.access_token}/custom_board/action",
+            json={"visitor_token": player.token, "action": "ack"},
+            headers=_headers(client),
+        )
+        assert r_ack.status == 200
+        assert (await r_ack.json())["data"]["room"]["game"]["turn_phase"] == "bot_roll"
+
+        # Single paced bot_roll lands on prompt -> bot_tile_event -> awaiting_bot_reply
+        r_broll = await client.post(
+            f"/api/room/{room.access_token}/custom_board/action",
+            json={"visitor_token": player.token, "action": "bot_roll"},
+            headers=_headers(client),
+        )
+        assert r_broll.status == 200
+        broll_data = (await r_broll.json())["data"]
+        assert len(broll_data["bot_events"]) == 1
+        assert broll_data["room"]["game"]["turn_phase"] == "bot_tile_event"
+        assert broll_data["room"]["game"]["awaiting_bot_reply"] is True
+
+        # Premature normal ack before Bot reply is blocked (HTTP 400); skip_event works!
+        r_early_ack = await client.post(
+            f"/api/room/{room.access_token}/custom_board/action",
+            json={"visitor_token": player.token, "action": "ack"},
+            headers=_headers(client),
+        )
+        assert r_early_ack.status == 400
+
+        r_skip_ev = await client.post(
+            f"/api/room/{room.access_token}/custom_board/action",
+            json={"visitor_token": player.token, "action": "skip_event"},
+            headers=_headers(client),
+        )
+        assert r_skip_ev.status == 200
+        assert (await r_skip_ev.json())["data"]["room"]["game"]["turn_phase"] == "human_roll"
 
 
 @pytest.mark.asyncio
@@ -435,18 +493,74 @@ async def test_truth_or_dare_http_bot_persona_and_custom_deck_gating(
             headers=_headers(client),
         )
         assert r_draw.status == 200
+        draw_game = (await r_draw.json())["data"]["room"]["game"]
+        assert draw_game["awaiting_bot_reply"] is True
+        assert draw_game["can_complete"] is False
+
+        # Premature completion BEFORE Bot finishes replying is strictly blocked (HTTP 400)
+        if not room.game.bot_replied:
+            r_premature = await client.post(
+                f"/api/room/{room.access_token}/truth_or_dare/action",
+                json={"visitor_token": player.token, "action": "complete"},
+                headers=_headers(client),
+            )
+            assert r_premature.status == 400
+
         if plugin._background_tasks:
             await asyncio.gather(*list(plugin._background_tasks), return_exceptions=True)
         assert len(provider.calls) == 1
         assert "真心话" in provider.calls[0]["prompt"]
+        assert room.game.bot_replied is True
+        assert room.game.awaiting_bot_reply is False
+        assert room.game.can_complete is True
 
-        # Complete round and finish session -> unlocks truth_heart badge!
+        # Complete round now succeeds!
         r_comp = await client.post(
             f"/api/room/{room.access_token}/truth_or_dare/action",
             json={"visitor_token": player.token, "action": "complete"},
             headers=_headers(client),
         )
         assert r_comp.status == 200
+
+        # Human turn: complete blocked until player sends a normal chat message!
+        r_pick_h = await client.post(
+            f"/api/room/{room.access_token}/truth_or_dare/action",
+            json={"visitor_token": player.token, "action": "pick_target", "target": "human"},
+            headers=_headers(client),
+        )
+        assert r_pick_h.status == 200
+        r_draw_h = await client.post(
+            f"/api/room/{room.access_token}/truth_or_dare/action",
+            json={"visitor_token": player.token, "action": "choose_kind", "kind": "dare"},
+            headers=_headers(client),
+        )
+        assert r_draw_h.status == 200
+        assert (await r_draw_h.json())["data"]["room"]["game"]["can_complete"] is False
+
+        r_block_h = await client.post(
+            f"/api/room/{room.access_token}/truth_or_dare/action",
+            json={"visitor_token": player.token, "action": "complete"},
+            headers=_headers(client),
+        )
+        assert r_block_h.status == 400
+
+        # Player answers in chat -> unlocks completion immediately
+        r_ans_h = await client.post(
+            f"/api/room/{room.access_token}/chat",
+            json={"visitor_token": player.token, "text": "加油！你是最棒的搭档！"},
+            headers=_headers(client),
+        )
+        assert r_ans_h.status == 200
+        ans_game = (await r_ans_h.json())["data"]["room"]["game"]
+        assert ans_game["human_replied"] is True
+        assert ans_game["can_complete"] is True
+
+        r_comp_h = await client.post(
+            f"/api/room/{room.access_token}/truth_or_dare/action",
+            json={"visitor_token": player.token, "action": "complete"},
+            headers=_headers(client),
+        )
+        assert r_comp_h.status == 200
 
         r_fin = await client.post(
             f"/api/room/{room.access_token}/truth_or_dare/action",

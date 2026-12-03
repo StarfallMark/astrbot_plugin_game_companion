@@ -162,7 +162,8 @@ def test_privacy_invariants_for_player_and_spectator() -> None:
     assert player_snap["human_board"][0][1] == CELL_SHIP
     assert player_snap["human_board"][0][0] == CELL_HIT
     assert player_snap["human_board"][7][7] == CELL_MISS
-    # Enemy board MUST have zero CELL_SHIP (1) while unfinished!
+    # Enemy board MUST have zero CELL_SHIP (1) and NO enemy_ships list while unfinished!
+    assert "enemy_ships" not in player_snap
     assert all(
         cell != CELL_SHIP
         for row in player_snap["enemy_board"]
@@ -175,6 +176,7 @@ def test_privacy_invariants_for_player_and_spectator() -> None:
 
     # Spectator snapshot: sees NEITHER side's unhit ships while unfinished!
     spec_snap = game.snapshot(viewer_is_player=False)
+    assert "enemy_ships" not in spec_snap
     assert spec_snap["human_ships"] == []
     assert all(
         cell != CELL_SHIP
@@ -199,13 +201,20 @@ def test_privacy_invariants_for_player_and_spectator() -> None:
     assert [s["ship_id"] for s in mid_snap["enemy_ships_sunk"]] == ["submarine"]
     assert all(cell != CELL_SHIP for row in mid_snap["enemy_board"] for cell in row)
 
-    # On game finish (via resign): enemy unhit ships ARE revealed as CELL_SHIP (1)
+    # On game finish (via resign): enemy unhit ships ARE revealed as CELL_SHIP (1) and enemy_ships list!
     game.resign_human()
     end_snap = game.snapshot(viewer_is_player=False)
     assert end_snap["finished"] is True
     assert end_snap["enemy_board"][0][1] == CELL_SHIP
     assert end_snap["human_board"][0][1] == CELL_SHIP
     assert len(end_snap["human_ships"]) == 4
+    assert len(end_snap["enemy_ships"]) == 4
+    assert {s["ship_id"] for s in end_snap["enemy_ships"]} == {
+        "carrier",
+        "cruiser",
+        "destroyer",
+        "submarine",
+    }
 
 
 @pytest.mark.parametrize("difficulty", ["easy", "normal", "hard"])

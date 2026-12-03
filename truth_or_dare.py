@@ -332,6 +332,11 @@ class TruthOrDareGame:
     current_target: Literal["", "human", "bot"] = ""
     current_kind: Literal["", "truth", "dare"] = ""
     current_card: str = ""
+    prompt_id: int = 0
+    human_replied: bool = False
+    bot_replied: bool = False
+    awaiting_bot_reply: bool = False
+    bot_reply_error: str = ""
     spin_result: dict[str, Any] | None = None
     completed_human: int = 0
     completed_bot: int = 0
@@ -354,6 +359,69 @@ class TruthOrDareGame:
     def finished(self) -> bool:
         return self.phase == "finished"
 
+    @property
+    def can_complete(self) -> bool:
+        if self.finished or self.phase != "reveal" or not self.current_card:
+            return False
+        if self.current_target == "human":
+            return self.human_replied
+        if self.current_target == "bot":
+            return self.bot_replied
+        return False
+
+    @property
+    def complete_block_reason(self) -> str:
+        if self.finished:
+            return "本局真心话大冒险已经结束"
+        if self.phase != "reveal" or not self.current_card:
+            return "当前没有进行中的题目"
+        if self.current_target == "human" and not self.human_replied:
+            return "请先在右侧聊天室发送你的回答或打卡内容，再点击「完成打卡」（也可选择换一题或跳过）"
+        if self.current_target == "bot" and not self.bot_replied:
+            if self.awaiting_bot_reply:
+                return "请等待搭档在右侧聊天室回应本轮题目后再打卡（也可先换一题或跳过）"
+            return "搭档尚未回应本轮题目，可在右侧聊天室提醒一下，或选择换一题 / 跳过"
+        return ""
+
+    def _reset_prompt_gate(self, *, awaiting_bot: bool = False) -> None:
+        self.human_replied = False
+        self.bot_replied = False
+        self.awaiting_bot_reply = bool(awaiting_bot)
+        self.bot_reply_error = ""
+
+    def mark_human_replied(self, prompt_id: int | None = None) -> bool:
+        """Record that the seated player sent a chat response for the active prompt."""
+        if self.finished or self.phase != "reveal" or self.current_target != "human":
+            return False
+        if prompt_id is not None and int(prompt_id) != self.prompt_id:
+            return False
+        self.human_replied = True
+        return True
+
+    def mark_bot_replied(self, prompt_id: int | None = None) -> bool:
+        """Record that Bot posted a response (accept or decline) for the active prompt."""
+        if self.finished or self.phase != "reveal" or self.current_target != "bot":
+            return False
+        if prompt_id is not None and int(prompt_id) != self.prompt_id:
+            return False
+        self.bot_replied = True
+        self.awaiting_bot_reply = False
+        self.bot_reply_error = ""
+        return True
+
+    def mark_bot_reply_failed(
+        self, prompt_id: int | None = None, reason: str = ""
+    ) -> bool:
+        """Clear waiting state when Bot's auto-reply fails or times out."""
+        if self.finished or self.phase != "reveal" or self.current_target != "bot":
+            return False
+        if prompt_id is not None and int(prompt_id) != self.prompt_id:
+            return False
+        self.awaiting_bot_reply = False
+        if not self.bot_replied:
+            self.bot_reply_error = str(reason or "搭档暂时没能发出回应")[:120]
+        return True
+
     def set_tier(
         self,
         tier: str,
@@ -368,9 +436,11 @@ class TruthOrDareGame:
             self._load_custom_cards(custom_cards)
         self.tier = norm_tier
         if self.phase == "reveal":
+            self.prompt_id += 1
             self.phase = "choose"
             self.current_kind = ""
             self.current_card = ""
+            self._reset_prompt_gate(awaiting_bot=False)
         return self.snapshot()
 
     def spin(
@@ -400,6 +470,7 @@ class TruthOrDareGame:
         self.current_target = target
         self.current_kind = ""
         self.current_card = ""
+        self._reset_prompt_gate(awaiting_bot=False)
         self.phase = "choose"
         self.spin_result = {
             "actor": str(actor or "human"),
@@ -420,6 +491,7 @@ class TruthOrDareGame:
         self.current_target = norm_target
         self.current_kind = ""
         self.current_card = ""
+        self._reset_prompt_gate(awaiting_bot=False)
         self.phase = "choose"
         self.spin_result = {
             "actor": "human",
@@ -441,15 +513,19 @@ class TruthOrDareGame:
         norm_kind = normalize_kind(kind)
         card = self._draw_card(norm_kind)
         self.round_number += 1
+        self.prompt_id += 1
         self.current_kind = norm_kind
         self.current_card = card
+        self._reset_prompt_gate(awaiting_bot=(self.current_target == "bot"))
         self.phase = "reveal"
         return {
             "round_number": self.round_number,
+            "prompt_id": self.prompt_id,
             "tier": self.tier,
             "target": self.current_target,
             "kind": norm_kind,
             "card": card,
+            "awaiting_bot_reply": self.awaiting_bot_reply,
         }
 
     def reroll(self) -> dict[str, Any]:
@@ -459,14 +535,18 @@ class TruthOrDareGame:
         if self.phase != "reveal" or not self.current_kind:
             raise ValueError("当前没有可以更换的题目")
         new_card = self._draw_card(self.current_kind, exclude=self.current_card)
+        self.prompt_id += 1
         self.current_card = new_card
+        self._reset_prompt_gate(awaiting_bot=(self.current_target == "bot"))
         return {
             "round_number": self.round_number,
+            "prompt_id": self.prompt_id,
             "tier": self.tier,
             "target": self.current_target,
             "kind": self.current_kind,
             "card": new_card,
             "rerolled": True,
+            "awaiting_bot_reply": self.awaiting_bot_reply,
         }
 
     def complete_round(self, *, skipped: bool = False) -> dict[str, Any]:
@@ -475,6 +555,8 @@ class TruthOrDareGame:
             raise ValueError("本局真心话大冒险已经结束")
         if self.phase != "reveal" or not self.current_card:
             raise ValueError("当前没有进行中的题目")
+        if not skipped and not self.can_complete:
+            raise ValueError(self.complete_block_reason)
 
         if skipped:
             self.skipped += 1
@@ -485,6 +567,7 @@ class TruthOrDareGame:
 
         entry: dict[str, Any] = {
             "round_number": self.round_number,
+            "prompt_id": self.prompt_id,
             "tier": self.tier,
             "target": self.current_target,
             "kind": self.current_kind,
@@ -495,10 +578,12 @@ class TruthOrDareGame:
         self.history.append(entry)
         del self.history[:-80]
 
+        self.prompt_id += 1
         self.phase = "spin"
         self.current_target = ""
         self.current_kind = ""
         self.current_card = ""
+        self._reset_prompt_gate(awaiting_bot=False)
         self.spin_result = None
         return dict(entry)
 
@@ -506,10 +591,12 @@ class TruthOrDareGame:
         """Conclude the Truth or Dare session and compute final scoreboard result."""
         if self.finished:
             return self.snapshot()
+        self.prompt_id += 1
         self.phase = "finished"
         self.current_target = ""
         self.current_kind = ""
         self.current_card = ""
+        self._reset_prompt_gate(awaiting_bot=False)
         self.spin_result = None
         if self.completed_human > self.completed_bot:
             self.winner = "human"
@@ -525,12 +612,14 @@ class TruthOrDareGame:
     def resign_human(self) -> None:
         if self.finished:
             raise ValueError("本局真心话大冒险已经结束")
+        self.prompt_id += 1
         self.phase = "finished"
         self.winner = "bot"
         self.draw = False
         self.current_target = ""
         self.current_kind = ""
         self.current_card = ""
+        self._reset_prompt_gate(awaiting_bot=False)
         self.spin_result = None
 
     def snapshot(self) -> dict[str, Any]:
@@ -540,6 +629,7 @@ class TruthOrDareGame:
             "tier": self.tier,
             "tier_label": TIER_LABELS[self.tier],
             "round_number": self.round_number,
+            "prompt_id": self.prompt_id,
             "winner": self.winner,
             "draw": self.draw,
             "finished": self.finished,
@@ -547,6 +637,12 @@ class TruthOrDareGame:
             "current_target": self.current_target,
             "current_kind": self.current_kind,
             "current_card": self.current_card,
+            "human_replied": self.human_replied,
+            "bot_replied": self.bot_replied,
+            "awaiting_bot_reply": self.awaiting_bot_reply,
+            "bot_reply_error": self.bot_reply_error,
+            "can_complete": self.can_complete,
+            "complete_block_reason": self.complete_block_reason,
             "spin_result": dict(self.spin_result) if self.spin_result else None,
             "completed_human": self.completed_human,
             "completed_bot": self.completed_bot,

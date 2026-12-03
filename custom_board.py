@@ -22,6 +22,13 @@ except ImportError:  # pragma: no cover - standalone fallback
 
 BoardActor = Literal["human", "bot"]
 BoardPhase = Literal["playing", "finished"]
+BoardTurnPhase = Literal[
+    "human_roll",
+    "human_tile_event",
+    "bot_roll",
+    "bot_tile_event",
+    "finished",
+]
 CellEffect = Literal["none", "forward", "back", "bonus_roll", "skip", "prompt"]
 
 MIN_BOARD_SIZE = 16
@@ -281,6 +288,7 @@ class CustomBoardGame:
     template_name: str = "温馨日常模板"
     cells: list[dict[str, Any]] = field(default_factory=list)
     turn: BoardActor = "human"
+    turn_phase: BoardTurnPhase = "human_roll"
     human_pos: int = 0
     bot_pos: int = 0
     human_skip: bool = False
@@ -288,6 +296,11 @@ class CustomBoardGame:
     phase: BoardPhase = "playing"
     winner: str = ""
     consecutive_bonus_rolls: int = 0
+    event_id: int = 0
+    prompt_replied: bool = False
+    awaiting_bot_reply: bool = False
+    bot_reply_error: str = ""
+    _next_turn_after_event: BoardActor = "bot"
     last_event: dict[str, Any] | None = None
     pending_prompt: dict[str, Any] | None = None
     history: list[dict[str, Any]] = field(default_factory=list)
@@ -309,6 +322,60 @@ class CustomBoardGame:
     @property
     def board_size(self) -> int:
         return len(self.cells)
+
+    @property
+    def can_ack(self) -> bool:
+        if self.finished:
+            return False
+        if self.turn_phase == "human_tile_event":
+            return True
+        if self.turn_phase == "bot_tile_event":
+            return self.prompt_replied
+        return False
+
+    @property
+    def ack_block_reason(self) -> str:
+        if self.finished:
+            return "本局自定义冒险棋已经结束"
+        if self.turn_phase not in {"human_tile_event", "bot_tile_event"}:
+            return "当前没有需要确认的格子互动事件"
+        if self.turn_phase == "bot_tile_event" and not self.prompt_replied:
+            if self.awaiting_bot_reply:
+                return "请等待搭档在右侧聊天室回应此格事件后再继续（也可点击跳过）"
+            return "搭档尚未回应此格事件，可在右侧提醒一下，或点击跳过继续"
+        return ""
+
+    def mark_prompt_replied(
+        self, event_id: int | None = None, *, actor: BoardActor | None = None
+    ) -> bool:
+        """Record a chat reply for the active tile prompt event."""
+        if self.finished or self.turn_phase not in {"human_tile_event", "bot_tile_event"}:
+            return False
+        expected_actor: BoardActor = (
+            "human" if self.turn_phase == "human_tile_event" else "bot"
+        )
+        if actor is not None and actor != expected_actor:
+            return False
+        if event_id is not None and int(event_id) != self.event_id:
+            return False
+        self.prompt_replied = True
+        if expected_actor == "bot":
+            self.awaiting_bot_reply = False
+            self.bot_reply_error = ""
+        return True
+
+    def mark_bot_reply_failed(
+        self, event_id: int | None = None, reason: str = ""
+    ) -> bool:
+        """Clear Bot waiting indicator if auto-response failed or timed out."""
+        if self.finished or self.turn_phase != "bot_tile_event":
+            return False
+        if event_id is not None and int(event_id) != self.event_id:
+            return False
+        self.awaiting_bot_reply = False
+        if not self.prompt_replied:
+            self.bot_reply_error = str(reason or "搭档暂时没能发出回应")[:120]
+        return True
 
     def apply_preset(self, preset_id: str) -> dict[str, Any]:
         """Switch to a built-in preset and reset board progress."""
@@ -366,9 +433,51 @@ class CustomBoardGame:
             self.preset_id = "custom"
         return dict(updated)
 
-    def ack_event(self) -> None:
-        """Clear the active prompt banner after acknowledgement."""
+    def ack_event(self, *, skipped: bool = False) -> dict[str, Any]:
+        """Resolve the active tile prompt event and advance to the next turn phase."""
+        if self.finished:
+            raise ValueError("本局自定义冒险棋已经结束")
+        if self.turn_phase not in {"human_tile_event", "bot_tile_event"}:
+            self.pending_prompt = None
+            return {
+                "acked": False,
+                "skipped": bool(skipped),
+                "skipped_opponent": False,
+                "next_turn": self.turn,
+                "turn_phase": self.turn_phase,
+            }
+        if not skipped and not self.can_ack:
+            raise ValueError(self.ack_block_reason)
+
+        resolved_actor: BoardActor = (
+            "human" if self.turn_phase == "human_tile_event" else "bot"
+        )
+        target: BoardActor = self._next_turn_after_event
+        skipped_opponent = False
+        if target == "human" and self.human_skip:
+            self.human_skip = False
+            target = "bot"
+            skipped_opponent = True
+        elif target == "bot" and self.bot_skip:
+            self.bot_skip = False
+            target = "human"
+            skipped_opponent = True
+
+        self.event_id += 1
         self.pending_prompt = None
+        self.prompt_replied = False
+        self.awaiting_bot_reply = False
+        self.bot_reply_error = ""
+        self.turn = target
+        self.turn_phase = "bot_roll" if target == "bot" else "human_roll"
+        return {
+            "acked": True,
+            "actor": resolved_actor,
+            "skipped": bool(skipped),
+            "skipped_opponent": skipped_opponent,
+            "next_turn": self.turn,
+            "turn_phase": self.turn_phase,
+        }
 
     def export_template(self) -> dict[str, Any]:
         """Export current board configuration as a clean shareable JSON dict."""
@@ -386,16 +495,24 @@ class CustomBoardGame:
         *,
         value: int | None = None,
     ) -> dict[str, Any]:
-        """Roll 1d6, advance token, resolve cell effect, and update turn order."""
+        """Roll 1d6, advance token, resolve cell effect, and update turn phase."""
         if self.finished:
             raise ValueError("本局自定义冒险棋已经结束")
         if actor not in {"human", "bot"}:
             raise ValueError("无效的行动方")
-        if actor != self.turn:
+        if self.turn_phase in {"human_tile_event", "bot_tile_event"}:
+            raise ValueError("请先完成或跳过当前格子的互动事件再掷骰")
+        expected_phase: BoardTurnPhase = (
+            "human_roll" if actor == "human" else "bot_roll"
+        )
+        if actor != self.turn or self.turn_phase != expected_phase:
             raise ValueError("现在还没有轮到这一方行动")
 
         now = time.time()
         self.pending_prompt = None
+        self.prompt_replied = False
+        self.awaiting_bot_reply = False
+        self.bot_reply_error = ""
         last_idx = len(self.cells) - 1
 
         # Safety guard if current actor still has a pending skip flag.
@@ -407,6 +524,7 @@ class CustomBoardGame:
                 self.bot_skip = False
                 pos = self.bot_pos
             self.turn = "bot" if actor == "human" else "human"
+            self.turn_phase = "bot_roll" if self.turn == "bot" else "human_roll"
             self.consecutive_bonus_rolls = 0
             cell = self.cells[pos]
             event: dict[str, Any] = {
@@ -424,6 +542,7 @@ class CustomBoardGame:
                 "skipped_opponent": False,
                 "prompt": None,
                 "next_turn": self.turn,
+                "turn_phase": self.turn_phase,
                 "finished": False,
                 "winner": "",
                 "at": now,
@@ -460,11 +579,14 @@ class CustomBoardGame:
                 else:
                     self.bot_skip = True
             elif effect == "prompt":
+                self.event_id += 1
                 prompt_payload = {
+                    "event_id": self.event_id,
                     "actor": actor,
                     "cell_index": final_pos,
                     "title": cell["title"],
                     "text": cell["text"],
+                    "effect": "prompt",
                 }
                 self.pending_prompt = prompt_payload
 
@@ -474,16 +596,29 @@ class CustomBoardGame:
             self.bot_pos = final_pos
 
         skipped_opponent = False
+        opponent: BoardActor = "bot" if actor == "human" else "human"
         if final_pos >= last_idx:
             self.phase = "finished"
+            self.turn_phase = "finished"
             self.winner = actor
             self.consecutive_bonus_rolls = 0
+            self.pending_prompt = None
+        elif prompt_payload is not None:
+            self.consecutive_bonus_rolls = 0
+            self.turn = actor
+            self._next_turn_after_event = opponent
+            self.turn_phase = (
+                "human_tile_event" if actor == "human" else "bot_tile_event"
+            )
+            self.prompt_replied = False
+            self.awaiting_bot_reply = actor == "bot"
+            self.bot_reply_error = ""
         elif bonus_roll_granted:
             self.consecutive_bonus_rolls += 1
             self.turn = actor
+            self.turn_phase = "human_roll" if actor == "human" else "bot_roll"
         else:
             self.consecutive_bonus_rolls = 0
-            opponent: BoardActor = "bot" if actor == "human" else "human"
             if opponent == "human" and self.human_skip:
                 self.human_skip = False
                 skipped_opponent = True
@@ -494,6 +629,7 @@ class CustomBoardGame:
                 self.turn = actor
             else:
                 self.turn = opponent
+            self.turn_phase = "human_roll" if self.turn == "human" else "bot_roll"
 
         event = {
             "actor": actor,
@@ -510,6 +646,7 @@ class CustomBoardGame:
             "skipped_opponent": skipped_opponent,
             "prompt": dict(prompt_payload) if prompt_payload else None,
             "next_turn": self.turn,
+            "turn_phase": self.turn_phase,
             "finished": self.finished,
             "winner": self.winner,
             "at": now,
@@ -522,8 +659,13 @@ class CustomBoardGame:
         if self.finished:
             raise ValueError("本局自定义冒险棋已经结束")
         self.phase = "finished"
+        self.turn_phase = "finished"
         self.winner = "bot"
+        self.event_id += 1
         self.pending_prompt = None
+        self.prompt_replied = False
+        self.awaiting_bot_reply = False
+        self.bot_reply_error = ""
         event: dict[str, Any] = {
             "actor": "human",
             "roll": 0,
@@ -539,6 +681,7 @@ class CustomBoardGame:
             "skipped_opponent": False,
             "prompt": None,
             "next_turn": self.turn,
+            "turn_phase": self.turn_phase,
             "finished": True,
             "winner": "bot",
             "at": time.time(),
@@ -551,6 +694,7 @@ class CustomBoardGame:
             "kind": "custom_board",
             "phase": self.phase,
             "turn": self.turn,
+            "turn_phase": self.turn_phase,
             "winner": self.winner,
             "draw": self.draw,
             "finished": self.finished,
@@ -564,6 +708,12 @@ class CustomBoardGame:
             "bot_pos": self.bot_pos,
             "human_skip": self.human_skip,
             "bot_skip": self.bot_skip,
+            "event_id": self.event_id,
+            "prompt_replied": self.prompt_replied,
+            "awaiting_bot_reply": self.awaiting_bot_reply,
+            "bot_reply_error": self.bot_reply_error,
+            "can_ack": self.can_ack,
+            "ack_block_reason": self.ack_block_reason,
             "last_event": dict(self.last_event) if self.last_event else None,
             "pending_prompt": (
                 dict(self.pending_prompt) if self.pending_prompt else None
@@ -575,6 +725,7 @@ class CustomBoardGame:
 
     def _reset_match_state(self) -> None:
         self.turn = "human"
+        self.turn_phase = "human_roll"
         self.human_pos = 0
         self.bot_pos = 0
         self.human_skip = False
@@ -582,6 +733,11 @@ class CustomBoardGame:
         self.phase = "playing"
         self.winner = ""
         self.consecutive_bonus_rolls = 0
+        self.event_id += 1
+        self.prompt_replied = False
+        self.awaiting_bot_reply = False
+        self.bot_reply_error = ""
+        self._next_turn_after_event = "bot"
         self.last_event = None
         self.pending_prompt = None
         self.history.clear()

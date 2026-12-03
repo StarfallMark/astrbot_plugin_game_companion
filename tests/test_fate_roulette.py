@@ -194,3 +194,42 @@ def test_resign_and_kill_finishes_match() -> None:
     g2.resign_human()
     assert g2.finished is True
     assert g2.winner == "bot"
+
+
+def test_action_seq_and_privacy_safe_state_after_for_staged_replay() -> None:
+    game = FateRouletteGame(
+        starting_hp=4,
+        first_actor="bot",
+        _chamber=["live", "blank", "live"],
+        human_items=["medkit"],
+        bot_items=["magnifier", "overload"],
+    )
+    assert game.snapshot()["action_seq"] == 0
+
+    ev1 = game.use_item("bot", 0)  # magnifier
+    assert ev1["seq"] == 1
+    assert "shell" not in ev1
+    assert "state_after" in ev1
+    assert "_chamber" not in ev1["state_after"]
+    assert "peeked_shell" not in ev1["state_after"]
+    assert len(ev1["state_after"]["bot_items"]) == 1
+    assert ev1["state_after"]["shells_remaining"] == 3
+
+    ev2 = game.use_item("bot", 0)  # overload
+    assert ev2["seq"] == 2
+    assert ev2["state_after"]["overloaded"] is True
+    assert len(ev2["state_after"]["bot_items"]) == 0
+
+    ev3 = game.shoot("bot", "opponent")
+    assert ev3["seq"] == 3
+    assert ev3["damage"] == 2
+    assert ev3["state_after"]["human_hp"] == 2
+    assert ev3["state_after"]["overloaded"] is False
+    assert ev3["state_after"]["shells_remaining"] == 2
+    assert ev3["state_after"]["live_remaining"] == 1
+    assert ev3["state_after"]["blank_remaining"] == 1
+    assert ev3["state_after"]["turn"] == "human"
+
+    snap = game.snapshot(viewer_is_player=True)
+    assert snap["action_seq"] == 3
+    assert [item["seq"] for item in snap["history"]] == [1, 2, 3]

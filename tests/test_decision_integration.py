@@ -422,3 +422,105 @@ async def test_turtle_soup_give_up_no_duplicate_dry_bubble_and_health_and_secret
         assert "烧脑" in str(bot_msgs_after[-1]["content"])
         assert room.game.finished is True
     await dc.close()
+
+
+@pytest.mark.asyncio
+async def test_turtle_soup_decision_hardening_unmarked_routing_no_spurious_facts_and_coverage_guard(
+    tmp_path: Path,
+) -> None:
+    spy_llm = _SpyProvider()
+
+    def handler(method: str, spec: Any, state: Any):
+        last_line = str(state).splitlines()[-1] if str(state) else ""
+        if method == "choose" and isinstance(spec, Mapping) and "question" in spec:
+            if "盲人" in last_line:
+                return NormalizedDecisionAnswer("choice", "question", 0.88, 0.88)
+            return NormalizedDecisionAnswer("choice", "chat", 0.90, 0.90)
+        if method == "ask" and "is_compound" in spec:
+            # Verdict is "no", yet kf_0 accidentally returns True -> MUST be stripped!
+            if "盲人" in last_line:
+                return {
+                    "is_compound": NormalizedDecisionAnswer("noul", False, 0.92, 0.04),
+                    "verdict": NormalizedDecisionAnswer("choice", "no", 0.91, 0.91),
+                    "kf_0": NormalizedDecisionAnswer("noul", True, 0.70, 0.85),
+                    "kf_1": NormalizedDecisionAnswer("noul", False, 0.9, 0.05),
+                    "kf_2": NormalizedDecisionAnswer("noul", False, 0.9, 0.05),
+                }
+            return {
+                "is_compound": NormalizedDecisionAnswer("noul", False, 0.95, 0.02),
+                "verdict": NormalizedDecisionAnswer("choice", "yes", 0.94, 0.94),
+                "kf_0": NormalizedDecisionAnswer("noul", True, 0.90, 0.95),
+                "kf_1": NormalizedDecisionAnswer("noul", False, 0.9, 0.05),
+                "kf_2": NormalizedDecisionAnswer("noul", False, 0.9, 0.05),
+            }
+        if method == "ask" and "solved" in spec and "kf_0" in spec:
+            # Contradictory decision: solved=True with 0/3 matched facts -> MUST fall back to Main LLM!
+            assert "此前已确认线索" in str(state)
+            return {
+                "solved": NormalizedDecisionAnswer("noul", True, 0.50, 0.75),
+                "kf_0": NormalizedDecisionAnswer("noul", False, 0.80, 0.10),
+                "kf_1": NormalizedDecisionAnswer("noul", False, 0.80, 0.10),
+                "kf_2": NormalizedDecisionAnswer("noul", False, 0.80, 0.10),
+            }
+        raise AssertionError(f"Unexpected decision call: {method} {spec}")
+
+    fake_dc = _FakeDecisionClient(handler)
+    plugin = _make_plugin(tmp_path, provider=spy_llm, decision_client=fake_dc)
+    room = await plugin.manager.create_room(
+        source="private",
+        session_id="aiocqhttp:private:80099",
+        platform="aiocqhttp",
+        group_id="",
+        creator_qq="80099",
+        creator_name="推理玩家",
+        admin_room=False,
+        game_type="turtle_soup",
+        difficulty="normal",
+        bot_name="星璃",
+    )
+    player = await plugin.manager.join(room)
+    await plugin.manager.bind_visitor_identity(
+        session_id=room.session_id,
+        identity_token=player.binding_token,
+        qq="80099",
+        display_name="推理玩家",
+    )
+    await plugin.manager.claim_and_start(room, player.token, "")
+    assert isinstance(room.game, TurtleSoupGame)
+    await plugin.manager.complete_turtle_soup_generation(room, room.game, _sample_puzzle())
+    if plugin._background_tasks:
+        await asyncio.gather(*list(plugin._background_tasks), return_exceptions=True)
+    spy_llm.calls.clear()
+    spy_llm.responses = ['{"solved":false,"coverage":0.3,"matched_facts":[0]}']
+
+    # 1. Unmarked statement without ?/吗 routed via DecisionClient (0 Main LLM tokens!)
+    #    AND spurious kf_0 on verdict="no" is stripped!
+    res1 = await plugin.submit_room_chat(
+        room, "我觉得老板是盲人", visitor_token=player.token
+    )
+    assert res1["action"] == "soup_question"
+    assert "否" in res1["reply"]
+    assert room.game.discovered_facts == set()
+    assert room.game.entries[-1].response == "否"
+    assert len(spy_llm.calls) == 0
+
+    # 2. Regular question with verdict="yes" returns warm 0-token reply & records judge_backend="decision"
+    player.last_chat_at = 0.0
+    res2 = await plugin.submit_turtle_soup_question(
+        room, "空椅子是报平安用的吗？", source="web", visitor_token=player.token
+    )
+    assert res2["verdict"] == "yes"
+    assert res2["verdict_label"] == "是"
+    assert res2["judge_backend"] == "decision"
+    assert "是" in res2["reply"]
+    assert room.game.discovered_facts == {0}
+    assert room.game.entries[-1].response == "是"
+    assert len(spy_llm.calls) == 0
+
+    # 3. Contradictory DecisionClient answer (solved=True, 0/3 matched) falls back to Main LLM!
+    res3 = await plugin.submit_turtle_soup_answer(
+        room, "瞎猜一个随便的故事", source="web", visitor_token=player.token
+    )
+    assert res3["solved"] is False
+    assert res3["judge_backend"] == "llm"
+    assert len(spy_llm.calls) == 1

@@ -145,3 +145,70 @@ def test_snapshot_shape_and_resign() -> None:
     assert game.finished is True
     assert game.coop_won is False
     assert game.winner == "failed"
+
+
+def test_choreography_last_turn_events_live_bot_preview_and_intent_detail() -> None:
+    game = BossRaidGame(difficulty="normal")
+    game.boss_intent = {"kind": "attack_human", "label": "暗雾重拳", "value": 10, "target": "human"}
+    game.human_hp = 22
+    game.human_block = 0
+    game.boss_block = 4
+    game.hand = [
+        CARD_CATALOG["jade_ward"],
+        CARD_CATALOG["gale_combo"],
+    ]
+
+    # Live preview initially sees unblocked lethal pressure -> Bot plans 翡翠守护!
+    snap0 = game.snapshot()
+    assert snap0["bond_max"] == BOND_MAX
+    assert snap0["synergy_ready"] is False
+    assert snap0["bot_preview"]["skill"] == "翡翠守护"
+    assert snap0["intent_detail"]["human_incoming"] == 10
+    assert snap0["intent_detail"]["human_unblocked"] == 10
+    assert snap0["event_seq"] == 0
+
+    # Play jade_ward (+7 block to human) -> human_unblocked drops to 3, Bot preview shifts dynamically!
+    ev1 = game.play_card(0, target="human")
+    assert ev1["seq"] == 1
+    assert "护盾" in ev1["summary"]
+    snap1 = game.snapshot()
+    assert snap1["event_seq"] == 1
+    assert snap1["intent_detail"]["human_unblocked"] == 3
+    assert snap1["bot_preview"]["skill"] != "翡翠守护"
+
+    # Play 2-hit gale_combo against boss with 4 block -> breaks shield and logs hits=[6, 6]
+    ev2 = game.play_card(0, target="boss")
+    assert ev2["hits"] == [6, 6]
+    assert ev2["block_absorbed"] == 4
+    assert ev2["shield_broken"] is True
+    snap2 = game.snapshot()
+    assert snap2["event_seq"] == 2
+    assert snap2["last_turn_events"][0]["step"] == "human_card"
+    assert snap2["last_turn_events"][0]["shield_broken"] is True
+
+    # End turn -> choreography has beat 0 (bot_skill) and beat 1 (boss_action),
+    # with state_after captured BEFORE next-turn block reset!
+    end_res = game.end_turn()
+    assert end_res["seq"] == 3
+    snap3 = game.snapshot()
+    assert snap3["event_seq"] == 3
+    beats = snap3["last_turn_events"]
+    assert len(beats) == 2
+    assert beats[0]["step"] == "bot_skill"
+    assert beats[1]["step"] == "boss_action"
+    assert beats[1]["human_blocked"] == 7
+    assert beats[1]["human_hp_damage"] == 3
+    assert beats[1]["human_shield_broken"] is True
+    assert beats[1]["state_after"]["human_hp"] == 19
+    assert snap3["human"]["block"] == 0
+    assert all(item.get("summary") for item in snap3["history"])
+
+    # Bond gauge full -> synergy_ready=True and bot_preview shows ultimate!
+    game.bond_gauge = BOND_MAX
+    snap_ult = game.snapshot()
+    assert snap_ult["synergy_ready"] is True
+    assert snap_ult["bot_preview"]["kind"] == "ultimate"
+    assert snap_ult["bot_preview"]["bond_ready"] is True
+    ult_res = game.end_turn()
+    assert ult_res["events"][0]["step"] == "bot_ultimate"
+    assert ult_res["events"][0]["bond_unleashed"] is True
