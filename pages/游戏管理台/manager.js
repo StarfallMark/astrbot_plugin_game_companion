@@ -106,6 +106,10 @@
   let themeTransitionTimer = 0;
   let confirmResolver = null;
   let isFetchingRooms = false;
+  let isInstallingEngine = false;
+  let isInstallingCloudflared = false;
+  let lastEngineInstallError = "";
+  let lastCloudflaredInstallError = "";
   let hasLoadedRoomsOnce = false;
   let perfServerApplied = false;
   let latencySamples = [];
@@ -281,7 +285,10 @@
     toastText.textContent = message;
     toast.hidden = false;
     icons();
-    toastTimer = window.setTimeout(() => { toast.hidden = true; }, 2800);
+    toastTimer = window.setTimeout(
+      () => { toast.hidden = true; },
+      tone === "error" ? 5500 : 2800,
+    );
   }
 
   async function copyText(text, successMessage) {
@@ -1209,13 +1216,16 @@
     );
 
     const engineReady = Boolean(xiangqiEngine.available);
-    const engineText = engineReady
+    const engineErr = xiangqiEngine.error || lastEngineInstallError;
+    const engineText = isInstallingEngine
+      ? "Pikafish 安装中"
+      : engineReady
       ? `Pikafish ${xiangqiEngine.running ? "运行中" : "已就绪"}`
       : "Pikafish 未安装";
     const engineChip = createText(
       "span",
       engineText,
-      `mini-status-chip ${engineReady ? "online" : xiangqiEngine.error ? "error" : "warn"}`.trim(),
+      `mini-status-chip ${isInstallingEngine ? "warn" : engineReady ? "online" : engineErr ? "error" : "warn"}`.trim(),
     );
 
     emptyReadiness.append(tunnelChip, engineChip);
@@ -1288,7 +1298,16 @@
     const action = document.getElementById("cloudflaredAction");
     if (!badge || !detail || !action) return;
 
-    if (data.installed) {
+    if (data.installed) lastCloudflaredInstallError = "";
+    const errMsg = data.error || lastCloudflaredInstallError;
+
+    if (isInstallingCloudflared) {
+      badge.textContent = "下载中";
+      badge.className = "service-badge warn";
+      detail.textContent = "正在下载并校验 cloudflared 发行包，请稍候…";
+      detail.title = detail.textContent;
+      detail.className = "engine-detail is-busy";
+    } else if (data.installed) {
       badge.textContent = data.running ? "运行中" : "已安装";
       badge.className = "service-badge online";
       const source = {
@@ -1299,17 +1318,22 @@
       }[data.source] || "已发现";
       detail.textContent = `${source} · ${data.path || data.platform || ""}`;
       detail.title = detail.textContent;
+      detail.className = "engine-detail";
     } else {
       badge.textContent = "未安装";
-      badge.className = data.error ? "service-badge error" : "service-badge warn";
-      detail.textContent = data.error || `适用版本：${data.platform || "自动检测"}`;
+      badge.className = errMsg ? "service-badge error" : "service-badge warn";
+      detail.textContent = errMsg || `适用版本：${data.platform || "自动检测"}`;
       detail.title = detail.textContent;
+      detail.className = errMsg ? "engine-detail is-error" : "engine-detail";
     }
     if (meta) {
       meta.textContent = `平台：${data.platform || "自动检测"}`;
+      meta.title = meta.textContent;
     }
-    action.disabled = !data.allow_download || Boolean(data.configured_path);
-    action.title = data.configured_path
+    action.disabled = isInstallingCloudflared || !data.allow_download || Boolean(data.configured_path);
+    action.title = isInstallingCloudflared
+      ? "正在下载 cloudflared，请稍候"
+      : data.configured_path
       ? "当前使用手动配置的 cloudflared 路径"
       : (data.allow_download ? "从 Cloudflare 官方发行版下载" : "插件配置已禁止下载");
   }
@@ -1324,12 +1348,27 @@
     const platformTag = document.getElementById("enginePlatformTag");
     const summaryChip = document.getElementById("engineSummaryChip");
 
-    if (xiangqiEngine.available) {
+    if (xiangqiEngine.available) lastEngineInstallError = "";
+    const errMsg = xiangqiEngine.error || lastEngineInstallError;
+
+    if (isInstallingEngine) {
+      badge.textContent = "安装中";
+      badge.className = "service-badge warn";
+      detail.textContent = "正在下载并校验 Pikafish 发行包（约 53 MB），请稍候…";
+      detail.title = detail.textContent;
+      detail.className = "engine-detail is-busy";
+      if (versionTag) versionTag.textContent = "正在安装";
+      if (summaryChip) {
+        summaryChip.textContent = "Pikafish · 安装中";
+        summaryChip.className = "mini-status-chip warn";
+      }
+    } else if (xiangqiEngine.available) {
       badge.textContent = xiangqiEngine.running ? "运行中" : "已安装";
       badge.className = "service-badge online";
       const version = xiangqiEngine.version || "版本未知";
       detail.textContent = `${version} · ${xiangqiEngine.path || xiangqiEngine.platform || ""}`;
       detail.title = detail.textContent;
+      detail.className = "engine-detail";
       if (versionTag) versionTag.textContent = `版本 ${version}`;
       if (summaryChip) {
         summaryChip.textContent = `Pikafish · ${xiangqiEngine.running ? "运行中" : "已安装"}`;
@@ -1337,13 +1376,14 @@
       }
     } else {
       badge.textContent = "未安装";
-      badge.className = xiangqiEngine.error ? "service-badge error" : "service-badge warn";
-      detail.textContent = xiangqiEngine.error || `适用版本：${xiangqiEngine.platform || "自动检测"}`;
+      badge.className = errMsg ? "service-badge error" : "service-badge warn";
+      detail.textContent = errMsg || `适用版本：${xiangqiEngine.platform || "自动检测"}`;
       detail.title = detail.textContent;
+      detail.className = errMsg ? "engine-detail is-error" : "engine-detail";
       if (versionTag) versionTag.textContent = "尚未安装";
       if (summaryChip) {
         summaryChip.textContent = "Pikafish · 未安装";
-        summaryChip.className = `mini-status-chip ${xiangqiEngine.error ? "error" : "warn"}`;
+        summaryChip.className = `mini-status-chip ${errMsg ? "error" : "warn"}`;
       }
     }
 
@@ -1358,10 +1398,13 @@
     }
     if (platformTag) {
       platformTag.textContent = `平台：${xiangqiEngine.platform || "自动检测"}`;
+      platformTag.title = platformTag.textContent;
     }
 
-    action.disabled = !xiangqiEngine.allow_download || xiangqiEngine.configured;
-    action.title = xiangqiEngine.configured
+    action.disabled = isInstallingEngine || !xiangqiEngine.allow_download || xiangqiEngine.configured;
+    action.title = isInstallingEngine
+      ? "正在下载并校验 Pikafish 发行包，请稍候"
+      : xiangqiEngine.configured
       ? "当前使用插件配置中指定的引擎"
       : (xiangqiEngine.allow_download ? "从 Pikafish 官方发行版安装或更新" : "插件配置已禁止下载");
     renderReadinessPills();
@@ -1574,48 +1617,60 @@
   }
 
   async function installEngine() {
+    if (isInstallingEngine) return;
     if (!await confirmAction({
       title: "安装中国象棋引擎",
-      message: "将通过已配置的代理下载 Pikafish 官方发行包，校验后安装到插件数据目录。",
+      message: "将通过已配置的代理下载 Pikafish 官方发行包（约 53 MB，自动匹配当前平台架构），校验后安装到插件数据目录。",
       label: "开始安装",
     })) return;
     const action = document.getElementById("engineAction");
+    isInstallingEngine = true;
+    lastEngineInstallError = "";
     action.disabled = true;
     action.classList.add("is-loading");
     action.querySelector("span").textContent = "正在安装";
+    renderEngine({ xiangqi_engine: xiangqiEngine });
     try {
       await endpoint("POST", "xiangqi/install");
       showToast("Pikafish 已安装并通过启动检查", "success");
-      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "引擎安装失败", "error");
+      lastEngineInstallError = error?.message || "引擎安装失败";
+      showToast(lastEngineInstallError, "error");
     } finally {
+      isInstallingEngine = false;
       action.classList.remove("is-loading");
       action.querySelector("span").textContent = "安装 / 更新";
-      action.disabled = !xiangqiEngine.allow_download || xiangqiEngine.configured;
+      renderEngine({ xiangqi_engine: xiangqiEngine });
+      await loadRooms({ force: true });
     }
   }
 
   async function installCloudflared() {
+    if (isInstallingCloudflared) return;
     if (!await confirmAction({
       title: "下载 Cloudflare Tunnel",
       message: "将通过已配置的代理下载 Cloudflare 官方 cloudflared，并安装到插件数据目录。",
       label: "开始下载",
     })) return;
     const action = document.getElementById("cloudflaredAction");
+    isInstallingCloudflared = true;
+    lastCloudflaredInstallError = "";
     action.disabled = true;
     action.classList.add("is-loading");
     action.querySelector("span").textContent = "正在下载";
+    renderCloudflared(cloudflared);
     try {
       await endpoint("POST", "cloudflared/install");
       showToast("cloudflared 已安装", "success");
-      await loadRooms({ force: true });
     } catch (error) {
-      showToast(error?.message || "cloudflared 下载失败", "error");
+      lastCloudflaredInstallError = error?.message || "cloudflared 下载失败";
+      showToast(lastCloudflaredInstallError, "error");
     } finally {
+      isInstallingCloudflared = false;
       action.classList.remove("is-loading");
       action.querySelector("span").textContent = "下载 / 更新";
-      action.disabled = !cloudflared.allow_download || Boolean(cloudflared.configured_path);
+      renderCloudflared(cloudflared);
+      await loadRooms({ force: true });
     }
   }
 

@@ -2,6 +2,22 @@
 
 本文件记录游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.7.2 - 2026-12-03
+
+### 修复与增强
+
+- **修复 Pikafish 象棋引擎自动安装适配 2026+ 官方通用发行包（`pikafish.py`）**：
+  - 上游 `official-pikafish/Pikafish`（如 `Pikafish-2026-09-06`）已将压缩包目录结构由旧版子目录指令集命名（`Linux/pikafish-avx2`、`Windows/pikafish-avx2.exe`、`MacOS/pikafish-apple-silicon`）迁移至根目录通用二进制命名（`Pikafish-Linux-x86-64-universal`、`Pikafish-Windows-x86-64-universal.exe`、`Pikafish-MacOS-universal`）。
+  - 重构为三层压缩包感知解析（`_archive_binary_candidates` / `_select_archive_members` / `_extract_managed_files`）：优先匹配 2026+ 通用二进制（覆盖 Windows x86_64、Linux x86_64、Linux arm64 及 macOS Apple Silicon / Intel），无缝向下兼容旧版子目录发布包（Linux 按 CPU `avx2` 标志区分 `avx2` / `sse41-popcnt`），并支持嵌套目录、大小写变体、改名单一 `.nnue` 文件与许可证文档的弹性识别，严格拦截路径穿越、绝对路径、符号链接越界及跨系统/Android 误匹配。
+  - 更新 `_platform_label()` 为清晰通用标识（如 `Windows x86_64 (universal)`、`Linux x86_64 (universal)`、`macOS universal`），在 `install.json` 中记录选中的 `member` 与 `nnue_member`；将大文件下载超时放宽至 `total=600s`（`sock_connect=30s`、`sock_read=60s`）以适配 53+ MB 发行包在较慢网络下的下载。
+- **加固游戏管理台引擎安装交互与错误诊断（`pages/游戏管理台/manager.js`, `manager.css`）**：
+  - 新增 `isInstallingEngine` / `isInstallingCloudflared` 轮询保护锁，防止 2.5 秒状态轮询在 53 MB 下载中途提前解锁安装按钮；安装中持续展示金色进度提示与「安装中」徽标。
+  - 为 `.engine-detail.is-error` / `.is-busy` 支持多行完整换行展示与 5.5 秒错误提示条，避免长错误或代理诊断信息被单行截断；为平台标签补充溢出截断与悬浮完整提示，兼顾 820px 嵌入视图与 390px 移动端布局。
+
+### 验证
+
+- `tests/test_xiangqi.py` 新增 4 组覆盖通用包/旧版包/嵌套目录/安全拦截与真实 `py7zr` 全流程安装的回归测试，全量单元测试增至 **440** 项全部通过，`ruff` 与全部 6 个 JS 文件 `node --check` 零告警；使用真实 53.6 MB `Pikafish.2026-09-06.7z` 端到端实测通过（成功启动 UCI、44 步开局合法着法与走棋正常），管理台桌面/嵌入/移动端无头 Chrome 实测零报错。
+
 ## 0.7.1 - 2026-12-03
 
 ### 修复与增强
