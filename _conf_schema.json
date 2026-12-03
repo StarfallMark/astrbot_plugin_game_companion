@@ -552,6 +552,96 @@
       }
     }
   },
+  "hanabi": {
+    "description": "烟花协奏",
+    "type": "object",
+    "hint": "双人协作盲打花火：互相给颜色/数字线索，按 1-5 顺序点亮 5 座烟花塔（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用烟花协奏",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "bomb_defusal": {
+    "description": "双人拆弹",
+    "type": "object",
+    "hint": "双人不对称拆弹协作：玩家看炸弹面板与导线，Bot 查阅手册给出 100% 确定性规则指引。",
+    "items": {
+      "enabled": {
+        "description": "启用双人拆弹",
+        "type": "bool",
+        "default": true
+      },
+      "time_limit_seconds": {
+        "description": "拆弹倒计时（秒）",
+        "type": "int",
+        "default": 300,
+        "hint": "范围 120-600；新一局生效。"
+      }
+    }
+  },
+  "boss_raid": {
+    "description": "秘境共斗",
+    "type": "object",
+    "hint": "双人 3 阶段策略卡牌共斗：玩家打牌与 Bot 接力护盾、破甲、积攒 100% 羁绊合击击败古龙（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用秘境共斗",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "coop_minesweeper": {
+    "description": "协力扫雷",
+    "type": "object",
+    "hint": "双人共享 3 护盾扫雷：Bot 逻辑约束引擎只对 100% 确定的安全格/雷位出手，绝不胡乱猜雷（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用协力扫雷",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "codenames_duet": {
+    "description": "双人代号",
+    "type": "object",
+    "hint": "4×4 词海默契双人协作：轮流给暗号与猜特工词，支持决策模型零输出 Token 猜词。",
+    "items": {
+      "enabled": {
+        "description": "启用双人代号",
+        "type": "bool",
+        "default": true
+      },
+      "max_turns": {
+        "description": "最大协作回合数",
+        "type": "int",
+        "default": 9,
+        "hint": "范围 6-15；在回合耗尽前找齐全部 8 个特工词获胜。"
+      }
+    }
+  },
+  "the_mind": {
+    "description": "心灵感应",
+    "type": "object",
+    "hint": "双人无声同频数字出牌：通过默契直觉信号按升序打出全部手牌，通关多层挑战（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用心灵感应",
+        "type": "bool",
+        "default": true
+      },
+      "max_level": {
+        "description": "通关目标层级",
+        "type": "int",
+        "default": 6,
+        "hint": "范围 4-10；每层双方各发对应张数的 1-100 唯一数字牌。"
+      }
+    }
+  },
   "decision": {
     "description": "决策模型加速（Jev / gemini-decision-1）",
     "type": "object",

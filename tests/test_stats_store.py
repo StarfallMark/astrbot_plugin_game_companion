@@ -18,9 +18,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_badge_definitions_and_lucide_icons_contract() -> None:
-    assert len(ALL_GAME_TYPES) == 19
+    assert len(ALL_GAME_TYPES) == 25
     assert set(GAME_LABELS) == set(ALL_GAME_TYPES)
-    assert len(BADGE_DEFINITIONS) == 22
+    assert len(BADGE_DEFINITIONS) == 28
 
     expected_ids = {
         "first_win",
@@ -45,6 +45,12 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
         "ghost_dodger",
         "custom_architect",
         "truth_heart",
+        "hanabi_maestro",
+        "bomb_squad",
+        "dragon_slayer",
+        "mine_sweepers",
+        "duet_agents",
+        "telepathic_sync",
     }
     assert {badge.id for badge in BADGE_DEFINITIONS} == expected_ids
 
@@ -98,14 +104,14 @@ def test_directory_and_json_file_paths_and_atomic_persistence(tmp_path: Path) ->
     assert profile["best_win_streak"] == 1
     assert profile["distinct_games_played"] == 1
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 22
+    assert profile["total_badge_count"] == 28
     assert set(profile["per_game"]) == set(ALL_GAME_TYPES)
     assert profile["per_game"]["gomoku"]["wins"] == 1
     assert profile["per_game"]["gomoku"]["best_streak"] == 1
     assert profile["per_game"]["gomoku"]["last_result"] == "win"
 
 
-def test_streaks_win_rate_isolation_and_all_22_badges(tmp_path: Path) -> None:
+def test_streaks_win_rate_isolation_and_all_28_badges(tmp_path: Path) -> None:
     store = PlayerStatsStore(tmp_path / "stats.json")
     qq = "20002"
     all_unlocked: list[str] = []
@@ -153,21 +159,28 @@ def test_streaks_win_rate_isolation_and_all_22_badges(tmp_path: Path) -> None:
     assert set(play("custom_board", "loss")) == {"custom_architect"}
     assert set(play("truth_or_dare", "draw")) == {"truth_heart"}
 
-    # Play 4 more matches across remaining games to hit 20 total -> veteran_20
+    # v0.7.0 co-op games (games 17..22; game 20 unlocks veteran_20!)
+    assert set(play("hanabi", "win")) == {"hanabi_maestro"}
+    assert set(play("bomb_defusal", "win")) == {"bomb_squad"}
+    assert set(play("boss_raid", "win")) == {"dragon_slayer"}
+    assert set(play("coop_minesweeper", "win")) == {"veteran_20", "mine_sweepers"}
+    assert set(play("codenames_duet", "win")) == {"duet_agents"}
+    assert set(play("the_mind", "win")) == {"telepathic_sync"}
+
+    # Play remaining 3 games to hit all 25 distinct games
     assert play("tictactoe", "loss") == []
     assert play("pig_dice", "loss") == []
     assert play("draw_guess", "loss") == []
-    assert play("gomoku", "loss") == ["veteran_20"]
 
     final_profile = store.get_profile(qq)
-    assert final_profile["total_games"] == 20
-    assert final_profile["total_wins"] == 13
-    assert final_profile["total_losses"] == 5
+    assert final_profile["total_games"] == 25
+    assert final_profile["total_wins"] == 19
+    assert final_profile["total_losses"] == 4
     assert final_profile["total_draws"] == 2
-    assert final_profile["win_rate"] == 65.0
-    assert final_profile["distinct_games_played"] == 19
-    assert final_profile["unlocked_badge_count"] == 22
-    assert len(all_unlocked) == 22
+    assert final_profile["win_rate"] == 76.0
+    assert final_profile["distinct_games_played"] == 25
+    assert final_profile["unlocked_badge_count"] == 28
+    assert len(all_unlocked) == 28
 
     # Different bound QQ stays strictly isolated.
     other = store.get_profile("30003")
@@ -176,9 +189,9 @@ def test_streaks_win_rate_isolation_and_all_22_badges(tmp_path: Path) -> None:
     assert other["unlocked_badge_count"] == 0
 
 
-def test_backwards_compatibility_with_v04_stats_json(tmp_path: Path) -> None:
+def test_backwards_compatibility_with_v04_and_v05_stats_json(tmp_path: Path) -> None:
     path = tmp_path / "player_stats.json"
-    legacy_v04_payload = {
+    legacy_payload = {
         "version": 1,
         "players": {
             "10001": {
@@ -209,20 +222,20 @@ def test_backwards_compatibility_with_v04_stats_json(tmp_path: Path) -> None:
             }
         },
     }
-    path.write_text(json.dumps(legacy_v04_payload, ensure_ascii=False), encoding="utf-8")
+    path.write_text(json.dumps(legacy_payload, ensure_ascii=False), encoding="utf-8")
 
     store = PlayerStatsStore(path)
     profile = store.get_profile("10001")
     assert profile["total_games"] == 4
     assert profile["total_wins"] == 3
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 22
-    assert len(profile["per_game"]) == 19
-    assert profile["per_game"]["fate_roulette"]["played"] == 0
+    assert profile["total_badge_count"] == 28
+    assert len(profile["per_game"]) == 25
+    assert profile["per_game"]["codenames_duet"]["played"] == 0
 
-    # Playing a new v0.5.0 game preserves old badges and unlocks new ones cleanly
-    newly = store.record_match("10001", "老玩家", "fate_roulette", "win")
-    assert {b["id"] for b in newly} == {"streak_3", "fate_survivor"}
+    # Playing a new v0.7.0 co-op game preserves old badges and unlocks new ones cleanly
+    newly = store.record_match("10001", "老玩家", "codenames_duet", "win")
+    assert {b["id"] for b in newly} == {"streak_3", "duet_agents"}
 
 
 def test_invalid_game_type_or_outcome_raises(tmp_path: Path) -> None:
@@ -279,18 +292,18 @@ def test_qq_summary_formatting_for_empty_and_active_profiles(tmp_path: Path) -> 
     store = PlayerStatsStore(tmp_path)
     empty_summary = store.format_qq_summary("10001", display_name="阿星")
     assert "阿星" in empty_summary
-    assert "0 / 22" in empty_summary
+    assert "0 / 28" in empty_summary
 
     store.record_match("10001", "阿星", "gomoku", "win")
-    store.record_match("10001", "阿星", "fate_roulette", "win")
-    store.record_match("10001", "阿星", "truth_or_dare", "draw")
+    store.record_match("10001", "阿星", "codenames_duet", "win")
+    store.record_match("10001", "阿星", "the_mind", "loss")
 
     summary = store.format_qq_summary("10001")
     assert "阿星" in summary
     assert "3 局" in summary
     assert "66.7%" in summary
     assert "五子棋" in summary
-    assert "命运轮盘" in summary
+    assert "双人代号" in summary
     assert "初露锋芒" in summary
     assert "10001" not in summary
 

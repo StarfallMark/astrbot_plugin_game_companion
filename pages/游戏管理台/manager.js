@@ -43,6 +43,12 @@
     ["old_maid", "抽鬼牌"],
     ["custom_board", "自定义冒险棋"],
     ["truth_or_dare", "真心话大冒险"],
+    ["hanabi", "烟花协奏"],
+    ["bomb_defusal", "双人拆弹"],
+    ["boss_raid", "秘境共斗"],
+    ["coop_minesweeper", "协力扫雷"],
+    ["codenames_duet", "双人代号"],
+    ["the_mind", "心灵感应"],
   ];
 
   const categoryLabels = {
@@ -50,6 +56,7 @@
     strategy: "博弈策略",
     deduction: "推理互动",
     party: "派对自定义",
+    coop: "双人协作",
   };
 
   const gameMeta = {
@@ -72,6 +79,12 @@
     old_maid: { label: "抽鬼牌", icon: "ghost", category: "party" },
     custom_board: { label: "自定义冒险棋", icon: "map", category: "party" },
     truth_or_dare: { label: "真心话大冒险", icon: "heart", category: "party" },
+    hanabi: { label: "烟花协奏", icon: "party-popper", category: "coop" },
+    bomb_defusal: { label: "双人拆弹", icon: "bomb", category: "coop" },
+    boss_raid: { label: "秘境共斗", icon: "swords", category: "coop" },
+    coop_minesweeper: { label: "协力扫雷", icon: "flag", category: "coop" },
+    codenames_duet: { label: "双人代号", icon: "fingerprint", category: "coop" },
+    the_mind: { label: "心灵感应", icon: "brain", category: "coop" },
   };
 
   let rooms = [];
@@ -587,6 +600,86 @@
         : "";
       const skipped = Number(progress.skipped) > 0 ? ` · 跳过 ${progress.skipped}` : "";
       return `${tier}${round}${done}${skipped}`;
+    }
+    if (room.game_type === "hanabi") {
+      const progress = room.hanabi_progress;
+      if (!progress) return "烟花协奏 · 等待开局";
+      const scoreText = `${progress.score ?? 0}/${progress.max_score || 25}`;
+      if (progress.finished) {
+        return `${progress.coop_won ? "协奏成功" : "协奏结束"} · 得分 ${scoreText}`;
+      }
+      const clues = Number.isFinite(progress.clues) ? ` · 线索 ${progress.clues}` : "";
+      const fuses = Number.isFinite(progress.fuses) ? ` · 导火索 ${progress.fuses}` : "";
+      const deck = Number.isFinite(progress.deck_remaining) ? ` · 牌堆 ${progress.deck_remaining}` : "";
+      return `协奏得分 ${scoreText}${clues}${fuses}${deck}`;
+    }
+    if (room.game_type === "bomb_defusal") {
+      const progress = room.bomb_defusal_progress;
+      if (!progress) return "双人拆弹 · 等待开局";
+      const mods = `${progress.disarmed_count ?? 0}/${progress.total_modules || 0}`;
+      if (progress.finished) {
+        return `${progress.coop_won ? "拆弹成功" : "拆弹失败"} · 模块 ${mods}`;
+      }
+      const strikes = Number.isFinite(progress.strikes)
+        ? ` · 失误 ${progress.strikes}/${progress.max_strikes || 3}`
+        : "";
+      const rem = Number.isFinite(progress.remaining_seconds)
+        ? ` · 剩余 ${progress.remaining_seconds} 秒`
+        : "";
+      return `已拆 ${mods}${strikes}${rem}`;
+    }
+    if (room.game_type === "boss_raid") {
+      const progress = room.boss_raid_progress;
+      if (!progress) return "秘境共斗 · 等待开局";
+      const stage = `第 ${progress.stage || 1}/${progress.total_stages || 3} 关`;
+      if (progress.finished) {
+        return `${progress.coop_won ? "讨伐成功" : "讨伐失败"} · ${stage}`;
+      }
+      const boss = progress.boss_name
+        ? ` · ${progress.boss_name} ${progress.boss_hp ?? 0}/${progress.boss_max_hp || 0}`
+        : "";
+      const bond = Number.isFinite(progress.bond_gauge) ? ` · 羁绊 ${progress.bond_gauge}%` : "";
+      return `${stage}${boss}${bond}`;
+    }
+    if (room.game_type === "coop_minesweeper") {
+      const progress = room.coop_minesweeper_progress;
+      if (!progress) return "协力扫雷 · 等待开局";
+      const safe = `${progress.safe_revealed ?? 0}/${progress.safe_total || 0}`;
+      if (progress.finished) {
+        return `${progress.coop_won ? "扫雷通关" : "扫雷失败"} · 进度 ${safe}`;
+      }
+      const grid = progress.rows && progress.cols
+        ? `${progress.rows}×${progress.cols}${progress.total_mines ? ` (${progress.total_mines}雷)` : ""} · `
+        : "";
+      const shields = Number.isFinite(progress.shields)
+        ? ` · 护盾 ${progress.shields}/${progress.max_shields || 3}`
+        : "";
+      return `${grid}进度 ${safe}${shields}`;
+    }
+    if (room.game_type === "codenames_duet") {
+      const progress = room.codenames_duet_progress;
+      if (!progress) return "双人代号 · 等待开局";
+      const agents = `特工 ${progress.agents_found ?? 0}/${progress.agents_total || 8}`;
+      if (progress.finished) {
+        return `${progress.coop_won ? "全部接头" : "行动结束"} · ${agents}`;
+      }
+      const role = progress.turn_role === "bot_guess" ? "Bot 猜词" : "玩家猜词";
+      const turns = Number.isFinite(progress.turns_left)
+        ? ` · 剩余 ${progress.turns_left}/${progress.max_turns || 9} 轮`
+        : "";
+      return `${role} · ${agents}${turns}`;
+    }
+    if (room.game_type === "the_mind") {
+      const progress = room.the_mind_progress;
+      if (!progress) return "心灵感应 · 等待开局";
+      const level = `第 ${progress.level || 1}/${progress.max_level || 6} 关`;
+      const sync = Number.isFinite(progress.sync_rate) ? ` · 默契 ${progress.sync_rate}%` : "";
+      if (progress.finished) {
+        return `${progress.coop_won ? "完美共鸣" : "感应中断"} · ${level}${sync}`;
+      }
+      const lives = Number.isFinite(progress.lives) ? ` · 生命 ${progress.lives}` : "";
+      const stars = Number.isFinite(progress.stars) ? ` · 飞镖 ${progress.stars}` : "";
+      return `${level}${lives}${stars}${sync}`;
     }
     return `棋力：${difficultyLabel(room.difficulty)}`;
   }
@@ -1720,7 +1813,7 @@
   }
 
   function updateSettingsFilterCounts() {
-    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0, party: 0 };
+    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0, party: 0, coop: 0 };
     gameSettings.forEach((game) => {
       const cat = gameCategory(game.game_type);
       if (cat in counts) counts[cat] += 1;

@@ -25,6 +25,8 @@ class GameRoomServer:
         "v4.css",
         "games_v5.js",
         "v5.css",
+        "games_v7.js",
+        "v7.css",
     }
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"
@@ -187,6 +189,30 @@ class GameRoomServer:
         app.router.add_post(
             "/api/room/{access_token}/truth_or_dare/decks",
             self._truth_or_dare_decks_post,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/hanabi/action",
+            self._hanabi_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/bomb_defusal/action",
+            self._bomb_defusal_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/boss_raid/action",
+            self._boss_raid_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/coop_minesweeper/action",
+            self._coop_minesweeper_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/codenames_duet/action",
+            self._codenames_duet_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/the_mind/action",
+            self._the_mind_action,
         )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
@@ -799,6 +825,116 @@ class GameRoomServer:
                 "deleted": deleted,
                 "decks": store.list_decks(visitor.qq),
             }
+        )
+
+    async def _hanabi_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        slot_index = payload.get("slot_index")
+        result = await self.manager.player_hanabi_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            clue_type=str(payload.get("clue_type") or ""),
+            value=payload.get("value"),
+            slot_index=int(slot_index) if slot_index is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _bomb_defusal_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        module_index = payload.get("module_index")
+        if module_index is None:
+            raise ValueError("拆弹操作需要提供 module_index")
+        result = await self.plugin.submit_bomb_defusal_action(
+            room,
+            visitor_token=visitor_token,
+            action=str(payload.get("action") or ""),
+            module_index=int(module_index),
+            payload=payload.get("payload")
+            if isinstance(payload.get("payload"), dict)
+            else {},
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _boss_raid_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        card_index = payload.get("card_index")
+        result = await self.manager.player_boss_raid_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            card_index=int(card_index) if card_index is not None else None,
+            target=str(payload.get("target") or ""),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _coop_minesweeper_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        row = payload.get("row")
+        col = payload.get("col")
+        enabled = payload.get("enabled")
+        result = await self.manager.player_coop_minesweeper_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            row=int(row) if row is not None else None,
+            col=int(col) if col is not None else None,
+            enabled=bool(enabled) if enabled is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _codenames_duet_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        index = payload.get("index")
+        count = payload.get("count")
+        result = await self.plugin.submit_codenames_duet_action(
+            room,
+            visitor_token=visitor_token,
+            action=str(payload.get("action") or ""),
+            index=int(index) if index is not None else None,
+            clue=str(payload.get("clue") or ""),
+            count=int(count) if count is not None else None,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _the_mind_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.player_the_mind_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            signal=str(payload.get("signal") or ""),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
         )
 
     async def _profile(self, request: web.Request) -> web.Response:

@@ -10,13 +10,19 @@ from typing import Any, Literal
 
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .bomb_defusal import BombDefusalGame
+from .boss_raid import BossRaidGame
+from .codenames_duet import CodenamesDuetGame
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import YELLOW as CONNECT4_YELLOW
 from .connect4 import Connect4Game
+from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame
 from .draw_guess import DrawGuessGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK, WHITE, Difficulty, GomokuGame
+from .hanabi import SUIT_LABELS as _HANABI_COLOR_LABELS
+from .hanabi import HanabiGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
 from .ludo import LudoGame
@@ -37,6 +43,7 @@ from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
+from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
 from .tictactoe import X as TICTACTOE_X
@@ -82,10 +89,25 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     "old_maid",
     "custom_board",
     "truth_or_dare",
+    "hanabi",
+    "bomb_defusal",
+    "boss_raid",
+    "coop_minesweeper",
+    "codenames_duet",
+    "the_mind",
     "turtle_soup",
     "pig_dice",
     "draw_guess",
     "blackjack",
+)
+
+COOP_V7_GAMES = (
+    HanabiGame,
+    BombDefusalGame,
+    BossRaidGame,
+    CoopMinesweeperGame,
+    CodenamesDuetGame,
+    TheMindGame,
 )
 
 
@@ -123,6 +145,9 @@ class RoomManager:
         fate_roulette_starting_hp: int = 4,
         ludo_planes_per_side: int = 2,
         truth_or_dare_default_tier: TodTier = "chill",
+        bomb_defusal_time_limit_seconds: int = 300,
+        codenames_duet_max_turns: int = 9,
+        the_mind_max_level: int = 6,
         enabled_games: Mapping[GameType, bool] | None = None,
         xiangqi_engine: PikafishService | None = None,
         event_callback: RoomCallback | None = None,
@@ -161,6 +186,13 @@ class RoomManager:
             )
         except ValueError:
             self.truth_or_dare_default_tier = "chill"
+        self.bomb_defusal_time_limit_seconds = max(
+            120, min(int(bomb_defusal_time_limit_seconds), 600)
+        )
+        self.codenames_duet_max_turns = max(
+            6, min(int(codenames_duet_max_turns), 15)
+        )
+        self.the_mind_max_level = max(4, min(int(the_mind_max_level), 10))
         configured_games = enabled_games or {}
         self.enabled_games: dict[GameType, bool] = {
             game_type: bool(configured_games.get(game_type, True))
@@ -851,6 +883,38 @@ class RoomManager:
                     tier=tod_tier,
                 )
                 side_label = ""
+            elif room.game_type == "hanabi":
+                room.game = HanabiGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "bomb_defusal":
+                room.game = BombDefusalGame(
+                    difficulty=room.difficulty,
+                    time_limit_seconds=self.bomb_defusal_time_limit_seconds,
+                )
+                side_label = ""
+            elif room.game_type == "boss_raid":
+                room.game = BossRaidGame(difficulty=room.difficulty)
+                side_label = ""
+            elif room.game_type == "coop_minesweeper":
+                room.game = CoopMinesweeperGame(difficulty=room.difficulty)
+                side_label = ""
+            elif room.game_type == "codenames_duet":
+                room.game = CodenamesDuetGame(
+                    difficulty=room.difficulty,
+                    max_turns=self.codenames_duet_max_turns,
+                    first_role="human_guess",
+                    auto_opening_clue=True,
+                )
+                side_label = ""
+            elif room.game_type == "the_mind":
+                room.game = TheMindGame(
+                    difficulty=room.difficulty,
+                    max_level=self.the_mind_max_level,
+                )
+                side_label = ""
             elif room.game_type == "pig_dice":
                 room.game = PigDiceGame(
                     difficulty=room.difficulty,
@@ -962,6 +1026,46 @@ class RoomManager:
                     "system",
                     "新一局真心话大冒险开始！转动转盘或直接选择挑战对象吧。",
                 )
+            elif isinstance(room.game, HanabiGame):
+                room.add_message(
+                    "system",
+                    "新一局烟花协奏开始！你们只能看见对方的手牌，默契配合把 5 色烟花从 1 燃放到 5 吧。",
+                )
+            elif isinstance(room.game, BombDefusalGame):
+                room.add_message(
+                    "system",
+                    f"新一局双人拆弹开始！共 {room.game.total_modules} 个待拆模块、限时 {room.game.time_limit_seconds} 秒，"
+                    "可点击「向搭档报读面板」获取核验手册步骤。",
+                )
+            elif isinstance(room.game, BossRaidGame):
+                room.add_message(
+                    "system",
+                    f"新一局秘境共斗开始！第 {room.game.stage} 关首领「{room.game.boss_name}」现身（HP {room.game.boss_max_hp}），"
+                    "与搭档默契出牌蓄力羁绊必杀吧！",
+                )
+            elif isinstance(room.game, CoopMinesweeperGame):
+                room.add_message(
+                    "system",
+                    f"新一局协力扫雷开始！雷区 {room.game.rows}×{room.game.cols} 共 {room.game.total_mines} 颗雷，"
+                    f"共有 {room.game.shields} 面护盾，随时可呼叫搭档推理协防。",
+                )
+            elif isinstance(room.game, CodenamesDuetGame):
+                opening = room.game.active_clue or {}
+                clue_hint = (
+                    f"搭档开场暗号：「{opening.get('word')}」× {opening.get('count')}。"
+                    if opening.get("word")
+                    else "准备开始交替出暗号猜词。"
+                )
+                room.add_message(
+                    "system",
+                    f"新一局双人代号开始！共 {room.game.max_turns} 回合找出全部 {room.game.agents_total} 名特工，避开黑牌杀手。{clue_hint}",
+                )
+            elif isinstance(room.game, TheMindGame):
+                room.add_message(
+                    "system",
+                    f"新一局心灵感应开始！共 {room.game.max_level} 关（第 1 关每人 1 张牌），"
+                    "不报具体数字，凭默契由小到大共同出牌吧！",
+                )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -1036,6 +1140,7 @@ class RoomManager:
                     OldMaidGame,
                     CustomBoardGame,
                     TruthOrDareGame,
+                    *COOP_V7_GAMES,
                 ),
             ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
@@ -1933,6 +2038,586 @@ class RoomManager:
             await self._finish_game(room)
         return {"action": normalized, "result": res}
 
+    @staticmethod
+    def _hanabi_apply_bot_locked(
+        room: GameRoom, game: HanabiGame
+    ) -> dict[str, Any] | None:
+        if game.finished or game.turn != "bot":
+            return None
+        choice = game.choose_bot_action()
+        act = str(choice.get("action") or "")
+        if act == "give_clue":
+            ctype = str(choice.get("clue_type") or "")
+            cval = choice.get("value")
+            event = game.give_clue("bot", ctype, cval)  # type: ignore[arg-type]
+            slots = "、".join(str(idx + 1) for idx in event.get("matched_slots", []))
+            if ctype == "color":
+                val_zh = f"{_HANABI_COLOR_LABELS.get(str(cval), str(cval))}色"
+            else:
+                val_zh = f"数字 {cval}"
+            room.add_message(
+                "system",
+                f"{room.bot_name} 给出线索：你第 {slots} 张手牌是{val_zh}。",
+            )
+            return event
+        if act == "play":
+            slot = int(choice.get("slot_index", 0))
+            event = game.play_card("bot", slot)
+            card = event.get("card") or {}
+            col_zh = _HANABI_COLOR_LABELS.get(str(card.get("color", "")), "")
+            num = card.get("number", "")
+            if event.get("success"):
+                bonus = "（完成 5 号烟花，回复 1 枚线索！）" if event.get("clue_refunded") else ""
+                room.add_message(
+                    "system",
+                    f"{room.bot_name} 成功燃放了 {col_zh}{num}！当前总分 {game.score}/25。{bonus}",
+                )
+            else:
+                room.add_message(
+                    "system",
+                    f"{room.bot_name} 打出 {col_zh}{num} 失误，引信剩余 {game.fuses}。",
+                )
+            return event
+        slot = int(choice.get("slot_index", 0))
+        event = game.discard_card("bot", slot)
+        card = event.get("card") or {}
+        col_zh = _HANABI_COLOR_LABELS.get(str(card.get("color", "")), "")
+        num = card.get("number", "")
+        room.add_message(
+            "system",
+            f"{room.bot_name} 弃置了 {col_zh}{num}，线索回复至 {game.clues}/8。",
+        )
+        return event
+
+    async def player_hanabi_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        clue_type: str = "",
+        value: Any = None,
+        slot_index: int | None = None,
+    ) -> dict[str, Any]:
+        """Apply one Human Hanabi action and run Bot's zero-cheat partner turn."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"give_clue", "play", "discard"}:
+            raise ValueError("烟花协奏操作只能是 give_clue、play 或 discard")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, HanabiGame):
+                raise ValueError("当前没有正在进行的烟花协奏")
+            game = room.game
+            if normalized == "give_clue":
+                if not clue_type or value is None:
+                    raise ValueError("给出线索需要提供 clue_type 和 value")
+                res = game.give_clue("human", clue_type, value)  # type: ignore[arg-type]
+                slots = "、".join(str(idx + 1) for idx in res.get("matched_slots", []))
+                val_zh = (
+                    f"{_HANABI_COLOR_LABELS.get(str(res.get('value')), str(res.get('value')))}色"
+                    if res.get("clue_type") == "color"
+                    else f"数字 {res.get('value')}"
+                )
+                room.add_message(
+                    "system",
+                    f"玩家给出线索：{room.bot_name} 第 {slots} 张手牌是{val_zh}。",
+                )
+            elif normalized == "play":
+                if slot_index is None:
+                    raise ValueError("打出烟花需要提供 slot_index")
+                res = game.play_card("human", int(slot_index))
+                card = res.get("card") or {}
+                col_zh = _HANABI_COLOR_LABELS.get(str(card.get("color", "")), "")
+                num = card.get("number", "")
+                if res.get("success"):
+                    bonus = "（回复 1 枚线索！）" if res.get("clue_refunded") else ""
+                    room.add_message(
+                        "system",
+                        f"玩家成功燃放 {col_zh}{num}！总分 {game.score}/25。{bonus}",
+                    )
+                else:
+                    room.add_message(
+                        "system",
+                        f"玩家打出 {col_zh}{num} 失误，引信剩余 {game.fuses}。",
+                    )
+            else:
+                if slot_index is None:
+                    raise ValueError("弃牌需要提供 slot_index")
+                res = game.discard_card("human", int(slot_index))
+                card = res.get("card") or {}
+                col_zh = _HANABI_COLOR_LABELS.get(str(card.get("color", "")), "")
+                num = card.get("number", "")
+                room.add_message(
+                    "system",
+                    f"玩家弃置了 {col_zh}{num}，线索回复至 {game.clues}/8。",
+                )
+            bot_event = self._hanabi_apply_bot_locked(room, game)
+            room.touch()
+            finished = game.finished
+            emit_payload: dict[str, Any] = {
+                "action": normalized,
+                "result": res,
+                "bot_event": bot_event,
+                "score": game.score,
+                "fuses": game.fuses,
+                "clues": game.clues,
+                "finished": finished,
+            }
+        await self._emit("hanabi_changed", room, emit_payload)
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res, "bot_event": bot_event}
+
+    async def bomb_defusal_act_module(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        module_index: int,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Execute one player defusal action on a bomb module."""
+        timed_out = False
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, BombDefusalGame):
+                raise ValueError("当前没有正在进行的双人拆弹")
+            game = room.game
+            if game.check_timeout():
+                room.add_message("system", "拆弹倒计时归零，未能及时解除全部模块。")
+                room.touch()
+                timed_out = True
+                res: dict[str, Any] = {
+                    "action": "timeout",
+                    "finished": True,
+                    "coop_won": False,
+                    "winner": "failed",
+                }
+            else:
+                res = game.act_module(int(module_index), dict(payload or {}))
+                title = str(res.get("module_title") or f"模块 {int(module_index) + 1}")
+                if res.get("module_disarmed"):
+                    room.add_message(
+                        "system",
+                        f"已成功拆除「{title}」（进度 {game.disarmed_count}/{game.total_modules}）！",
+                    )
+                elif not res.get("correct", True):
+                    room.add_message(
+                        "system",
+                        f"「{title}」触发警报！当前失误 {game.strikes}/3。",
+                    )
+                room.touch()
+            finished = game.finished
+        if timed_out:
+            await self._finish_game(room)
+            return {"action": "timeout", "result": res}
+        await self._emit("bomb_defusal_changed", room, res)
+        if finished:
+            await self._finish_game(room)
+        return {"action": "act_module", "result": res}
+
+    async def bomb_defusal_request_brief(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        module_index: int,
+    ) -> dict[str, Any]:
+        """Record a module report and return Bot's 100% deterministic verified manual brief."""
+        timed_out = False
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, BombDefusalGame):
+                raise ValueError("当前没有正在进行的双人拆弹")
+            game = room.game
+            if game.check_timeout():
+                room.add_message("system", "拆弹倒计时归零，未能及时解除全部模块。")
+                room.touch()
+                timed_out = True
+                res: dict[str, Any] = {
+                    "action": "timeout",
+                    "finished": True,
+                    "coop_won": False,
+                    "winner": "failed",
+                }
+            else:
+                res = game.request_brief(int(module_index))
+                room.touch()
+        if timed_out:
+            await self._finish_game(room)
+            return {"action": "timeout", "result": res}
+        await self._emit("bomb_defusal_brief_requested", room, res)
+        return res
+
+    async def player_boss_raid_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        card_index: int | None = None,
+        target: str = "",
+    ) -> dict[str, Any]:
+        """Apply one player card play or end_turn in Boss Raid."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"play_card", "end_turn"}:
+            raise ValueError("秘境共斗操作只能是 play_card 或 end_turn")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, BossRaidGame):
+                raise ValueError("当前没有正在进行的秘境共斗")
+            game = room.game
+            if normalized == "play_card":
+                if card_index is None:
+                    raise ValueError("出牌需要提供 card_index")
+                res = game.play_card(int(card_index), target=target)
+                if res.get("stage_cleared") and not game.finished:
+                    room.add_message(
+                        "system",
+                        f"阶段突破！第 {game.stage} 关首领「{game.boss_name}」登场（HP {game.boss_max_hp}）。",
+                    )
+            else:
+                res = game.end_turn()
+                bot_turn = res.get("bot_turn") or {}
+                if bot_turn.get("bond_unleashed"):
+                    room.add_message(
+                        "system",
+                        f"羁绊必杀发动！{room.bot_name} 与你合击重创首领！",
+                    )
+                if res.get("stage_cleared") and not game.finished:
+                    room.add_message(
+                        "system",
+                        f"阶段突破！第 {game.stage} 关首领「{game.boss_name}」登场（HP {game.boss_max_hp}）。",
+                    )
+            room.touch()
+            finished = game.finished
+            emit_payload: dict[str, Any] = {
+                "action": normalized,
+                "result": res,
+                "stage": game.stage,
+                "boss_hp": game.boss_hp,
+                "bond_gauge": game.bond_gauge,
+                "finished": finished,
+            }
+        await self._emit("boss_raid_changed", room, emit_payload)
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
+    async def player_coop_minesweeper_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        row: int | None = None,
+        col: int | None = None,
+        enabled: bool | None = None,
+    ) -> dict[str, Any]:
+        """Apply one player action in Co-op Minesweeper."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {
+            "reveal",
+            "toggle_flag",
+            "chord",
+            "bot_assist",
+            "set_auto_assist",
+        }:
+            raise ValueError(
+                "协力扫雷操作只能是 reveal、toggle_flag、chord、bot_assist 或 set_auto_assist"
+            )
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, CoopMinesweeperGame
+            ):
+                raise ValueError("当前没有正在进行的协力扫雷")
+            game = room.game
+            if normalized in {"reveal", "toggle_flag", "chord"}:
+                if row is None or col is None:
+                    raise ValueError("扫雷格子操作需要提供 row 和 col")
+                if normalized == "reveal":
+                    res = game.reveal(int(row), int(col))
+                    if res.get("hit_mine") and not game.finished:
+                        room.add_message(
+                            "system",
+                            f"触发地雷！护盾已吸收本次爆炸，剩余护盾 {game.shields}。",
+                        )
+                elif normalized == "toggle_flag":
+                    res = game.toggle_flag(int(row), int(col))
+                else:
+                    res = game.chord(int(row), int(col))
+                    if res.get("mines_hit") and not game.finished:
+                        room.add_message(
+                            "system",
+                            f"双击展开踩中地雷！剩余护盾 {game.shields}。",
+                        )
+            elif normalized == "bot_assist":
+                res = game.bot_assist()
+                reason = str(res.get("reason") or "")
+                if reason:
+                    room.add_message("system", f"{room.bot_name} 推理协防：{reason}")
+            else:
+                res = game.set_auto_assist(bool(enabled))
+            room.touch()
+            finished = game.finished
+            emit_payload: dict[str, Any] = {
+                "action": normalized,
+                "result": res,
+                "safe_revealed": game.safe_revealed,
+                "safe_total": game.safe_total,
+                "shields": game.shields,
+                "finished": finished,
+            }
+        await self._emit("coop_minesweeper_changed", room, emit_payload)
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
+    async def codenames_duet_guess(
+        self, room: GameRoom, visitor_token: str, index: int
+    ) -> dict[str, Any]:
+        """Apply one Human card guess in Codenames Duet."""
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, CodenamesDuetGame
+            ):
+                raise ValueError("当前没有正在进行的双人代号")
+            game = room.game
+            res = game.guess_card(int(index))
+            role_zh = {
+                "agent": "绿色特工",
+                "bystander": "路人（回合结束）",
+                "assassin": "黑色杀手",
+            }.get(str(res.get("role", "")), "")
+            room.add_message(
+                "system",
+                f"玩家翻开「{res.get('word')}」→ {role_zh}（已找到 {game.agents_found}/{game.agents_total}）。",
+            )
+            room.touch()
+            finished = game.finished
+        await self._emit("codenames_duet_changed", room, res)
+        if finished:
+            await self._finish_game(room)
+        return {"action": "guess", "result": res}
+
+    async def codenames_duet_end_turn(
+        self, room: GameRoom, visitor_token: str
+    ) -> dict[str, Any]:
+        """Let Human voluntarily end their guessing turn in Codenames Duet."""
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, CodenamesDuetGame
+            ):
+                raise ValueError("当前没有正在进行的双人代号")
+            game = room.game
+            res = game.end_turn()
+            room.add_message(
+                "system",
+                f"玩家主动结束本回合猜词，剩余回合 {game.turns_left}。",
+            )
+            room.touch()
+            finished = game.finished
+        await self._emit("codenames_duet_changed", room, res)
+        if finished:
+            await self._finish_game(room)
+        return {"action": "end_turn", "result": res}
+
+    async def codenames_duet_begin_bot_guess(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        clue: str,
+        count: int,
+    ) -> tuple[CodenamesDuetGame, dict[str, Any]]:
+        """Record Human's clue for Bot without holding lock during Decision/LLM inference."""
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, CodenamesDuetGame
+            ):
+                raise ValueError("当前没有正在进行的双人代号")
+            game = room.game
+            res = game.give_clue(clue, int(count))
+            room.add_message(
+                "system",
+                f"玩家给出暗号：「{res.get('clue')}」× {res.get('count')}，轮到 {room.bot_name} 猜词。",
+            )
+            room.touch()
+            return game, res
+
+    async def codenames_duet_apply_bot_guesses(
+        self,
+        room: GameRoom,
+        game: CodenamesDuetGame,
+        indices: list[int],
+        *,
+        source: str = "decision",
+    ) -> dict[str, Any]:
+        """Apply Bot's chosen card indices sequentially, then conclude Bot's turn cleanly."""
+        events: list[dict[str, Any]] = []
+        finished = False
+        async with room.lock:
+            if (
+                room.game is not game
+                or room.status != "active"
+                or game.finished
+                or game.turn_role != "bot_guess"
+            ):
+                return {"bot_guesses": [], "source": source, "finished": game.finished}
+            for idx in indices:
+                if game.finished or game.turn_role != "bot_guess":
+                    break
+                if not (0 <= idx < len(game.cards)) or game.cards[idx].revealed:
+                    continue
+                ev = game.apply_bot_guess(int(idx))
+                events.append(ev)
+            if not game.finished and game.turn_role == "bot_guess":
+                game.finish_bot_turn()
+            if events:
+                summary_parts = []
+                for ev in events:
+                    tag = {"agent": "特工✓", "bystander": "路人", "assassin": "杀手✗"}.get(
+                        str(ev.get("role", "")), ""
+                    )
+                    summary_parts.append(f"「{ev.get('word')}」({tag})")
+                room.add_message(
+                    "system",
+                    f"{room.bot_name} 翻开了 {'、'.join(summary_parts)}（特工 {game.agents_found}/{game.agents_total}）。",
+                )
+            room.touch()
+            finished = game.finished
+            next_role = game.turn_role
+        payload = {
+            "action": "bot_guess",
+            "bot_guesses": events,
+            "source": source,
+            "finished": finished,
+            "next_turn_role": next_role,
+        }
+        await self._emit("codenames_duet_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    async def codenames_duet_set_bot_clue(
+        self,
+        room: GameRoom,
+        game: CodenamesDuetGame,
+        clue: str,
+        count: int,
+        *,
+        source: str = "llm",
+    ) -> dict[str, Any] | None:
+        """Refine Bot's clue at the start of a human_guess turn if no guesses were made yet."""
+        async with room.lock:
+            if (
+                room.game is not game
+                or room.status != "active"
+                or game.finished
+                or game.turn_role != "human_guess"
+                or game.guesses_made_this_turn > 0
+            ):
+                return None
+            updated = game.set_bot_clue(clue, count, source=source)
+            room.touch()
+        await self._emit(
+            "codenames_duet_changed",
+            room,
+            {"action": "bot_clue", "active_clue": updated},
+        )
+        return updated
+
+    async def player_the_mind_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        signal: str = "",
+    ) -> dict[str, Any]:
+        """Apply one player action (play_lowest / send_signal / use_star) in The Mind."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"play_lowest", "send_signal", "use_star"}:
+            raise ValueError("心灵感应操作只能是 play_lowest、send_signal 或 use_star")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, TheMindGame):
+                raise ValueError("当前没有正在进行的心灵感应")
+            game = room.game
+            if normalized == "play_lowest":
+                res = game.play_lowest()
+                if res.get("mistake"):
+                    skipped = "、".join(str(x) for x in res.get("skipped_cards", []))
+                    room.add_message(
+                        "system",
+                        f"玩家打出 {res.get('card')}，跳过了 {room.bot_name} 手中更小的 {skipped}（剩余生命 {game.lives}）。",
+                    )
+                elif res.get("level_cleared") and not game.finished:
+                    room.add_message(
+                        "system",
+                        f"第 {res.get('cleared_level')} 关完美同步通过！进入第 {game.level} 关。",
+                    )
+            elif normalized == "send_signal":
+                if not signal:
+                    raise ValueError("默契信号不能为空")
+                res = game.send_signal(signal)
+                if res.get("mistake"):
+                    skipped = "、".join(str(x) for x in res.get("skipped_cards", []))
+                    room.add_message(
+                        "system",
+                        f"{room.bot_name} 响应「{res.get('signal_label')}」打出 {res.get('bot_card')}，跳过了更小的 {skipped}（剩余生命 {game.lives}）。",
+                    )
+                elif res.get("level_cleared") and not game.finished:
+                    room.add_message(
+                        "system",
+                        f"第 {res.get('cleared_level')} 关默契通关！进入第 {game.level} 关。",
+                    )
+            else:
+                res = game.use_star()
+                room.add_message(
+                    "system",
+                    f"使用同频飞镖！安全弃置双方最小牌（剩余飞镖 {game.stars}）。",
+                )
+                if res.get("level_cleared") and not game.finished:
+                    room.add_message(
+                        "system",
+                        f"第 {res.get('cleared_level')} 关通过！进入第 {game.level} 关。",
+                    )
+            room.touch()
+            finished = game.finished
+            emit_payload: dict[str, Any] = {
+                "action": normalized,
+                "result": res,
+                "level": game.level,
+                "lives": game.lives,
+                "stars": game.stars,
+                "sync_rate": game.sync_rate,
+                "finished": finished,
+            }
+        await self._emit("the_mind_changed", room, emit_payload)
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
     async def player_blackjack_action(
         self, room: GameRoom, visitor_token: str, action: str
     ) -> None:
@@ -2330,6 +3015,35 @@ class RoomManager:
                     custom_cards=prev_cards,
                 )
                 side_label = ""
+            elif isinstance(room.game, HanabiGame):
+                room.game = HanabiGame(difficulty=difficulty, first_actor="human")
+                side_label = ""
+            elif isinstance(room.game, BombDefusalGame):
+                room.game = BombDefusalGame(
+                    difficulty=difficulty,
+                    time_limit_seconds=self.bomb_defusal_time_limit_seconds,
+                )
+                side_label = ""
+            elif isinstance(room.game, BossRaidGame):
+                room.game = BossRaidGame(difficulty=difficulty)
+                side_label = ""
+            elif isinstance(room.game, CoopMinesweeperGame):
+                room.game = CoopMinesweeperGame(difficulty=difficulty)
+                side_label = ""
+            elif isinstance(room.game, CodenamesDuetGame):
+                room.game = CodenamesDuetGame(
+                    difficulty=difficulty,
+                    max_turns=self.codenames_duet_max_turns,
+                    first_role="human_guess",
+                    auto_opening_clue=True,
+                )
+                side_label = ""
+            elif isinstance(room.game, TheMindGame):
+                room.game = TheMindGame(
+                    difficulty=difficulty,
+                    max_level=self.the_mind_max_level,
+                )
+                side_label = ""
             elif isinstance(room.game, PigDiceGame):
                 room.game = PigDiceGame(
                     difficulty=difficulty,
@@ -2430,6 +3144,38 @@ class RoomManager:
             elif isinstance(room.game, TruthOrDareGame):
                 room.add_message(
                     "system", "新一局真心话大冒险开始！"
+                )
+            elif isinstance(room.game, HanabiGame):
+                room.add_message(
+                    "system", "新一局烟花协奏开始！继续冲击 25 分满放吧。"
+                )
+            elif isinstance(room.game, BombDefusalGame):
+                room.add_message(
+                    "system",
+                    f"新一局双人拆弹开始！共 {room.game.total_modules} 个模块，限时 {room.game.time_limit_seconds} 秒。",
+                )
+            elif isinstance(room.game, BossRaidGame):
+                room.add_message(
+                    "system",
+                    f"新一局秘境共斗开始！第 1 关首领「{room.game.boss_name}」现身。",
+                )
+            elif isinstance(room.game, CoopMinesweeperGame):
+                room.add_message(
+                    "system",
+                    f"新一局协力扫雷开始！{room.game.rows}×{room.game.cols} 雷区共 {room.game.total_mines} 颗雷。",
+                )
+            elif isinstance(room.game, CodenamesDuetGame):
+                opening = room.game.active_clue or {}
+                clue_hint = (
+                    f"搭档开场暗号：「{opening.get('word')}」× {opening.get('count')}。"
+                    if opening.get("word")
+                    else ""
+                )
+                room.add_message("system", f"新一局双人代号开始！{clue_hint}")
+            elif isinstance(room.game, TheMindGame):
+                room.add_message(
+                    "system",
+                    f"新一局心灵感应开始！目标通关 {room.game.max_level} 关。",
                 )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
@@ -2544,6 +3290,8 @@ class RoomManager:
             elif isinstance(room.game, CustomBoardGame):
                 room.game.resign_human()
             elif isinstance(room.game, TruthOrDareGame):
+                room.game.resign_human()
+            elif isinstance(room.game, COOP_V7_GAMES):
                 room.game.resign_human()
             elif isinstance(room.game, DrawGuessGame):
                 room.game.timeout()
@@ -3100,6 +3848,26 @@ class RoomManager:
                     room.game.timeout()
                     room.touch()
                 await self._finish_game(room)
+            if (
+                room.status == "active"
+                and isinstance(room.game, BombDefusalGame)
+                and not room.game.finished
+            ):
+                timed_out = False
+                async with room.lock:
+                    if (
+                        room.status == "active"
+                        and isinstance(room.game, BombDefusalGame)
+                        and not room.game.finished
+                        and room.game.check_timeout(now=current)
+                    ):
+                        room.add_message(
+                            "system", "拆弹倒计时归零，未能及时解除全部模块。"
+                        )
+                        room.touch()
+                        timed_out = True
+                if timed_out:
+                    await self._finish_game(room)
             player = room.player
             if room.status == "finished" and player is not None:
                 seated_visitors = (
@@ -3194,6 +3962,7 @@ class RoomManager:
                         OldMaidGame,
                         CustomBoardGame,
                         TruthOrDareGame,
+                        *COOP_V7_GAMES,
                     ),
                 ):
                     return
@@ -3297,6 +4066,13 @@ class RoomManager:
                     result = "bot_win"
             elif isinstance(room.game, DrawGuessGame):
                 if room.game.solved:
+                    room.human_wins += 1
+                    result = "cooperative_success"
+                else:
+                    room.bot_wins += 1
+                    result = "cooperative_unsolved"
+            elif isinstance(room.game, COOP_V7_GAMES):
+                if bool(room.game.coop_won or room.game.winner == "team"):
                     room.human_wins += 1
                     result = "cooperative_success"
                 else:
@@ -3734,6 +4510,7 @@ class RoomManager:
                     OldMaidGame,
                     CustomBoardGame,
                     TruthOrDareGame,
+                    *COOP_V7_GAMES,
                 ),
             )
             and self._game_is_bot_turn(room.game)
@@ -3780,11 +4557,19 @@ class RoomManager:
             | OldMaidGame
             | CustomBoardGame
             | TruthOrDareGame
+            | HanabiGame
+            | BombDefusalGame
+            | BossRaidGame
+            | CoopMinesweeperGame
+            | CodenamesDuetGame
+            | TheMindGame
             | TurtleSoupGame
             | PigDiceGame
             | DrawGuessGame
         ),
     ) -> bool:
+        if isinstance(game, COOP_V7_GAMES):
+            return bool(game.coop_won or game.winner == "team")
         if isinstance(
             game,
             (
@@ -3829,6 +4614,12 @@ class RoomManager:
             "old_maid": "抽鬼牌",
             "custom_board": "自定义冒险棋",
             "truth_or_dare": "真心话大冒险",
+            "hanabi": "烟花协奏",
+            "bomb_defusal": "双人拆弹",
+            "boss_raid": "秘境共斗",
+            "coop_minesweeper": "协力扫雷",
+            "codenames_duet": "双人代号",
+            "the_mind": "心灵感应",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",

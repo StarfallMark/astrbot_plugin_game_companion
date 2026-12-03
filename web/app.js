@@ -27,6 +27,12 @@
   const oldMaidStage = document.getElementById("oldMaidStage");
   const customBoardStage = document.getElementById("customBoardStage");
   const truthOrDareStage = document.getElementById("truthOrDareStage");
+  const hanabiStage = document.getElementById("hanabiStage");
+  const bombDefusalStage = document.getElementById("bombDefusalStage");
+  const bossRaidStage = document.getElementById("bossRaidStage");
+  const coopMinesweeperStage = document.getElementById("coopMinesweeperStage");
+  const codenamesDuetStage = document.getElementById("codenamesDuetStage");
+  const theMindStage = document.getElementById("theMindStage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
   const fxCanvas = document.getElementById("fxCanvas");
@@ -35,8 +41,18 @@
   const context = board.getContext("2d");
   const toast = document.getElementById("toast");
 
+  const V7_COOP_GAMES = [
+    "hanabi",
+    "bomb_defusal",
+    "boss_raid",
+    "coop_minesweeper",
+    "codenames_duet",
+    "the_mind",
+  ];
+
   let v4Games = null;
   let v5Games = null;
+  let v7Games = null;
   let v4Features = null;
 
   let visitorToken = accessToken
@@ -965,6 +981,64 @@
       return;
     }
 
+    if (V7_COOP_GAMES.includes(type)) {
+      const won = Boolean(game.coop_won || game.winner === "team" || game.winner === "human");
+      const bName = botDisplayName(nextRoom);
+      const meta = {
+        hanabi: {
+          winTitle: "二十五重花火 · 协作完满！",
+          winSub: `与 ${bName} 默契斩获 ${game.score ?? 0} / ${game.max_score ?? 25} 分`,
+          loseTitle: "引信燃尽 · 烟花散场",
+          loseSub: `最终得分 ${game.score ?? 0} / ${game.max_score ?? 25}，再来一局磨合暗号`,
+          icon: "sparkles",
+        },
+        bomb_defusal: {
+          winTitle: "全数拆解 · 绝境生还！",
+          winSub: `与 ${bName} 成功拆除全部 ${game.total_modules ?? 4} 个精密机关`,
+          loseTitle: "警戒引爆 · 拆弹惜败",
+          loseSub: `已拆除 ${game.disarmed_count ?? 0}/${game.total_modules ?? 4} 个模块，下次更默契`,
+          icon: "bomb",
+        },
+        boss_raid: {
+          winTitle: "秘境凯旋 · 斩落星穹古龙！",
+          winSub: `与 ${bName} 并肩通关全部 ${game.total_stages ?? 3} 层强敌`,
+          loseTitle: "秘境受挫 · 暂避锋芒",
+          loseSub: `止步第 ${game.stage ?? 1}/${game.total_stages ?? 3} 层，整装再战`,
+          icon: "swords",
+        },
+        coop_minesweeper: {
+          winTitle: "雷区清零 · 翠影凯旋！",
+          winSub: `与 ${bName} 共同勘探全部 ${game.safe_total ?? 71} 处安全格`,
+          loseTitle: "护盾耗尽 · 触雷止步",
+          loseSub: `已勘探 ${game.safe_revealed ?? 0}/${game.safe_total ?? 71} 格，下局稳步推进`,
+          icon: "shield-check",
+        },
+        codenames_duet: {
+          winTitle: "全员接头 · 词海默契！",
+          winSub: `与 ${bName} 携手找齐全部 ${game.agents_total ?? 8} 位特工`,
+          loseTitle: "行动中止 · 暗语未竟",
+          loseSub: `已联络 ${game.agents_found ?? 0}/${game.agents_total ?? 8} 位特工，再来一局`,
+          icon: "key-round",
+        },
+        the_mind: {
+          winTitle: "百步同频 · 心灵相通！",
+          winSub: `与 ${bName} 通关 ${game.max_level ?? 6} 层 · 同步率 ${Math.round(Number(game.sync_rate ?? 100))}%`,
+          loseTitle: "节奏错拍 · 感应中断",
+          loseSub: `止步第 ${game.level ?? 1}/${game.max_level ?? 6} 关 · 同步率 ${Math.round(Number(game.sync_rate ?? 0))}%`,
+          icon: "brain",
+        },
+      }[type];
+      if (won) SoundFX.win();
+      showMilestoneBanner({
+        kind: won ? "victory" : "defeat",
+        title: won ? meta.winTitle : meta.loseTitle,
+        subtitle: won ? meta.winSub : meta.loseSub,
+        icon: won ? "trophy" : meta.icon,
+        celebrate: won,
+      });
+      return;
+    }
+
     if (type === "turtle_soup") {
       if (game.solved) {
         SoundFX.win();
@@ -1098,6 +1172,7 @@
       winBeamAnim = null;
       v4Games?.resetTransient?.();
       v5Games?.resetTransient?.();
+      v7Games?.resetTransient?.();
       v4Features?.stopReplayPlay?.();
     }
 
@@ -1327,6 +1402,7 @@
       drawRevision = -1;
       v4Games?.resetTransient?.();
       v5Games?.resetTransient?.();
+      v7Games?.resetTransient?.();
       v4Features?.stopReplayPlay?.();
       syncGameUi();
     }
@@ -1539,6 +1615,12 @@
       old_maid: "抽鬼牌",
       custom_board: "自定义冒险棋",
       truth_or_dare: "真心话大冒险",
+      hanabi: "烟花协奏",
+      bomb_defusal: "双人拆弹",
+      boss_raid: "秘境共斗",
+      coop_minesweeper: "协力扫雷",
+      codenames_duet: "双人代号",
+      the_mind: "心灵感应",
     }[room?.game_type] || "棋类游戏";
   }
 
@@ -1563,6 +1645,12 @@
       old_maid: "心照不宣 · 抽牌捉鬼",
       custom_board: "自由工坊 · 专属格旅",
       truth_or_dare: "伴侣派对 · 心动问答",
+      hanabi: "盲牌传讯 · 二十五重花火",
+      bomb_defusal: "信息隔离 · 默契拆解机关",
+      boss_raid: "三层秘境 · 羁绊合击破阵",
+      coop_minesweeper: "翠影排雷 · 共享护盾清场",
+      codenames_duet: "词海暗语 · 联结八位特工",
+      the_mind: "无声同频 · 升序直觉出牌",
     }[room?.game_type] || "雅室手谈 · 伴游对弈";
   }
 
@@ -1611,10 +1699,17 @@
     const oldMaid = room.game_type === "old_maid";
     const customBoard = room.game_type === "custom_board";
     const truthOrDare = room.game_type === "truth_or_dare";
+    const hanabi = room.game_type === "hanabi";
+    const bombDefusal = room.game_type === "bomb_defusal";
+    const bossRaid = room.game_type === "boss_raid";
+    const coopMinesweeper = room.game_type === "coop_minesweeper";
+    const codenamesDuet = room.game_type === "codenames_duet";
+    const theMind = room.game_type === "the_mind";
     const isBoardGame = !(
       turtleSoup || pigDice || blackjack || drawGuess
       || liarsDice || battleship || mastermind || twentyQ
       || fateRoulette || ludo || liarsBar || oldMaid || customBoard || truthOrDare
+      || hanabi || bombDefusal || bossRaid || coopMinesweeper || codenamesDuet || theMind
     );
 
     document.title = `游戏伴侣 · ${gameLabel()}`;
@@ -1652,6 +1747,18 @@
       ? "map"
       : truthOrDare
       ? "heart-handshake"
+      : hanabi
+      ? "sparkles"
+      : bombDefusal
+      ? "bomb"
+      : bossRaid
+      ? "swords"
+      : coopMinesweeper
+      ? "shield"
+      : codenamesDuet
+      ? "key-round"
+      : theMind
+      ? "brain"
       : xiangqi || othello
       ? "circle-dot"
       : tictactoe
@@ -1678,6 +1785,12 @@
     if (oldMaidStage) oldMaidStage.hidden = !oldMaid;
     if (customBoardStage) customBoardStage.hidden = !customBoard;
     if (truthOrDareStage) truthOrDareStage.hidden = !truthOrDare;
+    if (hanabiStage) hanabiStage.hidden = !hanabi;
+    if (bombDefusalStage) bombDefusalStage.hidden = !bombDefusal;
+    if (bossRaidStage) bossRaidStage.hidden = !bossRaid;
+    if (coopMinesweeperStage) coopMinesweeperStage.hidden = !coopMinesweeper;
+    if (codenamesDuetStage) codenamesDuetStage.hidden = !codenamesDuet;
+    if (theMindStage) theMindStage.hidden = !theMind;
     if (!xiangqi) hideXiangqiSeal();
     const activeStageEl = isBoardGame
       ? boardColumn
@@ -1707,7 +1820,19 @@
       ? oldMaidStage
       : customBoard
       ? customBoardStage
-      : truthOrDareStage;
+      : truthOrDare
+      ? truthOrDareStage
+      : hanabi
+      ? hanabiStage
+      : bombDefusal
+      ? bombDefusalStage
+      : bossRaid
+      ? bossRaidStage
+      : coopMinesweeper
+      ? coopMinesweeperStage
+      : codenamesDuet
+      ? codenamesDuetStage
+      : theMindStage;
     triggerStageEnter(activeStageEl);
 
     if (!turtleSoup) soupStage.classList.remove("is-revealed");
@@ -1809,6 +1934,10 @@
       ? `提问、给线索，或和 ${bName} 聊天`
       : room.game_type === "twenty_questions"
       ? `和 ${bName} 闲聊或问规则（正式猜词请用左侧）`
+      : room.game_type === "bomb_defusal"
+      ? `向 ${bName} 询问拆弹手册，或聊点什么`
+      : V7_COOP_GAMES.includes(room.game_type)
+      ? `和 ${bName} 交流配合，或随便聊聊`
       : (room.game_type === "truth_or_dare" || room.game_type === "custom_board")
       ? `回复互动题目，或和 ${bName} 聊天`
       : (namedBot ? `和 ${bName} 说点什么` : "和 Bot 说点什么");
@@ -1844,6 +1973,7 @@
     const mastermind = room.game_type === "mastermind";
     const truthOrDare = room.game_type === "truth_or_dare";
     const v5DuelGame = ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board"].includes(room.game_type);
+    const v7CoopGame = V7_COOP_GAMES.includes(room.game_type);
     document.getElementById("difficulty").textContent = pigDice
       ? ({ easy: "稳健", normal: "均衡", hard: "大胆" }[room.difficulty] || "均衡")
       : difficultyLabel(room.difficulty);
@@ -1867,6 +1997,8 @@
       ? "破译"
       : truthOrDare
       ? "你打卡"
+      : v7CoopGame
+      ? "协作胜"
       : "玩家";
     document.getElementById("drawScoreLabel").textContent = drawGuess
       ? "总轮数"
@@ -1874,19 +2006,21 @@
       ? "总题数"
       : truthOrDare
       ? "总场数"
-      : (pigDice || liarsDice || battleship || v5DuelGame)
+      : (pigDice || liarsDice || battleship || v5DuelGame || v7CoopGame)
       ? "总局数"
       : "平局";
     document.getElementById("botScoreLabel").textContent = drawGuess
       ? "未猜中"
       : turtleSoup
-      ? (playerHostedSoup ? "Bot 猜中" : "放弃")
+      ? (playerHostedSoup ? `${bName} 猜中` : "放弃")
       : twentyQ
-      ? (playerHostedTq ? "Bot 猜中" : "放弃")
+      ? (playerHostedTq ? `${bName} 猜中` : "放弃")
       : truthOrDare
-      ? "Bot 打卡"
-      : "Bot";
-    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship || v5DuelGame || truthOrDare) {
+      ? `${bName} 打卡`
+      : v7CoopGame
+      ? "惜败"
+      : bName;
+    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship || v5DuelGame || truthOrDare || v7CoopGame) {
       document.getElementById("drawScore").textContent = room.score?.games ?? 0;
     }
 
@@ -1907,6 +2041,12 @@
     v5Games?.renderOldMaid();
     v5Games?.renderCustomBoard();
     v5Games?.renderTruthOrDare();
+    v7Games?.renderHanabi();
+    v7Games?.renderBombDefusal();
+    v7Games?.renderBossRaid();
+    v7Games?.renderCoopMinesweeper();
+    v7Games?.renderCodenamesDuet();
+    v7Games?.renderTheMind();
     v4Features?.syncReplayUi();
     v4Features?.syncMatchCardTrigger();
     v4Features?.checkNewBadges(room);
@@ -1934,6 +2074,7 @@
     sideChoice.hidden = ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)
       || ["liars_dice", "battleship", "mastermind", "twenty_questions"].includes(room.game_type)
       || ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare"].includes(room.game_type)
+      || V7_COOP_GAMES.includes(room.game_type)
       || !(["waiting", "setup", "finished"].includes(room.status));
     action.hidden = false;
     action.disabled = busy;
@@ -2006,6 +2147,18 @@
         ? '<i data-lucide="map"></i><span>开启冒险之旅</span>'
         : room.game_type === "truth_or_dare"
         ? '<i data-lucide="heart-handshake"></i><span>开启派对问答</span>'
+        : room.game_type === "hanabi"
+        ? '<i data-lucide="sparkles"></i><span>点燃烟花协奏</span>'
+        : room.game_type === "bomb_defusal"
+        ? '<i data-lucide="bomb"></i><span>启动拆弹行动</span>'
+        : room.game_type === "boss_raid"
+        ? '<i data-lucide="swords"></i><span>踏入三层秘境</span>'
+        : room.game_type === "coop_minesweeper"
+        ? '<i data-lucide="shield"></i><span>开始协力排雷</span>'
+        : room.game_type === "codenames_duet"
+        ? '<i data-lucide="key-round"></i><span>展开暗号行动</span>'
+        : room.game_type === "the_mind"
+        ? '<i data-lucide="brain"></i><span>开启心灵感应</span>'
         : '<i data-lucide="play"></i><span>开始新一局</span>';
       note.textContent = room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
@@ -2014,7 +2167,7 @@
         : room.game_type === "twenty_questions"
         ? '<i data-lucide="rotate-ccw"></i><span>申请再来一题</span>'
         : '<i data-lucide="rotate-ccw"></i><span>申请再来一局</span>';
-      note.textContent = "Bot 会结合当前人格决定是否接受。";
+      note.textContent = `${botDisplayName()} 会结合当前人格决定是否接受。`;
     } else if (room.status === "rematch_pending") {
       nextMarkup = '<i data-lucide="loader-circle"></i><span>等待 Bot 回应</span>';
       action.disabled = true;
@@ -3470,8 +3623,46 @@
         : g.phase === "spin"
         ? "点击转盘抽签"
         : g.phase === "choose"
-        ? `${g.current_target === "bot" ? "Bot" : "你"}：选择真心话/大冒险`
-        : `${g.current_target === "bot" ? "Bot" : "你"}：进行中`;
+        ? `${g.current_target === "bot" ? botDisplayName() : "你"}：选择真心话/大冒险`
+        : `${g.current_target === "bot" ? botDisplayName() : "你"}：进行中`;
+      return;
+    }
+    if (V7_COOP_GAMES.includes(room.game_type)) {
+      const g = room.game;
+      const bName = botDisplayName();
+      const glyphs = {
+        hanabi: "✦",
+        bomb_defusal: "⏱",
+        boss_raid: "⚔",
+        coop_minesweeper: "⚑",
+        codenames_duet: "🔑",
+        the_mind: "◎",
+      };
+      stone.classList.add("o");
+      stone.textContent = glyphs[room.game_type] || "✦";
+      if (!g) {
+        label.textContent = statusLabel(room.status);
+        return;
+      }
+      if (g.finished) {
+        const won = Boolean(g.coop_won || g.winner === "team" || g.winner === "human");
+        label.textContent = won ? "协作胜利！" : "协作惜败";
+        return;
+      }
+      if (room.is_player) panel.classList.add("is-human-turn");
+      if (room.game_type === "hanabi") {
+        label.textContent = `得分 ${g.score ?? 0}/${g.max_score ?? 25} · 线索 ${g.clues ?? 0}`;
+      } else if (room.game_type === "bomb_defusal") {
+        label.textContent = `已拆 ${g.disarmed_count ?? 0}/${g.total_modules ?? 4} · 失误 ${g.strikes ?? 0}/${g.max_strikes ?? 3}`;
+      } else if (room.game_type === "boss_raid") {
+        label.textContent = `第 ${g.stage ?? 1}/${g.total_stages ?? 3} 层 · 能量 ${g.human?.energy ?? 0}/${g.human?.max_energy ?? 3}`;
+      } else if (room.game_type === "coop_minesweeper") {
+        label.textContent = `已探 ${g.safe_revealed ?? 0}/${g.safe_total ?? 71} · 护盾 ${g.shields ?? 0}`;
+      } else if (room.game_type === "codenames_duet") {
+        label.textContent = g.turn_role === "bot_guess" ? `轮到你给 ${bName} 出暗号` : `轮到你猜词（余 ${g.turns_left ?? 0} 轮）`;
+      } else if (room.game_type === "the_mind") {
+        label.textContent = `第 ${g.level ?? 1}/${g.max_level ?? 6} 关 · 同步率 ${Math.round(Number(g.sync_rate ?? 100))}%`;
+      }
       return;
     }
     if (!room.game) {
@@ -3527,6 +3718,7 @@
       "turtle_soup", "pig_dice", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
       "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
+      ...V7_COOP_GAMES,
     ].includes(room.game_type)) return;
     const primary = document.getElementById("boardHudPrimary");
     const secondary = document.getElementById("boardHudSecondary");
@@ -3727,6 +3919,7 @@
       "turtle_soup", "pig_dice", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
       "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
+      ...V7_COOP_GAMES,
     ].includes(room?.game_type)) return;
     animNow = now;
     resizeBoardCanvas();
@@ -4925,6 +5118,7 @@
       "pig_dice", "turtle_soup", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
       "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
+      ...V7_COOP_GAMES,
     ].includes(room.game_type)) return;
     if (room.game_type === "connect4") {
       const rect = board.getBoundingClientRect();
@@ -5237,6 +5431,7 @@
     if (room.game_type === "turtle_soup") updateTurtleSoupCountdown();
     else if (room.game_type === "blackjack") updateBlackjackCountdown();
     else if (room.game_type === "draw_guess") updateDrawCountdown();
+    else if (room.game_type === "bomb_defusal") v7Games?.tickBombCountdown?.();
   }, 250);
 
   const v4Host = {
@@ -5255,6 +5450,8 @@
     },
     showToast,
     SoundFX,
+    celebrate: (kind = "victory") => launchCelebration(kind),
+    currentServerSeconds,
     startBoardAnimation,
     roundedRectPath,
     getReplayOverride: () => v4Features?.getReplayOverride?.() || null,
@@ -5266,6 +5463,7 @@
   };
   v4Games = window.GameCompanionV4Games?.create(v4Host) || null;
   v5Games = window.GameCompanionV5Games?.create(v4Host) || null;
+  v7Games = window.GameCompanionV7Games?.create(v4Host) || null;
   v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 
   applyTheme(currentTheme, false);

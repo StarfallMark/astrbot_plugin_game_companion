@@ -1,9 +1,9 @@
 name: astrbot_plugin_game_companion
 display_name: 游戏伴侣
 author: StarfallMark
-version: 0.6.0
+version: 0.7.0
 description: 让 Bot 与用户通过安全的可视化房间自然地一起玩游戏，并延续现有陪伴人格与长期记忆。
-desc: 通过自然语言切换五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、海龟汤、贪心骰子、你画我猜与二十一点等 19 款游戏。
+desc: 通过自然语言切换五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、海龟汤、贪心骰子、你画我猜与二十一点等 25 款游戏。
 repo: https://github.com/StarfallMark/astrbot_plugin_game_companion
 category: 娱乐
 tags:
@@ -23,10 +23,17 @@ tags:
   - 抽鬼牌
   - 自定义冒险棋
   - 真心话大冒险
+  - 烟花协奏
+  - 双人拆弹
+  - 秘境共斗
+  - 协力扫雷
+  - 双人代号
+  - 心灵感应
   - 海龟汤
   - 贪心骰子
   - 你画我猜
   - 二十一点
+  - 双人协作
   - WebUI
   - 陪伴
 support_platforms:

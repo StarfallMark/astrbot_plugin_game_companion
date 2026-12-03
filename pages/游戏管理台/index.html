@@ -55,7 +55,7 @@
         <button class="manager-tab" data-panel="settings" type="button" role="tab" aria-selected="false">
           <i data-lucide="sliders-horizontal"></i>
           <span>游戏配置</span>
-          <span id="tabGamesCount" class="tab-count">19/19</span>
+          <span id="tabGamesCount" class="tab-count">25/25</span>
         </button>
       </nav>
 
@@ -207,7 +207,7 @@
             </div>
             <span class="privacy-note">
               <i data-lucide="eye-off"></i>
-              <span>隐私隔离：仅展示运行态与席位，不显示隐藏棋盘、暗骰、手牌、弹仓、密码或谜底</span>
+              <span>隐私隔离：仅展示运行态与席位，不显示隐藏棋盘、暗骰、手牌、弹仓、雷区、密匙或谜底</span>
             </span>
           </div>
 
@@ -287,7 +287,7 @@
         <div class="settings-title-block">
           <div class="settings-eyebrow-row">
             <span class="eyebrow">新房间与新一局</span>
-            <span id="settingsEnabledSummary" class="count-pill">已开放 19 / 19</span>
+            <span id="settingsEnabledSummary" class="count-pill">已开放 25 / 25</span>
             <span id="dirtyIndicator" class="dirty-badge" hidden>
               <span class="dirty-dot" aria-hidden="true"></span>
               <span id="dirtyCountText">有未保存更改</span>
@@ -309,7 +309,7 @@
       <div class="settings-toolbar">
         <div class="filter-pills settings-filter-pills" role="group" aria-label="按分类筛选游戏配置">
           <button type="button" class="filter-pill settings-filter-pill active" data-settings-filter="all">
-            <span>全部</span><em data-settings-count="all">19</em>
+            <span>全部</span><em data-settings-count="all">25</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="board">
             <span>棋类对战</span><em data-settings-count="board">6</em>
@@ -323,11 +323,14 @@
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="party">
             <span>派对自定义</span><em data-settings-count="party">3</em>
           </button>
+          <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="coop">
+            <span>双人协作</span><em data-settings-count="coop">6</em>
+          </button>
         </div>
 
         <label class="search-box settings-search-box">
           <i data-lucide="search"></i>
-          <input id="settingsSearch" type="search" placeholder="筛选 19 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
+          <input id="settingsSearch" type="search" placeholder="筛选 25 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
           <button id="clearSettingsSearch" class="search-clear" type="button" title="清除搜索" aria-label="清除搜索" hidden>
             <i data-lucide="x"></i>
           </button>

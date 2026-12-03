@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="../../assets/app.css" />
   <link rel="stylesheet" href="../../assets/v4.css" />
   <link rel="stylesheet" href="../../assets/v5.css" />
+  <link rel="stylesheet" href="../../assets/v7.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -1111,6 +1112,399 @@
             </footer>
           </section>
 
+          <!-- ==================== v0.7.0 Co-op Game 20: 烟花协奏 (Hanabi 1v1) ==================== -->
+          <section id="hanabiStage" class="v7-stage hanabi-stage" hidden aria-label="烟花协奏">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">双人协作 · 烟花协奏</span>
+                <h2>默契传讯 · 绽放二十五重花火</h2>
+              </div>
+              <div class="v7-header-pills">
+                <span id="hanabiScorePill" class="difficulty">得分 0 / 25</span>
+                <span id="hanabiDeckPill" class="v7-chip-pill">牌库 40</span>
+                <span id="hanabiFinalPill" class="v7-chip-pill is-urgent" hidden>终局倒计时</span>
+              </div>
+            </header>
+
+            <div class="hanabi-telemetry">
+              <div class="hanabi-meter">
+                <div class="hanabi-meter-head">
+                  <span class="v7-meter-label"><i data-lucide="sparkles"></i>线索宝石</span>
+                  <strong id="hanabiClueText">8 / 8</strong>
+                </div>
+                <div id="hanabiClueOrbs" class="hanabi-orbs clues" aria-label="线索宝石"></div>
+              </div>
+              <div class="hanabi-meter">
+                <div class="hanabi-meter-head">
+                  <span class="v7-meter-label"><i data-lucide="flame"></i>引信火花</span>
+                  <strong id="hanabiFuseText">3 / 3</strong>
+                </div>
+                <div id="hanabiFuseOrbs" class="hanabi-orbs fuses" aria-label="引信火花"></div>
+              </div>
+            </div>
+
+            <div id="hanabiTowers" class="hanabi-towers" aria-label="五色烟花发射塔"></div>
+
+            <div class="hanabi-hand-panel is-partner">
+              <div class="hanabi-panel-head">
+                <span id="hanabiBotHandTitle" class="v7-section-title">搭档手牌 · 你可见</span>
+                <span class="v5-sub-meta">点击下方颜色或数字向搭档传递提示</span>
+              </div>
+              <div id="hanabiBotHand" class="hanabi-cards-row"></div>
+              <div id="hanabiClueBar" class="hanabi-clue-bar" aria-label="发送提示"></div>
+            </div>
+
+            <div class="hanabi-hand-panel is-human">
+              <div class="hanabi-panel-head">
+                <span class="v7-section-title">你的神秘手牌 · 仅见线索</span>
+                <span id="hanabiTurnNote" class="v5-sub-meta">点击选中一张牌后出牌或弃牌</span>
+              </div>
+              <div id="hanabiHumanHand" class="hanabi-cards-row"></div>
+              <div class="hanabi-hand-actions">
+                <button id="hanabiPlayBtn" class="primary-action" type="button" disabled>
+                  <i data-lucide="sparkles"></i><span>盲打出牌</span>
+                </button>
+                <button id="hanabiDiscardBtn" class="secondary-action" type="button" disabled>
+                  <i data-lucide="layers"></i><span>弃牌回币</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="hanabi-footer-row">
+              <div class="hanabi-discard-box">
+                <span class="v5-sub-meta">弃牌堆</span>
+                <div id="hanabiDiscardPile" class="hanabi-discard-pills"></div>
+              </div>
+              <div id="hanabiHistory" class="v4-history-strip v7-history-compact" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- ==================== v0.7.0 Co-op Game 21: 双人拆弹专家 (Bomb Defusal 1v1) ==================== -->
+          <section id="bombDefusalStage" class="v7-stage bomb-stage" hidden aria-label="双人拆弹专家">
+            <header class="v4-stage-header bomb-header">
+              <div>
+                <span class="label">双人协作 · 拆弹专家</span>
+                <h2>信息隔离 · 默契拆解精密机关</h2>
+              </div>
+              <div class="bomb-hud-right">
+                <div id="bombTimerLcd" class="bomb-timer-lcd" aria-live="off">05:00</div>
+                <div id="bombStrikes" class="bomb-strikes" aria-label="失误警告灯"></div>
+              </div>
+            </header>
+
+            <div class="bomb-casing-plate" aria-label="炸弹外壳铭牌">
+              <div class="bomb-plate-item">
+                <span>序列号 SERIAL</span>
+                <strong id="bombSerial">------</strong>
+              </div>
+              <div class="bomb-plate-item">
+                <span>电池组 BAT</span>
+                <strong id="bombBatteries">0 节</strong>
+              </div>
+              <div class="bomb-plate-item">
+                <span>指示铭牌 IND</span>
+                <strong id="bombIndicator">---</strong>
+              </div>
+              <div class="bomb-plate-item">
+                <span>拆除进度</span>
+                <strong id="bombProgressText">0 / 4</strong>
+              </div>
+            </div>
+
+            <div id="bombModuleTabs" class="bomb-module-tabs" role="tablist" aria-label="炸弹机关模块"></div>
+
+            <div class="bomb-workstation">
+              <div class="bomb-workstation-head">
+                <div>
+                  <span id="bombActiveModTag" class="v7-chip-pill">模块 1</span>
+                  <h3 id="bombActiveModTitle">准备拆弹</h3>
+                </div>
+                <button id="bombBriefBtn" class="secondary-action bomb-brief-btn" type="button">
+                  <i data-lucide="radio"></i><span id="bombBriefBtnText">向 Bot 汇报此模块</span>
+                </button>
+              </div>
+
+              <div id="bombBriefBox" class="bomb-brief-box" hidden aria-live="polite">
+                <div class="bomb-brief-head">
+                  <i data-lucide="shield-check"></i>
+                  <span id="bombBriefSpeaker">手册核验指示</span>
+                </div>
+                <p id="bombBriefText"></p>
+              </div>
+
+              <div id="bombModuleBody" class="bomb-module-body"></div>
+            </div>
+
+            <div id="bombHistory" class="v4-history-strip v7-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.7.0 Co-op Game 22: 双人秘境共斗 (Boss Raid 1v1) ==================== -->
+          <section id="bossRaidStage" class="v7-stage raid-stage" hidden aria-label="双人秘境共斗">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">双人协作 · 秘境共斗</span>
+                <h2>并肩破阵 · 羁绊合击斩巨兽</h2>
+              </div>
+              <div id="raidStageStepper" class="raid-stepper" aria-label="三层秘境进度"></div>
+            </header>
+
+            <div id="raidBossCard" class="raid-boss-card">
+              <div class="raid-boss-top">
+                <div class="raid-boss-identity">
+                  <span class="raid-boss-crest"><i data-lucide="skull"></i></span>
+                  <div>
+                    <div class="raid-boss-title-row">
+                      <h3 id="raidBossName">迷雾傀儡</h3>
+                      <span id="raidBossVuln" class="v7-chip-pill is-urgent" hidden>易伤</span>
+                      <span id="raidBossBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                    </div>
+                    <span id="raidBossHpText" class="v5-sub-meta">HP 36 / 36</span>
+                  </div>
+                </div>
+                <div id="raidBossIntent" class="raid-intent-badge">
+                  <i data-lucide="swords"></i>
+                  <span id="raidBossIntentText">观察战局</span>
+                </div>
+              </div>
+              <progress id="raidBossHpBar" class="v7-progress is-crimson" value="36" max="36" aria-label="Boss 生命值"></progress>
+            </div>
+
+            <div class="raid-party-row">
+              <article id="raidHumanCard" class="raid-ally-card is-human">
+                <div class="raid-ally-head">
+                  <strong>你（先锋）</strong>
+                  <span id="raidHumanBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                </div>
+                <progress id="raidHumanHpBar" class="v7-progress is-jade" value="30" max="30" aria-label="你的生命值"></progress>
+                <div class="raid-ally-foot">
+                  <span id="raidHumanHpText" class="v5-sub-meta">HP 30 / 30</span>
+                  <div id="raidEnergyCrystals" class="raid-energy-crystals" aria-label="行动能量"></div>
+                </div>
+              </article>
+
+              <article id="raidBotCard" class="raid-ally-card is-bot">
+                <div class="raid-ally-head">
+                  <strong id="raidBotName">搭档（策应）</strong>
+                  <span id="raidBotBlock" class="v7-chip-pill is-info" hidden>护盾 0</span>
+                </div>
+                <progress id="raidBotHpBar" class="v7-progress is-sky" value="30" max="30" aria-label="搭档生命值"></progress>
+                <div class="raid-ally-foot">
+                  <span id="raidBotHpText" class="v5-sub-meta">HP 30 / 30</span>
+                  <span id="raidBotPlan" class="v5-sub-meta">准备接力协防</span>
+                </div>
+              </article>
+            </div>
+
+            <div id="raidBondWrap" class="raid-bond-wrap">
+              <div class="raid-bond-head">
+                <span class="v7-meter-label"><i data-lucide="zap"></i>双人羁绊能量</span>
+                <strong id="raidBondText">0%</strong>
+              </div>
+              <progress id="raidBondBar" class="v7-progress is-gold" value="0" max="100" aria-label="双人羁绊能量"></progress>
+              <span id="raidBondHint" class="v5-sub-meta">出牌与协防累积羁绊，满 100% 触发双人羁绊合击！</span>
+            </div>
+
+            <div class="raid-hand-section">
+              <div class="raid-hand-head">
+                <span class="v7-section-title">战术手牌</span>
+                <div id="raidAllyTargetWrap" class="raid-target-toggle" aria-label="增益目标">
+                  <span class="v5-sub-meta">守护目标：</span>
+                  <button type="button" class="raid-target-btn is-active" data-raid-target="human">自己</button>
+                  <button type="button" class="raid-target-btn" data-raid-target="bot" id="raidTargetBotBtn">搭档</button>
+                </div>
+              </div>
+              <div id="raidHand" class="raid-hand-grid"></div>
+            </div>
+
+            <footer class="raid-footer">
+              <span id="raidDeckMeta" class="v5-sub-meta">牌堆 0 · 弃牌 0</span>
+              <button id="raidEndTurnBtn" class="primary-action" type="button">
+                <i data-lucide="swords"></i><span id="raidEndTurnText">结束回合 · 搭档接力</span>
+              </button>
+            </footer>
+
+            <div id="raidHistory" class="v4-history-strip v7-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.7.0 Co-op Game 23: 双人协力扫雷 (Co-op Minesweeper 1v1) ==================== -->
+          <section id="coopMinesweeperStage" class="v7-stage ms-stage" hidden aria-label="双人协力扫雷">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">双人协作 · 协力扫雷</span>
+                <h2>翠影探雷 · 共享护盾清空险区</h2>
+              </div>
+              <div class="v7-header-pills">
+                <div id="msShields" class="ms-shields" aria-label="共享护盾"></div>
+                <span id="msMinesPill" class="difficulty">剩余雷 10</span>
+              </div>
+            </header>
+
+            <div class="ms-progress-wrap">
+              <div class="ms-progress-head">
+                <span class="v5-sub-meta">安全区勘探进度</span>
+                <strong id="msSafeText">0 / 71</strong>
+              </div>
+              <progress id="msSafeBar" class="v7-progress is-jade" value="0" max="71" aria-label="安全格进度"></progress>
+            </div>
+
+            <div class="ms-toolbar">
+              <div class="ms-mode-switch" role="group" aria-label="点击操作模式">
+                <button id="msModeReveal" class="ms-mode-btn is-active" type="button">
+                  <i data-lucide="pickaxe"></i><span>翻开</span>
+                </button>
+                <button id="msModeFlag" class="ms-mode-btn" type="button">
+                  <i data-lucide="flag"></i><span>标旗</span>
+                </button>
+              </div>
+              <div class="ms-coop-tools">
+                <button id="msAssistBtn" class="primary-action bs-tool-btn" type="button">
+                  <i data-lucide="radar"></i><span id="msAssistBtnText">请搭档协助</span>
+                </button>
+                <button id="msAutoAssistBtn" class="secondary-action bs-tool-btn" type="button" aria-pressed="false">
+                  <i data-lucide="shield-check"></i><span>自动协防：关</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="msAssistBanner" class="ms-assist-banner" hidden aria-live="polite">
+              <i data-lucide="sparkles"></i>
+              <span id="msAssistText"></span>
+            </div>
+
+            <div class="ms-board-wrap">
+              <div id="msGrid" class="ms-grid" data-cols="9" aria-label="扫雷网格"></div>
+            </div>
+
+            <div id="msHistory" class="v4-history-strip v7-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.7.0 Co-op Game 24: 双人代号 (Codenames Duet 1v1) ==================== -->
+          <section id="codenamesDuetStage" class="v7-stage cd-stage" hidden aria-label="双人代号">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">双人协作 · 词海默契</span>
+                <h2>双人代号 · 暗语联结八位特工</h2>
+              </div>
+              <div class="v7-header-pills">
+                <span id="cdTurnsPill" class="difficulty">剩余 9 / 9 回合</span>
+                <span id="cdRolePill" class="v7-chip-pill">准备中</span>
+              </div>
+            </header>
+
+            <div class="cd-agents-bar">
+              <span class="v7-meter-label"><i data-lucide="key-round"></i>特工联络进度</span>
+              <div id="cdAgentGems" class="cd-agent-gems" aria-label="已联络特工"></div>
+              <strong id="cdAgentsText">0 / 8</strong>
+            </div>
+
+            <div id="cdClueBanner" class="cd-clue-banner" aria-live="polite">
+              <span id="cdClueTitle" class="cd-clue-title">等待发送加密暗号…</span>
+              <span id="cdClueSub" class="v5-sub-meta">避开黑曜石杀手词，携手找齐 8 张特工牌</span>
+            </div>
+
+            <div id="cdGrid" class="cd-grid" aria-label="四乘四代号词板"></div>
+
+            <div id="cdActionDock" class="cd-action-dock">
+              <div id="cdHumanGuessActions" class="cd-guess-actions" hidden>
+                <span id="cdGuessesLeftNote" class="v5-sub-meta">点击词卡翻开，或随时结束本轮</span>
+                <button id="cdEndTurnBtn" class="secondary-action" type="button">
+                  <i data-lucide="skip-forward"></i><span>结束本轮猜词</span>
+                </button>
+              </div>
+
+              <form id="cdClueForm" class="cd-clue-form" hidden>
+                <div class="cd-clue-inputs">
+                  <input id="cdClueWord" type="text" maxlength="12" placeholder="输入 1 个暗号词（不可含场上原字）" aria-label="暗号词" />
+                  <div id="cdCountPills" class="cd-count-pills" role="group" aria-label="关联词数">
+                    <button type="button" class="cd-cnt-btn" data-cd-count="1">1</button>
+                    <button type="button" class="cd-cnt-btn is-active" data-cd-count="2">2</button>
+                    <button type="button" class="cd-cnt-btn" data-cd-count="3">3</button>
+                    <button type="button" class="cd-cnt-btn" data-cd-count="4">4</button>
+                    <button type="button" class="cd-cnt-btn" data-cd-count="5">5</button>
+                  </div>
+                </div>
+                <button id="cdGiveClueBtn" class="primary-action" type="submit">
+                  <i data-lucide="send"></i><span id="cdGiveClueText">发送暗号给搭档</span>
+                </button>
+              </form>
+            </div>
+
+            <div id="cdHistory" class="v4-history-strip v7-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.7.0 Co-op Game 25: 心灵感应 (The Mind 1v1) ==================== -->
+          <section id="theMindStage" class="v7-stage tm-stage" hidden aria-label="心灵感应">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">双人协作 · 心灵感应</span>
+                <h2>同频数字 · 无声默契升序出牌</h2>
+              </div>
+              <div class="v7-header-pills">
+                <span id="tmLevelPill" class="difficulty">第 1 / 6 关</span>
+                <span id="tmSyncPill" class="v7-chip-pill">同步率 100%</span>
+              </div>
+            </header>
+
+            <div class="tm-resources-bar">
+              <div class="tm-res-group">
+                <span class="v5-sub-meta">共享生命</span>
+                <div id="tmLives" class="tm-hearts" aria-label="共享生命"></div>
+              </div>
+              <div class="tm-res-group">
+                <span class="v5-sub-meta">飞镖道具</span>
+                <div id="tmStars" class="tm-stars" aria-label="飞镖道具"></div>
+              </div>
+              <span id="tmPerfectPill" class="v5-sub-meta">完美通关 0 层</span>
+            </div>
+
+            <div class="tm-partner-strip">
+              <div class="tm-partner-head">
+                <span id="tmBotName" class="v7-section-title">搭档手牌</span>
+                <span id="tmBotCount" class="v7-chip-pill">剩余 1 张</span>
+              </div>
+              <div id="tmBotBacks" class="tm-bot-backs" aria-label="搭档剩余手牌数"></div>
+              <p id="tmBotThought" class="tm-bot-thought">静心感知彼此的数字节奏…</p>
+            </div>
+
+            <div class="tm-altar">
+              <div id="tmMedallion" class="tm-medallion">
+                <span class="tm-medallion-label">当前牌顶</span>
+                <strong id="tmPileTop">--</strong>
+              </div>
+              <div id="tmPileTrail" class="tm-pile-trail" aria-label="已打出升序数字"></div>
+            </div>
+
+            <div class="tm-signals-section">
+              <span class="v5-sub-meta">直觉信号 · 无声传意（不泄露具体数字）</span>
+              <div id="tmSignals" class="tm-signals-grid" role="group" aria-label="直觉信号">
+                <button type="button" class="tm-sig-btn" data-tm-signal="very_low">很小</button>
+                <button type="button" class="tm-sig-btn" data-tm-signal="low">偏小</button>
+                <button type="button" class="tm-sig-btn" data-tm-signal="mid">居中</button>
+                <button type="button" class="tm-sig-btn" data-tm-signal="high">偏大</button>
+                <button type="button" class="tm-sig-btn is-gold" data-tm-signal="wait">等等我</button>
+                <button type="button" class="tm-sig-btn is-accent" data-tm-signal="go">你先出</button>
+              </div>
+            </div>
+
+            <div class="tm-hand-section">
+              <div class="hanabi-panel-head">
+                <span class="v7-section-title">你的升序手牌</span>
+                <span id="tmHandHint" class="v5-sub-meta">始终从最小的一张开始打出</span>
+              </div>
+              <div id="tmHumanHand" class="tm-hand-cards"></div>
+              <div class="tm-actions-row">
+                <button id="tmPlayLowestBtn" class="primary-action" type="button">
+                  <i data-lucide="sparkles"></i><span id="tmPlayLowestText">打出最小牌</span>
+                </button>
+                <button id="tmUseStarBtn" class="secondary-action" type="button">
+                  <i data-lucide="star"></i><span id="tmUseStarText">使用飞镖</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="tmHistory" class="v4-history-strip v7-history-strip" aria-live="polite"></div>
+          </section>
+
           <aside class="game-panel">
             <section id="turnPanel" class="turn-panel">
               <div class="turn-stone" id="turnStone"></div>
@@ -1439,6 +1833,7 @@
   <script src="../../assets/lucide.min.js"></script>
   <script src="../../assets/games_v4.js"></script>
   <script src="../../assets/games_v5.js"></script>
+  <script src="../../assets/games_v7.js"></script>
   <script src="../../assets/features_v4.js"></script>
   <script src="../../assets/app.js"></script>
 </body>

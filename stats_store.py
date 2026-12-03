@@ -39,6 +39,12 @@ ALL_GAME_TYPES: tuple[str, ...] = (
     "old_maid",
     "custom_board",
     "truth_or_dare",
+    "hanabi",
+    "bomb_defusal",
+    "boss_raid",
+    "coop_minesweeper",
+    "codenames_duet",
+    "the_mind",
 )
 
 GAME_LABELS: dict[str, str] = {
@@ -61,6 +67,12 @@ GAME_LABELS: dict[str, str] = {
     "old_maid": "抽鬼牌",
     "custom_board": "自定义冒险棋",
     "truth_or_dare": "真心话大冒险",
+    "hanabi": "烟花协奏",
+    "bomb_defusal": "双人拆弹",
+    "boss_raid": "秘境共斗",
+    "coop_minesweeper": "协力扫雷",
+    "codenames_duet": "双人代号",
+    "the_mind": "心灵感应",
 }
 
 _VALID_OUTCOMES = frozenset({"win", "loss", "draw"})
@@ -292,6 +304,55 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
         icon="heart",
         tier="gold",
         check=lambda rec, _flags: _game_played(rec, "truth_or_dare") >= 1,
+    ),
+    # v0.7.0 co-op signature badges (6)
+    BadgeDefinition(
+        id="hanabi_maestro",
+        name="烟花协奏家",
+        desc="在烟花协奏中成功协作完赛",
+        icon="sparkle",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "hanabi") >= 1,
+    ),
+    BadgeDefinition(
+        id="bomb_squad",
+        name="拆弹专家",
+        desc="在双人拆弹中成功拆除全部机关",
+        icon="bomb",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "bomb_defusal") >= 1,
+    ),
+    BadgeDefinition(
+        id="dragon_slayer",
+        name="圣殿共斗者",
+        desc="在秘境共斗中携手击败三层 Boss",
+        icon="shield",
+        tier="mythic",
+        check=lambda rec, _flags: _game_wins(rec, "boss_raid") >= 1,
+    ),
+    BadgeDefinition(
+        id="mine_sweepers",
+        name="排雷搭档",
+        desc="在协力扫雷中共同清空雷区",
+        icon="flag",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "coop_minesweeper") >= 1,
+    ),
+    BadgeDefinition(
+        id="duet_agents",
+        name="双人代号",
+        desc="在词海默契中找齐全部特工词",
+        icon="fingerprint",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "codenames_duet") >= 1,
+    ),
+    BadgeDefinition(
+        id="telepathic_sync",
+        name="百步同频",
+        desc="在心灵感应中通关全部层级",
+        icon="radio",
+        tier="mythic",
+        check=lambda rec, _flags: _game_wins(rec, "the_mind") >= 1,
     ),
 )
 

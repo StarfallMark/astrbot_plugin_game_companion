@@ -8,11 +8,16 @@ from typing import Literal
 
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .bomb_defusal import BombDefusalGame
+from .boss_raid import BossRaidGame
+from .codenames_duet import CodenamesDuetGame
 from .connect4 import Connect4Game
+from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame
 from .draw_guess import DrawGuessGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import Difficulty, GomokuGame
+from .hanabi import HanabiGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
 from .ludo import LudoGame
@@ -20,6 +25,7 @@ from .mastermind import MastermindGame
 from .old_maid import OldMaidGame
 from .othello import OthelloGame
 from .pig_dice import PigDiceGame
+from .the_mind import TheMindGame
 from .tictactoe import TicTacToeGame
 from .truth_or_dare import TruthOrDareGame
 from .turtle_soup import TurtleSoupGame
@@ -43,6 +49,12 @@ GameType = Literal[
     "old_maid",
     "custom_board",
     "truth_or_dare",
+    "hanabi",
+    "bomb_defusal",
+    "boss_raid",
+    "coop_minesweeper",
+    "codenames_duet",
+    "the_mind",
     "turtle_soup",
     "pig_dice",
     "draw_guess",
@@ -225,6 +237,12 @@ class GameRoom:
         | OldMaidGame
         | CustomBoardGame
         | TruthOrDareGame
+        | HanabiGame
+        | BombDefusalGame
+        | BossRaidGame
+        | CoopMinesweeperGame
+        | CodenamesDuetGame
+        | TheMindGame
         | TurtleSoupGame
         | PigDiceGame
         | DrawGuessGame
@@ -248,6 +266,12 @@ class GameRoom:
             "old_maid": GameScore(),
             "custom_board": GameScore(),
             "truth_or_dare": GameScore(),
+            "hanabi": GameScore(),
+            "bomb_defusal": GameScore(),
+            "boss_raid": GameScore(),
+            "coop_minesweeper": GameScore(),
+            "codenames_duet": GameScore(),
+            "the_mind": GameScore(),
             "turtle_soup": GameScore(),
             "pig_dice": GameScore(),
             "draw_guess": GameScore(),
@@ -519,6 +543,12 @@ class GameRoom:
                         FateRouletteGame,
                         LiarsBarGame,
                         OldMaidGame,
+                        HanabiGame,
+                        BombDefusalGame,
+                        BossRaidGame,
+                        CoopMinesweeperGame,
+                        CodenamesDuetGame,
+                        TheMindGame,
                     ),
                 )
                 else self.game.snapshot()
@@ -599,6 +629,12 @@ class GameRoom:
             "old_maid_progress": self._old_maid_progress(),
             "custom_board_progress": self._custom_board_progress(),
             "truth_or_dare_progress": self._truth_or_dare_progress(),
+            "hanabi_progress": self._hanabi_progress(),
+            "bomb_defusal_progress": self._bomb_defusal_progress(),
+            "boss_raid_progress": self._boss_raid_progress(),
+            "coop_minesweeper_progress": self._coop_minesweeper_progress(),
+            "codenames_duet_progress": self._codenames_duet_progress(),
+            "the_mind_progress": self._the_mind_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -841,4 +877,88 @@ class GameRoom:
             "completed_human": self.game.completed_human,
             "completed_bot": self.game.completed_bot,
             "skipped": self.game.skipped,
+        }
+
+    def _hanabi_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, HanabiGame):
+            return None
+        return {
+            "score": self.game.score,
+            "max_score": 25,
+            "clues": self.game.clues,
+            "fuses": self.game.fuses,
+            "deck_remaining": self.game.deck_remaining,
+            "finished": self.game.finished,
+            "coop_won": self.game.coop_won,
+        }
+
+    def _bomb_defusal_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, BombDefusalGame):
+            return None
+        return {
+            "disarmed_count": self.game.disarmed_count,
+            "total_modules": self.game.total_modules,
+            "strikes": self.game.strikes,
+            "max_strikes": 3,
+            "remaining_seconds": self.game.remaining_seconds,
+            "finished": self.game.finished,
+            "coop_won": self.game.coop_won,
+        }
+
+    def _boss_raid_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, BossRaidGame):
+            return None
+        return {
+            "stage": self.game.stage,
+            "total_stages": 3,
+            "boss_name": self.game.boss_name,
+            "boss_hp": self.game.boss_hp,
+            "boss_max_hp": self.game.boss_max_hp,
+            "human_hp": self.game.human_hp,
+            "bot_hp": self.game.bot_hp,
+            "bond_gauge": self.game.bond_gauge,
+            "finished": self.game.finished,
+            "coop_won": self.game.coop_won,
+        }
+
+    def _coop_minesweeper_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, CoopMinesweeperGame):
+            return None
+        return {
+            "rows": self.game.rows,
+            "cols": self.game.cols,
+            "total_mines": self.game.total_mines,
+            "safe_revealed": self.game.safe_revealed,
+            "safe_total": self.game.safe_total,
+            "shields": self.game.shields,
+            "max_shields": 3,
+            "finished": self.game.finished,
+            "coop_won": self.game.coop_won,
+        }
+
+    def _codenames_duet_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, CodenamesDuetGame):
+            return None
+        return {
+            "turn_role": self.game.turn_role,
+            "turns_left": self.game.turns_left,
+            "max_turns": self.game.max_turns,
+            "agents_found": self.game.agents_found,
+            "agents_total": self.game.agents_total,
+            "finished": self.game.finished,
+            "coop_won": self.game.coop_won,
+        }
+
+    def _the_mind_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, TheMindGame):
+            return None
+        return {
+            "level": self.game.level,
+            "max_level": self.game.max_level,
+            "lives": self.game.lives,
+            "stars": self.game.stars,
+            "sync_rate": self.game.sync_rate,
+            "pile_top": self.game.pile_top,
+            "finished": self.game.finished,
+            "coop_won": self.game.coop_won,
         }

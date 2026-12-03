@@ -57,6 +57,18 @@
   --gc-meadow-soft: rgba(74, 222, 128, 0.15);
   --gc-blush: #f472b6;
   --gc-blush-soft: rgba(244, 114, 182, 0.16);
+  --gc-firework: #fbbf24;
+  --gc-firework-soft: rgba(251, 191, 36, 0.16);
+  --gc-hazard: #f97316;
+  --gc-hazard-soft: rgba(249, 115, 22, 0.16);
+  --gc-raid: #34d399;
+  --gc-raid-soft: rgba(52, 211, 153, 0.16);
+  --gc-mines: #a3e635;
+  --gc-mines-soft: rgba(163, 230, 53, 0.15);
+  --gc-agent: #22d3ee;
+  --gc-agent-soft: rgba(34, 211, 238, 0.15);
+  --gc-mind: #c084fc;
+  --gc-mind-soft: rgba(192, 132, 252, 0.16);
 
   --gc-shadow-card: 0 18px 42px rgba(2, 8, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --gc-shadow-dialog: 0 28px 68px rgba(1, 6, 10, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -140,6 +152,18 @@
   --gc-meadow-soft: rgba(21, 128, 61, 0.12);
   --gc-blush: #be185d;
   --gc-blush-soft: rgba(190, 24, 93, 0.12);
+  --gc-firework: #b45309;
+  --gc-firework-soft: rgba(180, 83, 9, 0.12);
+  --gc-hazard: #c2410c;
+  --gc-hazard-soft: rgba(194, 65, 12, 0.12);
+  --gc-raid: #047857;
+  --gc-raid-soft: rgba(4, 120, 87, 0.12);
+  --gc-mines: #4d7c0f;
+  --gc-mines-soft: rgba(77, 124, 15, 0.12);
+  --gc-agent: #0e7490;
+  --gc-agent-soft: rgba(14, 116, 144, 0.12);
+  --gc-mind: #7e22ce;
+  --gc-mind-soft: rgba(126, 34, 206, 0.12);
 
   --gc-shadow-card: 0 14px 34px rgba(18, 42, 32, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --gc-shadow-dialog: 0 24px 60px rgba(18, 42, 32, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.92);
@@ -1723,6 +1747,42 @@ h2 {
   color: var(--gc-blush);
 }
 
+.game-badge.game-hanabi {
+  background: var(--gc-firework-soft);
+  border-color: rgba(251, 191, 36, 0.32);
+  color: var(--gc-firework);
+}
+
+.game-badge.game-bomb_defusal {
+  background: var(--gc-hazard-soft);
+  border-color: rgba(249, 115, 22, 0.32);
+  color: var(--gc-hazard);
+}
+
+.game-badge.game-boss_raid {
+  background: var(--gc-raid-soft);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: var(--gc-raid);
+}
+
+.game-badge.game-coop_minesweeper {
+  background: var(--gc-mines-soft);
+  border-color: rgba(163, 230, 53, 0.30);
+  color: var(--gc-mines);
+}
+
+.game-badge.game-codenames_duet {
+  background: var(--gc-agent-soft);
+  border-color: rgba(34, 211, 238, 0.30);
+  color: var(--gc-agent);
+}
+
+.game-badge.game-the_mind {
+  background: var(--gc-mind-soft);
+  border-color: rgba(192, 132, 252, 0.32);
+  color: var(--gc-mind);
+}
+
 .room-title-stack {
   min-width: 0;
   flex: 1;
@@ -2421,6 +2481,10 @@ dialog select option,
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+}
+
+.settings-filter-pills {
+  flex-wrap: wrap;
 }
 
 .settings-search-box {
@@ -3244,10 +3308,6 @@ dialog footer {
 
   .settings-filter-pills {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .settings-filter-pill[data-settings-filter="all"] {
-    grid-column: 1 / -1;
   }
 
   .settings-search-box {

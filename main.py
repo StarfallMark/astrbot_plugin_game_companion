@@ -25,8 +25,20 @@ from astrbot.api.web import request
 
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .bomb_defusal import BombDefusalGame
+from .boss_raid import BossRaidGame
+from .codenames_duet import CodenamesDuetGame
+from .codenames_duet_ai import (
+    choose_bot_guesses_with_decision,
+    clue_prompt as codenames_clue_prompt,
+    deterministic_bot_guess_indices,
+    guess_prompt as codenames_guess_prompt,
+    parse_clue_response as parse_codenames_clue,
+    parse_guess_response as parse_codenames_guess,
+)
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import Connect4Game
+from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame, CustomBoardStore
 from .decision_client import (
     ChoiceQuestion,
@@ -39,6 +51,7 @@ from .draw_guess import DrawGuessGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
+from .hanabi import HanabiGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
 from .ludo import LudoGame
@@ -50,9 +63,10 @@ from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
-from .room_manager import SUPPORTED_GAMES, RoomManager
+from .room_manager import COOP_V7_GAMES, SUPPORTED_GAMES, RoomManager
 from .server import GameRoomServer
 from .stats_store import PlayerStatsStore
+from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
 from .tictactoe import X as TICTACTOE_X
@@ -108,8 +122,18 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.6.0"
+PLUGIN_VERSION = "0.7.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
+COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
+    {
+        "hanabi",
+        "bomb_defusal",
+        "boss_raid",
+        "coop_minesweeper",
+        "codenames_duet",
+        "the_mind",
+    }
+)
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
     {
@@ -450,6 +474,78 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "hanabi",
+        "label": "烟花协奏",
+        "description": "1v1 双人合作信息不对称卡牌，只能看见搭档手牌，默契燃放 5 色烟花至 25 分。",
+        "fields": (),
+    },
+    {
+        "game_type": "bomb_defusal",
+        "label": "双人拆弹",
+        "description": "1v1 不对称拆弹协作：玩家操作实景面板，Bot 查核 100% 确定性拆弹手册口述指引。",
+        "fields": (
+            {
+                "key": "time_limit_seconds",
+                "config_key": "bomb_defusal.time_limit_seconds",
+                "label": "拆弹倒计时",
+                "type": "int",
+                "default": 300,
+                "minimum": 120,
+                "maximum": 600,
+                "unit": "秒",
+                "hint": "倒计时归零或触发 3 次警报则任务失败。",
+            },
+        ),
+    },
+    {
+        "game_type": "boss_raid",
+        "label": "秘境共斗",
+        "description": "1v1 合作 Roguelike 卡牌共斗，与搭档携手攻克 3 层秘境首领并发动羁绊必杀。",
+        "fields": (),
+    },
+    {
+        "game_type": "coop_minesweeper",
+        "label": "协力扫雷",
+        "description": "1v1 合作逻辑扫雷，支持共享 3 面护盾与零作弊约束推理 Bot 协防。",
+        "fields": (),
+    },
+    {
+        "game_type": "codenames_duet",
+        "label": "双人代号",
+        "description": "1v1 合作词海默契猜词，交替给暗号找齐全部绿色特工，避开黑牌杀手。",
+        "fields": (
+            {
+                "key": "max_turns",
+                "config_key": "codenames_duet.max_turns",
+                "label": "总回合上限",
+                "type": "int",
+                "default": 9,
+                "minimum": 6,
+                "maximum": 15,
+                "unit": "回合",
+                "hint": "在限定回合内找齐全部特工词即合作胜利。",
+            },
+        ),
+    },
+    {
+        "game_type": "the_mind",
+        "label": "心灵感应",
+        "description": "1v1 纯默契非言语数字同步出牌，不报具体数字，用直觉信号与飞镖共闯关卡。",
+        "fields": (
+            {
+                "key": "max_level",
+                "config_key": "the_mind.max_level",
+                "label": "通关目标层级",
+                "type": "int",
+                "default": 6,
+                "minimum": 4,
+                "maximum": 10,
+                "unit": "关",
+                "hint": "第 N 关每人分得 N 张 1-100 暗牌，全部从小到大同步打出。",
+            },
+        ),
+    },
 )
 
 
@@ -634,6 +730,15 @@ class GameCompanionPlugin(Star):
             )
         except ValueError:
             self.truth_or_dare_default_tier = "chill"
+        self.bomb_defusal_time_limit_seconds = self._cfg_int(
+            "bomb_defusal.time_limit_seconds", 300, minimum=120, maximum=600
+        )
+        self.codenames_duet_max_turns = self._cfg_int(
+            "codenames_duet.max_turns", 9, minimum=6, maximum=15
+        )
+        self.the_mind_max_level = self._cfg_int(
+            "the_mind.max_level", 6, minimum=4, maximum=10
+        )
         self.multiplayer_turn_timeout = self._cfg_non_negative(
             "multiplayer.turn_timeout_seconds", 60
         )
@@ -676,6 +781,9 @@ class GameCompanionPlugin(Star):
             fate_roulette_starting_hp=self.fate_roulette_starting_hp,
             ludo_planes_per_side=self.ludo_planes_per_side,
             truth_or_dare_default_tier=self.truth_or_dare_default_tier,
+            bomb_defusal_time_limit_seconds=self.bomb_defusal_time_limit_seconds,
+            codenames_duet_max_turns=self.codenames_duet_max_turns,
+            the_mind_max_level=self.the_mind_max_level,
             enabled_games=self.enabled_games,
             xiangqi_engine=self.xiangqi_engine,
             event_callback=self._on_room_event,
@@ -919,16 +1027,15 @@ class GameCompanionPlugin(Star):
 
     @filter.llm_tool(name="game_companion_create_room")
     async def create_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """仅在用户明确想和 Bot 玩游戏时创建或复用可视化游戏房间；普通聊到游戏名勿调用。
+        """仅在用户明确想和 Bot 玩游戏时创建或复用房间；普通聊到游戏名勿调用。
 
-        由你结合当前人格与用户请求决定难度。已有房间时只返回原入口；
-        切游戏、再来一局及其他局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
+        由你结合人格与请求定难度。已有房间只返回原入口；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/turtle_soup/pig_dice/draw_guess/blackjack。
-            difficulty(string): easy/normal/hard（骰子=稳健/均衡/大胆；21点=软17停/停/补）。
-            turtle_soup_mode(string): 海龟汤或20问玩法 bot_host（Bot出题）或 player_host（玩家出题），其余忽略。
-            admin_room(boolean): 仅群聊游戏管理员明确要求管理员房间时传 true，其余传 false。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/turtle_soup/pig_dice/draw_guess/blackjack。
+            difficulty(string): easy/normal/hard。
+            turtle_soup_mode(string): 海龟汤或20问玩法 bot_host/player_host，其余忽略。
+            admin_room(boolean): 仅群管理员明确要管理员房间时传 true，其余 false。
         """
         try:
             game_type = self._game_type(kwargs.get("game_type"))
@@ -1057,6 +1164,12 @@ class GameCompanionPlugin(Star):
             "old_maid": "1v1 抽鬼牌，先清空手牌者胜，最后留鬼牌者负",
             "custom_board": "28 格互动冒险棋，支持内置模板与逐格 DIY 导入导出",
             "truth_or_dare": "1v1 真心话大冒险，三档健康题库与本地自定义卡组",
+            "hanabi": "1v1 双人合作烟花协奏，互相提示燃放 5 色烟花至 25 分",
+            "bomb_defusal": f"1v1 双人拆弹，玩家操盘、Bot 核验手册指引，限时 {self.manager.bomb_defusal_time_limit_seconds} 秒",
+            "boss_raid": "1v1 秘境共斗合作卡牌，与搭档蓄力羁绊必杀击败 3 层首领",
+            "coop_minesweeper": "1v1 协力扫雷，共享护盾与零作弊约束推理 Bot 协防",
+            "codenames_duet": f"1v1 双人代号合作猜词，限 {self.manager.codenames_duet_max_turns} 回合找齐全部绿色特工",
+            "the_mind": f"1v1 心灵感应纯默契数字同步出牌，共同通关 {self.manager.the_mind_max_level} 关",
             "turtle_soup": "通过是非提问还原汤底",
             "pig_dice": f"继续掷或收手，先到 {self.manager.pig_dice_target_score} 分获胜",
             "draw_guess": "用户在网页作画，Bot 通过视觉模型猜词",
@@ -1364,6 +1477,38 @@ class GameCompanionPlugin(Star):
                 f"档位={game.tier}，第{game.round_number}轮，"
                 f"完成 玩家{game.completed_human}:Bot{game.completed_bot}。"
             )
+        elif isinstance(game, HanabiGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"双人合作烟花：得分{game.score}/25，线索{game.clues}/8，引信{game.fuses}/3，"
+                f"牌库余{game.deck_remaining}张" + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, BombDefusalGame):
+            detail = (
+                f"双人合作拆弹：已拆{game.disarmed_count}/{game.total_modules}个模块，"
+                f"失误{game.strikes}/3，剩余{game.remaining_seconds}秒。"
+            )
+        elif isinstance(game, BossRaidGame):
+            detail = (
+                f"双人秘境共斗：第{game.stage}/3关首领「{game.boss_name}」HP {game.boss_hp}/{game.boss_max_hp}，"
+                f"玩家HP {game.human_hp}/搭档HP {game.bot_hp}，羁绊{game.bond_gauge}%。"
+            )
+        elif isinstance(game, CoopMinesweeperGame):
+            detail = (
+                f"双人协力扫雷：{game.rows}×{game.cols}，已安全翻开{game.safe_revealed}/{game.safe_total}，"
+                f"护盾{game.shields}/3，已标旗{game.flags_placed}/{game.total_mines}。"
+            )
+        elif isinstance(game, CodenamesDuetGame):
+            role = "玩家猜词" if game.turn_role == "human_guess" else "玩家给暗号/Bot猜词"
+            detail = (
+                f"双人代号合作：已找特工{game.agents_found}/{game.agents_total}，"
+                f"余{game.turns_left}/{game.max_turns}回合，当前={role}。"
+            )
+        elif isinstance(game, TheMindGame):
+            detail = (
+                f"双人心灵感应：第{game.level}/{game.max_level}关，生命{game.lives}，飞镖{game.stars}，"
+                f"牌堆顶={game.pile_top or '空'}，默契率{game.sync_rate}%。"
+            )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -1377,8 +1522,8 @@ class GameCompanionPlugin(Star):
     @staticmethod
     def _private_score_text(room: GameRoom) -> str:
         score = room.current_score
-        if room.game_type == "draw_guess":
-            return f"合作成功{score.human_wins}、未完成{score.bot_wins}、共{score.completed}轮"
+        if room.game_type == "draw_guess" or room.game_type in COOP_V7_GAME_TYPES:
+            return f"合作成功{score.human_wins}、未完成{score.bot_wins}、共{score.completed}局"
         if room.game_type == "turtle_soup":
             return f"玩家{score.human_wins}、Bot{score.bot_wins}、共{score.completed}题"
         return f"玩家胜{score.human_wins}、Bot胜{score.bot_wins}、平{score.draws}、共{score.completed}局"
@@ -1657,6 +1802,57 @@ class GameCompanionPlugin(Star):
             lines.append(
                 f"局面：真心话大冒险({game.tier})，第{game.round_number}轮，"
                 f"完成 玩家{game.completed_human}:Bot{game.completed_bot}{card_part}。"
+            )
+            return lines
+
+        if isinstance(game, HanabiGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            fw = "/".join(f"{k[0].upper()}{v}" for k, v in game.fireworks.items())
+            lines.append(
+                f"合作烟花：总分{game.score}/25({fw})，线索{game.clues}/8，引信{game.fuses}/3，"
+                f"余牌{game.deck_remaining}，轮到{turn}。严禁在聊天透露玩家真实暗牌。"
+            )
+            return lines
+
+        if isinstance(game, BombDefusalGame):
+            lines.append(
+                f"合作拆弹：已拆{game.disarmed_count}/{game.total_modules}模块，失误{game.strikes}/3，"
+                f"余{game.remaining_seconds}秒。禁在闲聊编造拆弹步骤；操作请以点击报读面板后的核验手册为准。"
+            )
+            return lines
+
+        if isinstance(game, BossRaidGame):
+            intent = game.boss_intent.get("label") or game.boss_intent.get("kind") or ""
+            lines.append(
+                f"秘境共斗：第{game.stage}/3关「{game.boss_name}」HP {game.boss_hp}/{game.boss_max_hp}"
+                f"(意图:{intent})，玩家HP {game.human_hp}/搭档HP {game.bot_hp}，羁绊{game.bond_gauge}%。"
+            )
+            return lines
+
+        if isinstance(game, CoopMinesweeperGame):
+            lines.append(
+                f"协力扫雷：{game.rows}×{game.cols}，已翻安全格{game.safe_revealed}/{game.safe_total}，"
+                f"标旗{game.flags_placed}/{game.total_mines}，护盾{game.shields}/3。禁透露未翻开地雷坐标。"
+            )
+            return lines
+
+        if isinstance(game, CodenamesDuetGame):
+            role = "玩家猜词" if game.turn_role == "human_guess" else "玩家给暗号"
+            clue_txt = (
+                f"，当前暗号「{game.active_clue.get('word')}」×{game.active_clue.get('count')}"
+                if game.active_clue
+                else ""
+            )
+            lines.append(
+                f"双人代号：已找特工{game.agents_found}/{game.agents_total}，"
+                f"余{game.turns_left}/{game.max_turns}回合，阶段={role}{clue_txt}。禁透露未翻开词卡身份。"
+            )
+            return lines
+
+        if isinstance(game, TheMindGame):
+            lines.append(
+                f"心灵感应：第{game.level}/{game.max_level}关，生命{game.lives}，飞镖{game.stars}，"
+                f"牌堆顶={game.pile_top or '空'}，默契率{game.sync_rate}%。严禁在聊天报出双方手里具体数字！"
             )
             return lines
 
@@ -2212,7 +2408,84 @@ class GameCompanionPlugin(Star):
                     )
                 )
             return
-        if event_name in {"drawing_changed", "draw_guess_completed", "mastermind_changed"}:
+        if event_name == "hanabi_changed":
+            if room.game is None or room.game.finished:
+                return
+            res = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            bot_ev = payload.get("bot_event") if isinstance(payload.get("bot_event"), dict) else {}
+            completed_five = any(
+                isinstance(ev, dict) and ev.get("action") == "play" and ev.get("clue_refunded")
+                for ev in (res, bot_ev)
+            )
+            burned = any(
+                isinstance(ev, dict) and ev.get("action") == "play" and ev.get("success") is False
+                for ev in (res, bot_ev)
+            )
+            if (completed_five or burned) and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                note = "合力完成了一整组 5 号烟花并回复线索" if completed_five else "刚打错一张烟花烧掉 1 根引信"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"烟花协奏节点：{note}（当前总分 {payload.get('score')}/25）。按人格简短鼓励搭档，严禁透露玩家手牌。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "boss_raid_changed":
+            if room.game is None or room.game.finished:
+                return
+            res = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            bot_turn = res.get("bot_turn") if isinstance(res.get("bot_turn"), dict) else {}
+            bond = bool(bot_turn.get("bond_unleashed"))
+            stage_cleared = bool(res.get("stage_cleared"))
+            if (bond or stage_cleared) and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                note = "携手发动了羁绊合击必杀" if bond else f"合力击破首领进入第 {payload.get('stage')} 关"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"秘境共斗节点：{note}！按人格热血、有默契地简短回应一句。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "the_mind_changed":
+            if room.game is None or room.game.finished:
+                return
+            res = payload.get("result") if isinstance(payload.get("result"), dict) else {}
+            cleared = bool(res.get("level_cleared"))
+            mistake = bool(res.get("mistake"))
+            if (cleared or mistake) and (
+                time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                note = (
+                    f"完美同频通过第 {res.get('cleared_level')} 关（默契率 {payload.get('sync_rate')}%）"
+                    if cleared
+                    else f"差一点点就同步成功，损失 1 点生命（剩余 {payload.get('lives')}）"
+                )
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"心灵感应节点：{note}。按人格简短回应，严禁提及任何具体手牌数字！",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name in {
+            "drawing_changed",
+            "draw_guess_completed",
+            "mastermind_changed",
+            "bomb_defusal_changed",
+            "bomb_defusal_brief_requested",
+            "coop_minesweeper_changed",
+            "codenames_duet_changed",
+        }:
             return
         if event_name == "game_finished":
             unlocked_names = self._record_career_stats(room, payload)
@@ -2322,6 +2595,20 @@ class GameCompanionPlugin(Star):
             facts = f"自定义冒险棋「{game.template_name}」（共{game.board_size}格）开始，由玩家先掷骰。"
         elif isinstance(game, TruthOrDareGame):
             facts = f"真心话大冒险开始（当前档位：{game.tier}），准备转动决定挑战对象。"
+        elif isinstance(game, HanabiGame):
+            facts = "双人合作烟花协奏开始！只能看见搭档手牌，一起默契把 5 色烟花从 1 放到 5，严禁聊天剧透玩家暗牌。"
+        elif isinstance(game, BombDefusalGame):
+            facts = f"双人合作拆弹开始！共 {game.total_modules} 个模块、限时 {game.time_limit_seconds} 秒，玩家操盘，你负责查核拆弹手册并加油配合。"
+        elif isinstance(game, BossRaidGame):
+            facts = f"双人秘境共斗开始！一起迎战第 1 关首领「{game.boss_name}」，默契出牌蓄力羁绊必杀。"
+        elif isinstance(game, CoopMinesweeperGame):
+            facts = f"双人协力扫雷开始！{game.rows}×{game.cols} 雷区共 {game.total_mines} 颗雷、共享 {game.shields} 面护盾，你随时用逻辑推理协防。"
+        elif isinstance(game, CodenamesDuetGame):
+            clue = game.active_clue or {}
+            clue_txt = f"你的开场暗号是「{clue.get('word')}」×{clue.get('count')}" if clue.get("word") else "准备交替出暗号"
+            facts = f"双人代号合作开始！限 {game.max_turns} 回合找齐 {game.agents_total} 名特工，{clue_txt}，禁泄露任何隐藏词身份。"
+        elif isinstance(game, TheMindGame):
+            facts = f"双人心灵感应开始！共 {game.max_level} 关，不报具体数字，只靠默契信号和直觉从小到大同步出牌！"
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -2365,9 +2652,19 @@ class GameCompanionPlugin(Star):
                     flags.add("natural_blackjack")
             elif isinstance(room.game, DrawGuessGame):
                 outcome = "win" if room.game.solved else "loss"
+            elif isinstance(room.game, COOP_V7_GAMES):
+                outcome = (
+                    "win"
+                    if (
+                        room.game.coop_won
+                        or room.game.winner == "team"
+                        or raw_result == "cooperative_success"
+                    )
+                    else "loss"
+                )
             elif raw_result == "draw":
                 outcome = "draw"
-            elif raw_result == "human_win":
+            elif raw_result in {"human_win", "cooperative_success"}:
                 outcome = "win"
             else:
                 outcome = "loss"
@@ -2430,6 +2727,30 @@ class GameCompanionPlugin(Star):
                 if reveal_answer
                 else "用户负责作画，Bot 本轮未能猜中"
             )
+        if isinstance(game, HanabiGame):
+            if game.coop_won:
+                return f"双人烟花协奏圆满成功！合力取得 {game.score}/25 分"
+            return f"双人烟花协奏遗憾落幕，最终得分 {game.score}/25（引信剩余 {game.fuses}）"
+        if isinstance(game, BombDefusalGame):
+            if game.coop_won:
+                return f"双人拆弹圆满成功！成功拆除全部 {game.total_modules} 个模块（剩余 {game.remaining_seconds} 秒）"
+            return f"拆弹未能全部完成（已拆 {game.disarmed_count}/{game.total_modules}，失误 {game.strikes}/3）"
+        if isinstance(game, BossRaidGame):
+            if game.coop_won:
+                return "双人秘境共斗胜利！携手击败全部三层首领"
+            return f"双人秘境共斗止步于第 {game.stage} 关首领「{game.boss_name}」"
+        if isinstance(game, CoopMinesweeperGame):
+            if game.coop_won:
+                return f"双人协力扫雷大获全胜！共同排清全部 {game.safe_total} 个安全格"
+            return f"双人协力扫雷护盾耗尽，已安全翻开 {game.safe_revealed}/{game.safe_total} 格"
+        if isinstance(game, CodenamesDuetGame):
+            if game.coop_won:
+                return f"双人代号合作凯旋！找齐全部 {game.agents_total} 名特工（剩余 {game.turns_left} 回合）"
+            return f"双人代号合作未竟（已找 {game.agents_found}/{game.agents_total} 名特工）"
+        if isinstance(game, TheMindGame):
+            if game.coop_won:
+                return f"心灵感应圆满通关全部 {game.max_level} 关！双人默契率高达 {game.sync_rate}%"
+            return f"心灵感应止步第 {game.level}/{game.max_level} 关（默契率 {game.sync_rate}%）"
         return {
             "human_win": "玩家获胜",
             "bot_win": "Bot 获胜",
@@ -2932,6 +3253,150 @@ class GameCompanionPlugin(Star):
                 raise
             raise RuntimeError("Bot 暂时无法继续提问，请稍后重试") from exc
 
+    async def submit_bomb_defusal_action(
+        self,
+        room: GameRoom,
+        *,
+        visitor_token: str,
+        action: str,
+        module_index: int,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle Bomb Defusal module action or 100% grounded manual brief request."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"act_module", "request_brief"}:
+            raise ValueError("双人拆弹操作只能是 act_module 或 request_brief")
+        if normalized == "act_module":
+            return await self.manager.bomb_defusal_act_module(
+                room, visitor_token, int(module_index), dict(payload or {})
+            )
+        brief_info = await self.manager.bomb_defusal_request_brief(
+            room, visitor_token, int(module_index)
+        )
+        if brief_info.get("action") == "timeout":
+            return brief_info
+        verified_brief = str(brief_info.get("brief") or "").strip()
+        module_title = str(
+            brief_info.get("module_title") or f"模块 {int(module_index) + 1}"
+        )
+        # Grounded Manual Brief: Bot may add a short persona lead-in, but the exact
+        # mathematically verified manual instruction is ALWAYS appended verbatim so
+        # the LLM can NEVER hallucinate a wrong wire/frequency/symbol/LED step!
+        intro = await self._generate_persona_text(
+            room,
+            f"拆弹搭档正向你报读「{module_title}」面板。请用当前人格说一句极短鼓励/应答（不超过18字），"
+            "不要重复或改写任何操作步骤数字或颜色，系统会在下一行附上核验手册。",
+            include_memory=False,
+        )
+        header = f"【手册核验 · {module_title}】{verified_brief}"
+        reply_text = f"{intro.strip()[:60]}\n{header}" if intro.strip() else header
+        async with room.lock:
+            if room.status != "closed" and room.room_id in self.manager.rooms:
+                room.add_message("bot", reply_text, message_type="game")
+        return {
+            **brief_info,
+            "reply": reply_text,
+        }
+
+    async def submit_codenames_duet_action(
+        self,
+        room: GameRoom,
+        *,
+        visitor_token: str,
+        action: str,
+        index: int | None = None,
+        clue: str = "",
+        count: int | None = None,
+    ) -> dict[str, Any]:
+        """Handle Codenames Duet guess / end_turn / give_clue (DecisionClient-powered bot_guess)."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"guess", "end_turn", "give_clue"}:
+            raise ValueError("双人代号操作只能是 guess、end_turn 或 give_clue")
+        if normalized == "guess":
+            if index is None:
+                raise ValueError("猜词需要提供词卡编号 index")
+            return await self.manager.codenames_duet_guess(
+                room, visitor_token, int(index)
+            )
+        if normalized == "end_turn":
+            return await self.manager.codenames_duet_end_turn(room, visitor_token)
+        if not str(clue or "").strip() or count is None:
+            raise ValueError("提交暗号需要提供 clue 和 count")
+
+        game, clue_event = await self.manager.codenames_duet_begin_bot_guess(
+            room, visitor_token, clue, int(count)
+        )
+        clue_word = str(clue_event["clue"])
+        clue_count = int(clue_event["count"])
+
+        # Pick Bot's guesses using ONLY public unrevealed words (ZERO keymap leakage!).
+        indices: list[int] = []
+        source = "deterministic"
+        client = self._active_decision_client()
+        if client is not None:
+            try:
+                indices = await choose_bot_guesses_with_decision(
+                    game,
+                    clue=clue_word,
+                    count=clue_count,
+                    decision_client=client,
+                )
+                if indices:
+                    source = "decision"
+            except DecisionUnavailableError as exc:
+                logger.debug("[GameCompanion] 双人代号猜词决策模型回退: %s", exc)
+
+        if not indices:
+            try:
+                sys_prompt, user_prompt = codenames_guess_prompt(
+                    game, clue_word, clue_count
+                )
+                raw = await self._call_room_model(
+                    room, system_prompt=sys_prompt, prompt=user_prompt, timeout=20
+                )
+                indices = parse_codenames_guess(
+                    raw, game, clue=clue_word, max_picks=clue_count
+                )
+                source = "llm"
+            except (RuntimeError, ValueError):
+                indices = deterministic_bot_guess_indices(
+                    game, clue=clue_word, count=clue_count
+                )
+                source = "deterministic"
+
+        bot_res = await self.manager.codenames_duet_apply_bot_guesses(
+            room, game, indices, source=source
+        )
+
+        # If turn transitioned cleanly back to human_guess, optionally refine Bot's
+        # deterministic opening clue with an in-persona spymaster clue (safe fallback kept).
+        if (
+            not game.finished
+            and game.turn_role == "human_guess"
+            and game.guesses_made_this_turn == 0
+        ):
+            try:
+                persona_hint = (await self._persona_prompt(room))[:100]
+                c_sys, c_prompt = codenames_clue_prompt(
+                    game, persona_hint=persona_hint
+                )
+                raw_clue = await self._call_room_model(
+                    room, system_prompt=c_sys, prompt=c_prompt, timeout=12
+                )
+                refined_word, refined_count = parse_codenames_clue(raw_clue, game)
+                await self.manager.codenames_duet_set_bot_clue(
+                    room, game, refined_word, refined_count, source="llm"
+                )
+            except (RuntimeError, ValueError):
+                pass
+
+        return {
+            "action": "give_clue",
+            "clue_event": clue_event,
+            **bot_res,
+            "active_clue": dict(game.active_clue) if game.active_clue else None,
+        }
+
     async def _guess_drawing(
         self, room: GameRoom, game: DrawGuessGame, image_data_url: str
     ) -> str:
@@ -3078,6 +3543,12 @@ class GameCompanionPlugin(Star):
             ("old_maid", ("抽鬼牌", "抽乌龟")),
             ("custom_board", ("自定义冒险棋", "自定义棋盘", "冒险棋")),
             ("truth_or_dare", ("真心话大冒险", "真心话", "大冒险")),
+            ("hanabi", ("烟花协奏", "花火", "烟花")),
+            ("bomb_defusal", ("双人拆弹", "拆弹专家", "拆弹")),
+            ("boss_raid", ("秘境共斗", "双人共斗", "打boss", "共斗")),
+            ("coop_minesweeper", ("协力扫雷", "合作扫雷", "双人扫雷", "扫雷")),
+            ("codenames_duet", ("双人代号", "代号双人", "词海默契", "代号")),
+            ("the_mind", ("心灵感应", "同频出牌", "默契出牌")),
             ("ludo", ("飞行棋",)),
             ("connect4", ("四子棋", "重力四子棋", "四连棋")),
             ("liars_dice", ("大话骰", "吹牛骰", "说谎骰")),
@@ -3383,6 +3854,16 @@ class GameCompanionPlugin(Star):
             "old_maid",
         }:
             return "禁泄露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
+        if game_type == "hanabi":
+            return "烟花协奏：严禁在聊天中直接告诉玩家手中未获提示牌的颜色或数字，只能通过左侧给出合法线索。"
+        if game_type == "bomb_defusal":
+            return "双人拆弹：严禁在闲聊中编造具体剪线/按键/频率步骤，请引导搭档点击面板上的「汇报此模块」查看系统核验手册。"
+        if game_type == "coop_minesweeper":
+            return "协力扫雷：禁泄露未翻开的地雷坐标，可鼓励搭档使用逻辑推理或点击请搭档协助。"
+        if game_type == "codenames_duet":
+            return "双人代号：严禁在聊天中透露未翻开词卡是特工、路人还是杀手，暗号与猜词都在左侧棋盘进行。"
+        if game_type == "the_mind":
+            return "心灵感应：严禁在聊天中说出或暗示双方手里任何具体数字，只能依靠左侧默契信号与直觉节奏同步出牌。"
         if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
             return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         return ""
@@ -4057,6 +4538,8 @@ class GameCompanionPlugin(Star):
             "old_maid",
         }:
             role_constraint = "禁透露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
+        elif room.game_type in COOP_V7_GAME_TYPES:
+            role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         event_rule = (
             f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
             f"只回应当前事件，勿输出规则说明或格式标签。{role_constraint}"
@@ -4461,6 +4944,11 @@ class GameCompanionPlugin(Star):
                     summaries.append(
                         f"你画我猜 {score.completed} 轮（合作猜中 {score.human_wins} 轮，"
                         f"未猜中 {score.bot_wins} 轮）"
+                    )
+                elif game_type in COOP_V7_GAME_TYPES:
+                    summaries.append(
+                        f"{self._game_label(game_type)} {score.completed} 局（合作成功 {score.human_wins} 局，"
+                        f"未完成 {score.bot_wins} 局）"
                     )
                 else:
                     summaries.append(
@@ -5028,6 +5516,18 @@ class GameCompanionPlugin(Star):
             parts.append("入席即开局，可在页内自定义棋盘")
         elif room.game_type == "truth_or_dare":
             parts.append("入席即可转盘抽真心话或大冒险")
+        elif room.game_type == "hanabi":
+            parts.append("入席即开启双人烟花协奏合作")
+        elif room.game_type == "bomb_defusal":
+            parts.append("入席即开始双人拆弹倒计时，点击报读获取核验手册")
+        elif room.game_type == "boss_raid":
+            parts.append("入席即并肩开启秘境共斗")
+        elif room.game_type == "coop_minesweeper":
+            parts.append("入席即开启协力扫雷")
+        elif room.game_type == "codenames_duet":
+            parts.append("入席即开启双人代号合作猜词")
+        elif room.game_type == "the_mind":
+            parts.append("入席即开启心灵感应默契出牌")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -5386,6 +5886,15 @@ class GameCompanionPlugin(Star):
             )
         except ValueError:
             self.truth_or_dare_default_tier = "chill"
+        self.bomb_defusal_time_limit_seconds = self._cfg_int(
+            "bomb_defusal.time_limit_seconds", 300, minimum=120, maximum=600
+        )
+        self.codenames_duet_max_turns = self._cfg_int(
+            "codenames_duet.max_turns", 9, minimum=6, maximum=15
+        )
+        self.the_mind_max_level = self._cfg_int(
+            "the_mind.max_level", 6, minimum=4, maximum=10
+        )
         self.manager.turtle_soup_max_hints = self.turtle_soup_max_hints
         self.manager.turtle_soup_content_level = self.turtle_soup_content_level
         self.manager.turtle_soup_max_players = self.turtle_soup_max_players
@@ -5405,6 +5914,11 @@ class GameCompanionPlugin(Star):
         self.manager.fate_roulette_starting_hp = self.fate_roulette_starting_hp
         self.manager.ludo_planes_per_side = self.ludo_planes_per_side
         self.manager.truth_or_dare_default_tier = self.truth_or_dare_default_tier
+        self.manager.bomb_defusal_time_limit_seconds = (
+            self.bomb_defusal_time_limit_seconds
+        )
+        self.manager.codenames_duet_max_turns = self.codenames_duet_max_turns
+        self.manager.the_mind_max_level = self.the_mind_max_level
         self.xiangqi_engine.allow_download = self._cfg_bool(
             "xiangqi.allow_engine_download", True
         )
@@ -5629,6 +6143,41 @@ class GameCompanionPlugin(Star):
             "真心话大冒险": "truth_or_dare",
             "真心话": "truth_or_dare",
             "大冒险": "truth_or_dare",
+            "hanabi": "hanabi",
+            "烟花协奏": "hanabi",
+            "花火": "hanabi",
+            "烟花": "hanabi",
+            "bomb_defusal": "bomb_defusal",
+            "bomb-defusal": "bomb_defusal",
+            "ktane": "bomb_defusal",
+            "双人拆弹": "bomb_defusal",
+            "拆弹专家": "bomb_defusal",
+            "拆弹": "bomb_defusal",
+            "boss_raid": "boss_raid",
+            "boss-raid": "boss_raid",
+            "秘境共斗": "boss_raid",
+            "双人共斗": "boss_raid",
+            "共斗": "boss_raid",
+            "coop_minesweeper": "coop_minesweeper",
+            "coop-minesweeper": "coop_minesweeper",
+            "minesweeper": "coop_minesweeper",
+            "协力扫雷": "coop_minesweeper",
+            "合作扫雷": "coop_minesweeper",
+            "双人扫雷": "coop_minesweeper",
+            "扫雷": "coop_minesweeper",
+            "codenames_duet": "codenames_duet",
+            "codenames-duet": "codenames_duet",
+            "codenames": "codenames_duet",
+            "双人代号": "codenames_duet",
+            "代号双人": "codenames_duet",
+            "词海默契": "codenames_duet",
+            "代号": "codenames_duet",
+            "the_mind": "the_mind",
+            "the-mind": "the_mind",
+            "mind": "the_mind",
+            "心灵感应": "the_mind",
+            "同频出牌": "the_mind",
+            "默契出牌": "the_mind",
             "turtle_soup": "turtle_soup",
             "turtle-soup": "turtle_soup",
             "海龟汤": "turtle_soup",
@@ -5652,7 +6201,7 @@ class GameCompanionPlugin(Star):
         }
         if normalized not in aliases:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、海龟汤、贪心骰子、你画我猜和二十一点"
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、海龟汤、贪心骰子、你画我猜和二十一点"
             )
         return aliases[normalized]  # type: ignore[return-value]
 
@@ -5674,6 +6223,12 @@ class GameCompanionPlugin(Star):
             "old_maid": "抽鬼牌",
             "custom_board": "自定义冒险棋",
             "truth_or_dare": "真心话大冒险",
+            "hanabi": "烟花协奏",
+            "bomb_defusal": "双人拆弹",
+            "boss_raid": "秘境共斗",
+            "coop_minesweeper": "协力扫雷",
+            "codenames_duet": "双人代号",
+            "the_mind": "心灵感应",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",
