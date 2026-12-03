@@ -180,7 +180,7 @@
     let raidAllyTarget = "human";
     let msMode = "reveal";
     let cdClueCount = 2;
-    let cdShowMyKey = true;
+    let cdShowMyKey = false;
 
     // Boss Raid staged battle choreography state
     let raidHydrated = false;
@@ -269,7 +269,7 @@
       raidAllyTarget = "human";
       msMode = "reveal";
       cdClueCount = 2;
-      cdShowMyKey = true;
+      cdShowMyKey = false;
       resetRaidPlayback();
       resetCdReplay();
     }
@@ -1838,7 +1838,7 @@
           toggleKeyBtn.hidden = false;
           toggleKeyBtn.disabled = false;
           toggleKeyBtn.setAttribute("aria-pressed", String(cdShowMyKey));
-          toggleKeyLabel.textContent = cdShowMyKey ? "隐藏我方角标" : "显示我方角标";
+          toggleKeyLabel.textContent = cdShowMyKey ? "隐藏我方密钥" : "查看我方密钥";
         }
       }
       if (keyLegendCopy) {
@@ -1847,9 +1847,11 @@
         } else if (!room.is_player) {
           keyLegendCopy.textContent = "观众视角保密双方密钥，仅显示公开已翻开词卡与路人标记";
         } else if (g.turn_role === "bot_guess") {
-          keyLegendCopy.textContent = `右上角标是你持有的密钥：请引导 ${bName} 猜「你键·特工」，避开「你键·杀手」！`;
+          keyLegendCopy.textContent = `右上角标是你持有的密钥：请引导 ${bName} 猜「给对方猜」，避开「对方禁碰」！`;
         } else {
-          keyLegendCopy.textContent = `本轮需猜 ${bName} 密钥中的特工（对你不公开）；右上角仅作你方密钥参考（含 2 张共有特工）`;
+          keyLegendCopy.textContent = cdShowMyKey
+            ? `本轮需猜 ${bName} 密钥中的特工（对你不公开）；当前角标仅为你给对方出题用的密钥（含 2 张共有特工）`
+            : `本轮需猜 ${bName} 密钥中的特工（对你不公开）；我方密钥已默认隐藏，想对照排除可点右侧查看`;
         }
       }
 
@@ -1868,7 +1870,7 @@
       } else if (g.turn_role === "bot_guess") {
         clueTitle.textContent = `轮到你给 ${bName} 发送暗号`;
         clueSub.textContent = room.is_player
-          ? `带「你键·特工」角标的是需要 ${bName} 猜出的目标词，切记避开「你键·杀手」！`
+          ? `带「给对方猜」角标的是需要 ${bName} 猜出的目标词，切记避开「对方禁碰」！`
           : `观众视角隐藏密钥，正在等待玩家给 ${bName} 发送暗号`;
       } else if (g.active_clue && g.active_clue.word) {
         clueTitle.textContent = `当前暗号：「${g.active_clue.word} · ${g.active_clue.count}」`;
@@ -1920,7 +1922,7 @@
         if (!revealed && showMyKeyCorners && (myKey === "agent" || myKey === "assassin")) {
           const pip = document.createElement("span");
           pip.className = `cd-key-pip is-${myKey}`;
-          pip.textContent = myKey === "agent" ? "你键·特工" : "你键·杀手";
+          pip.textContent = myKey === "agent" ? "给对方猜" : "对方禁碰";
           btn.appendChild(pip);
         }
 
