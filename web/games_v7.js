@@ -233,6 +233,14 @@
 
       if (!g) {
         document.getElementById("hanabiScorePill").textContent = "等待开局";
+        document.getElementById("hanabiTowers")?.replaceChildren();
+        document.getElementById("hanabiBotHand")?.replaceChildren();
+        document.getElementById("hanabiClueBar")?.replaceChildren();
+        document.getElementById("hanabiHumanHand")?.replaceChildren();
+        document.getElementById("hanabiDiscardPile")?.replaceChildren();
+        document.getElementById("hanabiPlayBtn").disabled = true;
+        document.getElementById("hanabiDiscardBtn").disabled = true;
+        renderHistoryBox(document.getElementById("hanabiHistory"), [], bName, "点击右侧「点燃烟花协奏」开始协作");
         return;
       }
 
@@ -505,7 +513,18 @@
       if (!room || room.game_type !== "bomb_defusal") return;
       const g = room.game;
       const bName = host.botName();
-      if (!g) return;
+      if (!g) {
+        bombClockAnchor = { remaining: 0, syncedAt: 0, active: false };
+        updateBombTimerDom(300);
+        document.getElementById("bombModuleTabs")?.replaceChildren();
+        document.getElementById("bombModuleBody")?.replaceChildren();
+        document.getElementById("bombBriefBox").hidden = true;
+        document.getElementById("bombBriefBtn").disabled = true;
+        document.getElementById("bombBriefBtnText").textContent = `向 ${bName} 汇报此模块`;
+        document.getElementById("bombActiveModTitle").textContent = "等待启动拆弹行动";
+        renderHistoryBox(document.getElementById("bombHistory"), [], bName, "点击右侧「启动拆弹行动」开始协作");
+        return;
+      }
 
       const isActive = room.status === "active" && !g.finished;
       const serverRem = Number(g.remaining_seconds ?? g.time_limit_seconds ?? 300);
@@ -789,7 +808,14 @@
       if (!room || room.game_type !== "boss_raid") return;
       const g = room.game;
       const bName = host.botName();
-      if (!g) return;
+      if (!g) {
+        document.getElementById("raidHand")?.replaceChildren();
+        document.getElementById("raidEndTurnBtn").disabled = true;
+        document.getElementById("raidEndTurnText").textContent = `结束回合 · ${bName} 接力`;
+        document.getElementById("raidBotName").textContent = `${bName}（策应）`;
+        renderHistoryBox(document.getElementById("raidHistory"), [], bName, "点击右侧「踏入三层秘境」开始共斗");
+        return;
+      }
 
       const renderKey = JSON.stringify({
         g,
@@ -960,7 +986,15 @@
       if (!room || room.game_type !== "coop_minesweeper") return;
       const g = room.game;
       const bName = host.botName();
-      if (!g) return;
+      if (!g) {
+        document.getElementById("msGrid")?.replaceChildren();
+        document.getElementById("msAssistBanner").hidden = true;
+        document.getElementById("msAssistBtn").disabled = true;
+        document.getElementById("msAutoAssistBtn").disabled = true;
+        document.getElementById("msAssistBtnText").textContent = `请 ${bName} 协助`;
+        renderHistoryBox(document.getElementById("msHistory"), [], bName, "点击右侧「开始协力排雷」进入雷区");
+        return;
+      }
 
       const renderKey = JSON.stringify({
         g,
@@ -1105,7 +1139,15 @@
       if (!room || room.game_type !== "codenames_duet") return;
       const g = room.game;
       const bName = host.botName();
-      if (!g) return;
+      if (!g) {
+        document.getElementById("cdGrid")?.replaceChildren();
+        document.getElementById("cdHumanGuessActions").hidden = true;
+        document.getElementById("cdClueForm").hidden = true;
+        document.getElementById("cdRolePill").textContent = "等待开局";
+        document.getElementById("cdClueTitle").textContent = "等待展开暗号行动…";
+        renderHistoryBox(document.getElementById("cdHistory"), [], bName, "点击右侧「展开暗号行动」生成 4×4 词板");
+        return;
+      }
 
       const renderKey = JSON.stringify({
         g,
@@ -1233,7 +1275,18 @@
       if (!room || room.game_type !== "the_mind") return;
       const g = room.game;
       const bName = host.botName();
-      if (!g) return;
+      if (!g) {
+        document.getElementById("tmHumanHand")?.replaceChildren();
+        document.getElementById("tmBotBacks")?.replaceChildren();
+        document.getElementById("tmPileTrail")?.replaceChildren();
+        document.getElementById("tmPileTop").textContent = "--";
+        document.getElementById("tmBotName").textContent = `${bName} 的感应手牌`;
+        document.getElementById("tmPlayLowestBtn").disabled = true;
+        document.getElementById("tmUseStarBtn").disabled = true;
+        document.querySelectorAll("[data-tm-signal]").forEach((btn) => { btn.disabled = true; });
+        renderHistoryBox(document.getElementById("tmHistory"), [], bName, "点击右侧「开启心灵感应」进入第 1 关");
+        return;
+      }
 
       const renderKey = JSON.stringify({
         g,

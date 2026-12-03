@@ -122,7 +122,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.7.0"
+PLUGIN_VERSION = "0.7.1"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -1027,9 +1027,9 @@ class GameCompanionPlugin(Star):
 
     @filter.llm_tool(name="game_companion_create_room")
     async def create_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """仅在用户明确想和 Bot 玩游戏时创建或复用房间；普通聊到游戏名勿调用。
+        """仅在用户明确想玩游戏或切换游戏时创建、复用或切换房间；普通聊到游戏名勿调用。
 
-        由你结合人格与请求定难度。已有房间只返回原入口；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
+        由你结合人格与请求定难度。已有房间时传入新 game_type 可直接切换游戏；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
             game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/turtle_soup/pig_dice/draw_guess/blackjack。
@@ -1053,17 +1053,19 @@ class GameCompanionPlugin(Star):
             kwargs.get("twenty_questions_mode") or kwargs.get("turtle_soup_mode")
         )
         try:
-            room, reused, restarted = await self._create_or_reuse_room_from_event(
-                event,
-                difficulty,
-                game_type,
-                turtle_soup_mode=turtle_soup_mode,
-                twenty_questions_mode=twenty_questions_mode,
-                requested_admin_room=self._admin_room_requested(
-                    str(getattr(event, "message_str", "") or ""),
-                    self._value_bool(kwargs.get("admin_room")),
-                ),
-                confirm_abandon=self._value_bool(kwargs.get("confirm_abandon")),
+            room, reused, restarted, switched = (
+                await self._create_or_reuse_room_from_event(
+                    event,
+                    difficulty,
+                    game_type,
+                    turtle_soup_mode=turtle_soup_mode,
+                    twenty_questions_mode=twenty_questions_mode,
+                    requested_admin_room=self._admin_room_requested(
+                        str(getattr(event, "message_str", "") or ""),
+                        self._value_bool(kwargs.get("admin_room")),
+                    ),
+                    confirm_abandon=self._value_bool(kwargs.get("confirm_abandon")),
+                )
             )
             url = self._room_url(room)
             link_delivered = await self._deliver_room_link(
@@ -1071,6 +1073,7 @@ class GameCompanionPlugin(Star):
                 url,
                 reused=reused,
                 restarted=restarted,
+                switched=switched,
             )
         except (ValueError, RuntimeError, PermissionError, OSError) as exc:
             return self._json_error(str(exc))
@@ -1090,13 +1093,19 @@ class GameCompanionPlugin(Star):
             result["twenty_questions_mode"] = room.twenty_questions_mode
         if reused:
             result["reused_room"] = True
+        if switched:
+            result["switched_game"] = True
         if restarted:
             result["restarted_game"] = True
         if not link_delivered and self.manager.empty_player_timeout:
             result["entry_timeout_seconds"] = self.manager.empty_player_timeout
         result["instruction"] = (
-            "链接已单独发送；按人格自然聊天，勿复述或改写链接。"
+            f"已切换为{self._game_label(room.game_type)}且链接已单独发送；按人格自然聊天，勿复述或改写链接。"
+            if link_delivered and switched
+            else "链接已单独发送；按人格自然聊天，勿复述或改写链接。"
             if link_delivered
+            else f"已将原房间切换为{self._game_label(room.game_type)}，保留玩家席；完整保留 room_url。"
+            if switched
             else "已复用原房间，勿另建或关闭；完整保留 room_url。"
             if reused
             else self._room_link_instruction(room)
@@ -1232,6 +1241,62 @@ class GameCompanionPlugin(Star):
         else:
             yield event.plain_result("当前 QQ 没有有效的受信任浏览器绑定。")
 
+    @game_commands.command("切换", alias={"换", "switch"})
+    async def game_switch_command(
+        self, event: AstrMessageEvent, target_game: str = "", extra: str = ""
+    ):
+        """在当前会话的活动房间中切换游戏（零 LLM Token）。"""
+        raw_target = " ".join(
+            part for part in (target_game, extra) if str(part or "").strip()
+        ).strip()
+        if not raw_target:
+            yield event.plain_result("请指定要切换的游戏名称，例如：/game 切换 中国象棋")
+            return
+        force = self._abandon_requested(raw_target, False)
+        cleaned_target = re.sub(
+            r"(?:放弃本局|放弃这局|放弃|强制|强行|直接|不玩了|不下了)", "", raw_target
+        ).strip()
+        try:
+            game_type = self._game_type(cleaned_target or raw_target)
+        except ValueError as exc:
+            yield event.plain_result(str(exc))
+            return
+        rooms = self.manager.for_session(event.unified_msg_origin)
+        if not rooms:
+            yield event.plain_result(
+                f"当前会话没有活动游戏房间；直接告诉我想玩{self._game_label(game_type)}即可创建。"
+            )
+            return
+        if len(rooms) > 1:
+            yield event.plain_result("当前会话有多个活动房间，请直接在对应网页的对话区切换游戏。")
+            return
+        room = rooms[0]
+        actor_qq = str(event.get_sender_id() or "").strip()
+        if not self._room_actor_authorized(room, actor_qq):
+            yield event.plain_result("只有当前房间的创建者、玩家或游戏管理员可以切换游戏。")
+            return
+        if room.game_type == game_type:
+            yield event.plain_result(f"当前房间已经是{self._game_label(game_type)}了。")
+            return
+        if room.status in {"active", "paused"} and not force:
+            yield event.plain_result(
+                f"当前{self._game_label(room.game_type)}对局尚未结束；"
+                f"如需放弃本局并切换，请发送「/game 切换 {self._game_label(game_type)} 放弃」，或在网页对话区直接切换。"
+            )
+            return
+        try:
+            switched = await self.manager.switch_game(room, game_type, force=force)
+            if switched:
+                await self._ensure_public_access()
+                url = self._room_url(room)
+                yield event.plain_result(
+                    f"已将当前房间切换为{self._game_label(game_type)}（保留原链接和玩家席）：\n{url}"
+                )
+            else:
+                yield event.plain_result(f"当前房间已经是{self._game_label(game_type)}了。")
+        except (ValueError, RuntimeError, PermissionError, OSError) as exc:
+            yield event.plain_result(f"切换游戏失败：{exc}")
+
     async def _bind_game_player_text(
         self, event: AstrMessageEvent, identity_token: str
     ) -> str:
@@ -1304,7 +1369,7 @@ class GameCompanionPlugin(Star):
 
         context_lines = [
             "<game_companion_private_context>",
-            "私聊只读游戏事实：仅在用户谈及游戏时使用，勿主动提起；不得声称在 QQ 执行了游戏动作，所有游戏操作仍只能在 WebUI 完成。",
+            "私聊只读游戏事实：仅在用户谈及游戏时使用，勿主动提起；不得声称在 QQ 执行了局内动作，所有游戏操作仍只能在 WebUI 完成（若用户明确要换游戏可调用 game_companion_create_room 切换）。",
             *lines,
             "不含 WebUI 对话；勿猜测未列出的棋局细节或海龟汤隐藏内容。",
             "</game_companion_private_context>",
@@ -1945,7 +2010,7 @@ class GameCompanionPlugin(Star):
         twenty_questions_mode: TwentyQuestionsMode = "bot_host",
         requested_admin_room: bool = False,
         confirm_abandon: bool,
-    ) -> tuple[GameRoom, bool, bool]:
+    ) -> tuple[GameRoom, bool, bool, bool]:
         rooms = self.manager.for_session(event.unified_msg_origin)
         if len(rooms) > 1:
             raise ValueError("当前会话已有多个活动房间，请先说明要使用的房间编号")
@@ -1960,18 +2025,37 @@ class GameCompanionPlugin(Star):
                 twenty_questions_mode=twenty_questions_mode,
                 requested_admin_room=requested_admin_room,
             )
-            return room, False, False
+            return room, False, False, False
         room = rooms[0]
-        _ = (
-            difficulty,
-            game_type,
-            turtle_soup_mode,
-            twenty_questions_mode,
-            requested_admin_room,
-            confirm_abandon,
-        )
+        switched = False
+        if room.game_type != game_type:
+            actor_qq = str(event.get_sender_id() or "").strip()
+            if not self._room_actor_authorized(room, actor_qq):
+                raise PermissionError("只有当前房间的创建者、玩家或游戏管理员可以切换游戏")
+            abandon = self._abandon_requested(
+                str(getattr(event, "message_str", "") or ""),
+                confirm_abandon,
+            )
+            if room.status in {"active", "paused"} and not abandon:
+                raise ValueError(
+                    f"当前{self._game_label(room.game_type)}对局尚未结束；"
+                    f"若确定放弃并切换为{self._game_label(game_type)}，"
+                    "请明确说明放弃本局，或在网页对话区直接切换。"
+                )
+            switched = await self.manager.switch_game(
+                room,
+                game_type,
+                force=room.status in {"active", "paused"} and abandon,
+            )
+            if switched:
+                async with room.lock:
+                    room.difficulty = difficulty
+                    if game_type == "turtle_soup":
+                        room.turtle_soup_mode = turtle_soup_mode
+                    elif game_type == "twenty_questions":
+                        room.twenty_questions_mode = twenty_questions_mode
         await self._ensure_public_access()
-        return room, True, False
+        return room, True, False, switched
 
     async def _ensure_public_access(self) -> None:
         if not self.room_server.running:
@@ -2850,6 +2934,11 @@ class GameCompanionPlugin(Star):
                 await self.manager.begin_room_chat(room, visitor_token, text)
             )
             action, options = self._room_chat_action(room, cleaned)
+            if not action and is_player and room.status in {"finished", "setup", "waiting"}:
+                fallback_target = await self._refine_room_switch_intent(room, cleaned)
+                if fallback_target:
+                    action = "switch_game"
+                    options = self._switch_game_options(fallback_target, cleaned)
             if not is_player and action in {
                 "soup_question",
                 "soup_respond",
@@ -2886,7 +2975,7 @@ class GameCompanionPlugin(Star):
                     if target == "twenty_questions" and tq_mode:
                         room.twenty_questions_mode = tq_mode
                     reply = (
-                        f"已经切换到{self._game_label(target)}，房间和玩家席都保留着。"
+                        f"已经切换到{self._game_label(target)}，房间和玩家席都保留着，点击左侧「开始新一局」即可开局。"
                         if switched
                         else f"现在玩的已经是{self._game_label(target)}。"
                     )
@@ -3526,84 +3615,236 @@ class GameCompanionPlugin(Star):
         except Exception:
             return image_data_url
 
+    _ROOM_CHAT_GAME_ALIASES: tuple[tuple[GameType, tuple[str, ...]], ...] = (
+        ("turtle_soup", ("海龟汤", "turtle_soup", "turtle-soup")),
+        (
+            "twenty_questions",
+            (
+                "20问",
+                "二十问",
+                "默契猜心",
+                "猜心",
+                "twenty_questions",
+                "twenty-questions",
+                "20questions",
+                "20q",
+            ),
+        ),
+        ("fate_roulette", ("命运轮盘", "恶魔轮盘", "轮盘赌", "fate_roulette", "fate-roulette")),
+        ("liars_bar", ("骗子酒馆", "酒馆吹牛", "liars_bar", "liars-bar")),
+        ("old_maid", ("抽鬼牌", "抽乌龟", "old_maid", "old-maid")),
+        ("custom_board", ("自定义冒险棋", "自定义棋盘", "冒险棋", "custom_board", "custom-board")),
+        (
+            "truth_or_dare",
+            ("真心话大冒险", "真心话", "大冒险", "truth_or_dare", "truth-or-dare", "tod"),
+        ),
+        ("hanabi", ("烟花协奏", "花火", "烟花", "hanabi")),
+        ("bomb_defusal", ("双人拆弹", "拆弹专家", "拆弹", "bomb_defusal", "bomb-defusal", "ktane")),
+        (
+            "boss_raid",
+            ("秘境共斗", "双人共斗", "打boss", "boss战", "打首领", "共斗", "boss_raid", "boss-raid"),
+        ),
+        (
+            "coop_minesweeper",
+            (
+                "协力扫雷",
+                "合作扫雷",
+                "双人扫雷",
+                "扫雷",
+                "coop_minesweeper",
+                "coop-minesweeper",
+                "minesweeper",
+            ),
+        ),
+        (
+            "codenames_duet",
+            (
+                "双人代号",
+                "代号双人",
+                "词海默契",
+                "代号",
+                "codenames_duet",
+                "codenames-duet",
+                "codenames",
+            ),
+        ),
+        ("the_mind", ("心灵感应", "同频出牌", "默契出牌", "the_mind", "the-mind")),
+        ("ludo", ("飞行棋", "ludo")),
+        ("connect4", ("重力四子棋", "四子棋", "四连棋", "connect4", "connect-4", "connect_4")),
+        (
+            "liars_dice",
+            ("大话骰子", "大话骰", "吹牛骰", "说谎骰", "liars_dice", "liars-dice", "liar_dice"),
+        ),
+        ("battleship", ("海战棋", "战舰棋", "海战", "battleship", "battle-ship")),
+        ("mastermind", ("珠玑妙算", "猜颜色", "密码破译", "mastermind", "master-mind")),
+        ("tictactoe", ("井字棋", "圈叉棋", "tictactoe", "tic-tac-toe", "tic_tac_toe")),
+        ("othello", ("黑白棋", "奥赛罗棋", "奥赛罗", "黑白子", "othello", "reversi")),
+        ("xiangqi", ("中国象棋", "象棋", "xiangqi")),
+        ("gomoku", ("五子棋", "gomoku")),
+        ("pig_dice", ("贪心骰子", "小猪骰子", "贪心骰", "骰子", "pig_dice", "pig-dice")),
+        ("draw_guess", ("你画我猜", "画画猜词", "画图猜词", "draw_guess", "draw-guess")),
+        ("blackjack", ("二十一点", "21点", "21點", "黑杰克", "blackjack", "black-jack")),
+    )
+    _EXCLUDED_GAME_RE = re.compile(r"国际象棋|(?<!中)国象(?!棋)")
+    _CLAUSE_SPLIT_RE = re.compile(r"[，,。！？!?;；\n]+")
+    _SWITCH_PREFIX_CUE_RE = re.compile(
+        r"(?:切换成?|切到|切个?|换成|换个游戏|换种游戏|换游戏|换个|换一下|换下|换玩|换一[局盘把场]|换|"
+        r"改成|改玩|改下|改|转成|转玩|转去|"
+        r"想玩|想下|要玩|要下|去玩|去下|来玩|来下|再玩|再下|一起玩|一起下|"
+        r"玩一?[局盘把场]|下一?[局盘把场]|来一?[局盘把场]|开一?[局盘把场]|"
+        r"试试|试一试|试玩|玩个|下个|玩|下)$"
+    )
+    _SWITCH_SUFFIX_CUE_RE = re.compile(
+        r"^(?:来一?[局盘把场]|玩一?[局盘把场]|下一?[局盘把场]|开一?[局盘把场]|走起|搞起)"
+    )
+    _PREV_CLAUSE_SWITCH_RE = re.compile(
+        r"(?:切换|换成|换个游戏|换种游戏|换游戏|换个|换一下|改玩|改下|换一[局盘把场])$"
+    )
+    _NON_REQUEST_BEFORE_CUE_RE = re.compile(
+        r"(?:不想|不要|别|不|没|从未|从来不|不会|不懂|怎么|如何|为什么|啥叫|什么是|"
+        r"喜欢|爱|常|平时|以前|曾经|上次|刚才|刚刚|正在|还在|好|真好|挺好|超好)$"
+    )
+    _POSITIVE_SUGGESTION_SUFFIXES: tuple[str, ...] = ("要不", "不如", "不然", "何不")
+
+    @classmethod
+    def _scan_game_mentions(cls, text: str) -> list[tuple[int, int, GameType, str]]:
+        """Find longest non-overlapping game mentions across all 25 games (CN + EN)."""
+        lowered = str(text or "").lower()
+        masked = cls._EXCLUDED_GAME_RE.sub(
+            lambda m: "\x00" * len(m.group(0)), lowered
+        )
+
+        flat_aliases: list[tuple[str, GameType]] = [
+            (alias, game_type)
+            for game_type, names in cls._ROOM_CHAT_GAME_ALIASES
+            for alias in names
+        ]
+        flat_aliases.sort(key=lambda item: (-len(item[0]), item[0]))
+
+        occupied = [False] * len(masked)
+        found: list[tuple[int, int, GameType, str]] = []
+        for alias, game_type in flat_aliases:
+            if alias.isascii():
+                pattern = re.compile(
+                    rf"(?<![a-z0-9_]){re.escape(alias)}(?![a-z0-9_])"
+                )
+                spans = [(m.start(), m.end()) for m in pattern.finditer(masked)]
+            else:
+                spans = []
+                start_pos = 0
+                while True:
+                    idx = masked.find(alias, start_pos)
+                    if idx < 0:
+                        break
+                    spans.append((idx, idx + len(alias)))
+                    start_pos = idx + len(alias)
+            for s, e in spans:
+                if any(occupied[pos] for pos in range(s, e)):
+                    continue
+                for pos in range(s, e):
+                    occupied[pos] = True
+                found.append((s, e, game_type, alias))
+        found.sort(key=lambda item: item[0])
+        return found
+
+    @classmethod
+    def _prefix_is_negated_or_discussion(cls, before_cue: str) -> bool:
+        if not before_cue:
+            return False
+        if before_cue.endswith(cls._POSITIVE_SUGGESTION_SUFFIXES):
+            return False
+        return bool(cls._NON_REQUEST_BEFORE_CUE_RE.search(before_cue))
+
     @staticmethod
+    def _switch_game_options(game_type: GameType, text: str) -> dict[str, Any]:
+        normalized = re.sub(r"[\s，。！!？?、]", "", str(text or "").lower())
+        options: dict[str, Any] = {"game_type": game_type}
+        if game_type == "turtle_soup":
+            if any(word in normalized for word in ("我出题", "你来猜", "bot猜")):
+                options["turtle_soup_mode"] = "player_host"
+            elif any(word in normalized for word in ("你出题", "我来猜", "bot出题")):
+                options["turtle_soup_mode"] = "bot_host"
+        elif game_type == "twenty_questions":
+            if any(
+                word in normalized
+                for word in ("我出题", "我想词", "你来猜", "bot猜")
+            ):
+                options["twenty_questions_mode"] = "player_host"
+            elif any(
+                word in normalized
+                for word in ("你出题", "你想词", "我来猜", "bot出题")
+            ):
+                options["twenty_questions_mode"] = "bot_host"
+        return options
+
+    @classmethod
     def _room_chat_action(
-        room: GameRoom, text: str
+        cls, room: GameRoom, text: str
     ) -> tuple[str, dict[str, Any]]:
         """Recognize authoritative game intents; ordinary conversation stays chat."""
-        normalized = re.sub(r"[\s，。！!？?、]", "", str(text or "").lower())
+        raw_lower = str(text or "").lower()
+        normalized = re.sub(r"[\s，。！!？?、]", "", raw_lower)
         if any(phrase in normalized for phrase in ("关闭房间", "结束房间", "销毁房间")):
             return "close", {}
 
-        aliases: tuple[tuple[GameType, tuple[str, ...]], ...] = (
-            ("turtle_soup", ("海龟汤",)),
-            ("twenty_questions", ("20问", "二十问", "默契猜心", "猜心")),
-            ("fate_roulette", ("命运轮盘", "恶魔轮盘", "轮盘赌")),
-            ("liars_bar", ("骗子酒馆", "酒馆吹牛")),
-            ("old_maid", ("抽鬼牌", "抽乌龟")),
-            ("custom_board", ("自定义冒险棋", "自定义棋盘", "冒险棋")),
-            ("truth_or_dare", ("真心话大冒险", "真心话", "大冒险")),
-            ("hanabi", ("烟花协奏", "花火", "烟花")),
-            ("bomb_defusal", ("双人拆弹", "拆弹专家", "拆弹")),
-            ("boss_raid", ("秘境共斗", "双人共斗", "打boss", "共斗")),
-            ("coop_minesweeper", ("协力扫雷", "合作扫雷", "双人扫雷", "扫雷")),
-            ("codenames_duet", ("双人代号", "代号双人", "词海默契", "代号")),
-            ("the_mind", ("心灵感应", "同频出牌", "默契出牌")),
-            ("ludo", ("飞行棋",)),
-            ("connect4", ("四子棋", "重力四子棋", "四连棋")),
-            ("liars_dice", ("大话骰", "吹牛骰", "说谎骰")),
-            ("battleship", ("海战棋", "战舰棋", "海战")),
-            ("mastermind", ("珠玑妙算", "猜颜色", "密码破译")),
-            ("tictactoe", ("井字棋", "圈叉棋")),
-            ("othello", ("黑白棋", "奥赛罗", "奥赛罗棋", "黑白子")),
-            ("xiangqi", ("中国象棋", "象棋")),
-            ("gomoku", ("五子棋",)),
-            ("pig_dice", ("贪心骰子", "小猪骰子", "骰子")),
-            ("draw_guess", ("你画我猜", "画画猜词", "画图猜词")),
-            ("blackjack", ("二十一点", "21点", "黑杰克")),
-        )
-        switch_words = (
-            "切换",
-            "换成",
-            "换个游戏",
-            "换游戏",
-            "改成",
-            "改玩",
-            "想玩",
-            "玩一局",
-            "来一局",
-            "来一盘",
-        )
-        for game_type, names in aliases:
-            mentions_game = any(name in normalized for name in names)
-            starts_game_request = normalized.startswith(
-                ("玩", "来玩", "我们玩", "下", "来下", "开一局", "来一盘")
-            )
-            if mentions_game and (
-                any(word in normalized for word in switch_words) or starts_game_request
-            ):
-                if game_type == room.game_type and any(
+        mentions = cls._scan_game_mentions(raw_lower)
+        if mentions:
+            positive_targets: list[tuple[int, GameType]] = []
+            for idx, (start, end, game_type, _alias) in enumerate(mentions):
+                prev_end = mentions[idx - 1][1] if idx > 0 else 0
+                next_start = (
+                    mentions[idx + 1][0] if idx + 1 < len(mentions) else len(raw_lower)
+                )
+                # Find nearest clause boundary between prev_end and start
+                clause_start = prev_end
+                for sep in cls._CLAUSE_SPLIT_RE.finditer(raw_lower, prev_end, start):
+                    clause_start = sep.end()
+                clause_end = next_start
+                sep_after = cls._CLAUSE_SPLIT_RE.search(raw_lower, end, next_start)
+                if sep_after is not None:
+                    clause_end = sep_after.start()
+
+                local_prefix = re.sub(
+                    r"[\s、~～]+", "", raw_lower[clause_start:start]
+                )
+                local_suffix = re.sub(
+                    r"[\s、~～]+", "", raw_lower[end:clause_end]
+                )
+
+                cue_match = cls._SWITCH_PREFIX_CUE_RE.search(local_prefix)
+                if cue_match is not None:
+                    before_cue = local_prefix[: cue_match.start()]
+                    if not cls._prefix_is_negated_or_discussion(before_cue):
+                        positive_targets.append((start, game_type))
+                        continue
+                if cls._SWITCH_SUFFIX_CUE_RE.search(local_suffix):
+                    if not cls._prefix_is_negated_or_discussion(local_prefix):
+                        positive_targets.append((start, game_type))
+                        continue
+                if not local_prefix and clause_start > prev_end:
+                    prev_clause = re.sub(
+                        r"[\s，,。！？!?;；、~～]+", "", raw_lower[prev_end:clause_start]
+                    )
+                    prev_cue = cls._PREV_CLAUSE_SWITCH_RE.search(prev_clause)
+                    if prev_cue is not None and not cls._prefix_is_negated_or_discussion(
+                        prev_clause[: prev_cue.start()]
+                    ):
+                        positive_targets.append((start, game_type))
+
+            if positive_targets:
+                # Prefer a target != current room.game_type; on ties pick the last target
+                # (handles self-correction like "想玩五子棋，算了换成中国象棋").
+                other_targets = [
+                    item for item in positive_targets if item[1] != room.game_type
+                ]
+                chosen_type = (
+                    other_targets[-1][1] if other_targets else positive_targets[-1][1]
+                )
+                if chosen_type == room.game_type and any(
                     word in normalized for word in ("再来一局", "再玩一局", "下一局")
                 ):
                     return "rematch", {}
-                options: dict[str, Any] = {"game_type": game_type}
-                if game_type == "turtle_soup":
-                    if any(word in normalized for word in ("我出题", "你来猜", "bot猜")):
-                        options["turtle_soup_mode"] = "player_host"
-                    elif any(word in normalized for word in ("你出题", "我来猜", "bot出题")):
-                        options["turtle_soup_mode"] = "bot_host"
-                elif game_type == "twenty_questions":
-                    if any(
-                        word in normalized
-                        for word in ("我出题", "我想词", "你来猜", "bot猜")
-                    ):
-                        options["twenty_questions_mode"] = "player_host"
-                    elif any(
-                        word in normalized
-                        for word in ("你出题", "你想词", "我来猜", "bot出题")
-                    ):
-                        options["twenty_questions_mode"] = "bot_host"
-                return "switch_game", options
+                return "switch_game", cls._switch_game_options(chosen_type, raw_lower)
 
         if room.game_type == "turtle_soup" and any(
             word in normalized for word in ("切换玩法", "换玩法", "我出题", "你出题")
@@ -3690,6 +3931,51 @@ class GameCompanionPlugin(Star):
             "partial",
         }
     )
+
+    async def _refine_room_switch_intent(
+        self, room: GameRoom, text: str
+    ) -> GameType | None:
+        """0-Main-LLM-token DecisionClient fallback when an idle/finished room mentions another game."""
+        raw_lower = str(text or "").lower()
+        mentions = self._scan_game_mentions(raw_lower)
+        candidates: list[GameType] = []
+        for idx, (start, _end, game_type, _alias) in enumerate(mentions):
+            if game_type == room.game_type:
+                continue
+            prev_end = mentions[idx - 1][1] if idx > 0 else 0
+            clause_start = prev_end
+            for sep in self._CLAUSE_SPLIT_RE.finditer(raw_lower, prev_end, start):
+                clause_start = sep.end()
+            local_prefix = re.sub(r"[\s、~～]+", "", raw_lower[clause_start:start])
+            if self._prefix_is_negated_or_discussion(local_prefix):
+                continue
+            candidates.append(game_type)
+        if not candidates:
+            return None
+        client = self._active_decision_client()
+        if client is None:
+            return None
+        target = candidates[-1]
+        target_label = self._game_label(target)
+        current_label = self._game_label(room.game_type)
+        state = (
+            f"当前房间游戏：{current_label}（状态：{room.status}）\n"
+            f"玩家消息：{text[:200]}"
+        )
+        try:
+            ans = await client.choose(
+                f"判断玩家是否在明确要求把当前房间切换为「{target_label}」，还是只是顺口闲聊或提问。拿不准时一律选 chat。",
+                options={
+                    "switch": f"明确想立刻切换房间游戏为{target_label}",
+                    "chat": "只是普通闲聊、评论、提问规则或顺口提到游戏名，不要求切换",
+                },
+                state=state,
+            )
+            if str(ans.value or "") == "switch" and float(ans.confidence or 0.0) >= 0.70:
+                return target
+        except DecisionUnavailableError as exc:
+            logger.debug("[GameCompanion] 切换游戏意图分类跳过: %s", exc)
+        return None
 
     async def _refine_turtle_chat_action(
         self, room: GameRoom, text: str, *, proposed_action: str
@@ -5401,8 +5687,11 @@ class GameCompanionPlugin(Star):
         *,
         reused: bool,
         restarted: bool,
+        switched: bool = False,
     ) -> bool:
-        if restarted:
+        if switched:
+            title = f"已将当前房间切换为{self._game_label(room.game_type)}："
+        elif restarted:
             title = "新一局已在原游戏房间开始："
         elif reused:
             title = "继续使用当前游戏房间："
@@ -6095,6 +6384,7 @@ class GameCompanionPlugin(Star):
             "liars_dice": "liars_dice",
             "liars-dice": "liars_dice",
             "liar_dice": "liars_dice",
+            "大话骰子": "liars_dice",
             "大话骰": "liars_dice",
             "吹牛骰": "liars_dice",
             "说谎骰": "liars_dice",
@@ -6157,6 +6447,9 @@ class GameCompanionPlugin(Star):
             "boss-raid": "boss_raid",
             "秘境共斗": "boss_raid",
             "双人共斗": "boss_raid",
+            "打boss": "boss_raid",
+            "boss战": "boss_raid",
+            "打首领": "boss_raid",
             "共斗": "boss_raid",
             "coop_minesweeper": "coop_minesweeper",
             "coop-minesweeper": "coop_minesweeper",
@@ -6240,6 +6533,29 @@ class GameCompanionPlugin(Star):
         if isinstance(value, str):
             return value.strip().lower() in {"true", "1", "yes", "on", "是", "确认"}
         return value is True
+
+    @staticmethod
+    def _abandon_requested(message: str, tool_value: bool = False) -> bool:
+        """Recognize explicit player confirmation to abandon an active round when switching."""
+        if tool_value:
+            return True
+        normalized = re.sub(r"[\s，。！!？?、]", "", str(message or "").lower())
+        return any(
+            phrase in normalized
+            for phrase in (
+                "放弃",
+                "不玩了",
+                "不想玩",
+                "不下了",
+                "不想下",
+                "直接换",
+                "强行切",
+                "强制切",
+                "弃局",
+                "结束这局",
+                "结束本局",
+            )
+        )
 
     @staticmethod
     def _admin_room_requested(message: str, tool_value: bool = False) -> bool:

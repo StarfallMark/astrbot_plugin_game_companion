@@ -633,6 +633,58 @@
     return (Date.now() - serverClockOffsetMs) / 1000;
   }
 
+  function onGameTypeChanged() {
+    selectedPiece = null;
+    pendingMove = null;
+    boardHover = null;
+    prevBoardSnapshot = Array.isArray(room?.game?.board)
+      ? room.game.board.map((row) => (Array.isArray(row) ? row.slice() : row))
+      : null;
+    prevLastMoveKey = "";
+    prevWinnerKey = "";
+    lastXiangqiSealKey = "";
+    lastOutcomeKey = "";
+    drawStrokes = [];
+    activeDrawStroke = null;
+    drawDirty = false;
+    drawRevision = -1;
+    window.clearTimeout(diceAnimTimer);
+    renderedDiceSequence = 0;
+    lastSoupHistoryKey = "";
+    lastSoupSeatsKey = "";
+    lastSoupFactsKey = "";
+    lastDiceHistoryKey = "";
+    lastBlackjackDealerKey = "";
+    lastBlackjackHandsKey = "";
+    lastBlackjackHistoryKey = "";
+    lastDrawHistoryKey = "";
+    lastSeatActionMarkup = "";
+
+    stopAllEffects();
+    hideMilestoneBanner();
+    hideXiangqiSeal();
+    v4Games?.resetTransient?.();
+    v5Games?.resetTransient?.();
+    v7Games?.resetTransient?.();
+    v4Features?.stopReplayPlay?.();
+    v4Features?.syncReplayUi?.();
+    const replayBar = document.getElementById("replayBar");
+    if (replayBar) replayBar.hidden = true;
+
+    ["matchCardDialog", "cbEditorDialog", "todDeckDialog"].forEach((id) => {
+      const dlg = document.getElementById(id);
+      if (dlg?.open && typeof dlg.close === "function") dlg.close();
+    });
+
+    const overlay = document.getElementById("boardOverlay");
+    if (overlay) overlay.hidden = true;
+
+    syncGameUi();
+    drawBoard();
+    SoundFX.chime();
+    showToast(`已切换为 ${gameLabel()}`);
+  }
+
   function setRoom(nextRoom) {
     if (!nextRoom) {
       room = nextRoom;
@@ -658,6 +710,13 @@
       if (desired !== currentPerf) applyPerfMode(desired, false);
     }
     const previousRoom = room;
+    const prevType = previousRoom?.game_type;
+    const nextType = nextRoom.game_type;
+    if (prevType && nextType && prevType !== nextType) {
+      room = nextRoom;
+      onGameTypeChanged();
+      return;
+    }
     detectBoardTransitions(previousRoom, nextRoom);
     detectOutcomeCelebration(previousRoom, nextRoom);
     room = nextRoom;
@@ -1156,7 +1215,14 @@
   }
 
   function detectBoardTransitions(oldRoom, nextRoom) {
-    if (!nextRoom?.game) return;
+    if (!nextRoom?.game) {
+      prevBoardSnapshot = null;
+      prevLastMoveKey = "";
+      prevWinnerKey = "";
+      lastXiangqiSealKey = "";
+      hideXiangqiSeal();
+      return;
+    }
     const type = nextRoom.game_type;
     if (oldRoom && oldRoom.game_type !== type) {
       prevBoardSnapshot = null;
@@ -1390,22 +1456,10 @@
     const data = await response.json();
     if (!response.ok) throw new Error(data?.message || "房间状态不可用");
     recordLatency(performance.now() - t0);
-    const previousType = room?.game_type;
+    const boardOverlay = document.getElementById("boardOverlay");
+    if (boardOverlay) boardOverlay.hidden = true;
     const previousMessageId = latestMessageId(room);
     setRoom(data?.data?.room);
-    if (previousType !== room?.game_type) {
-      selectedPiece = null;
-      pendingMove = null;
-      boardHover = null;
-      drawStrokes = [];
-      drawDirty = false;
-      drawRevision = -1;
-      v4Games?.resetTransient?.();
-      v5Games?.resetTransient?.();
-      v7Games?.resetTransient?.();
-      v4Features?.stopReplayPlay?.();
-      syncGameUi();
-    }
     syncDrawState();
     if (
       activeRoomView !== "chat"
