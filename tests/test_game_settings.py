@@ -51,6 +51,11 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "coop_minesweeper",
         "codenames_duet",
         "the_mind",
+        "laser_chess",
+        "azul",
+        "chain_reaction",
+        "tsuro",
+        "peggle",
         "turtle_soup",
         "pig_dice",
         "draw_guess",
@@ -83,6 +88,9 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
     assert duet_fields["max_turns"]["value"] == 9
     mind_fields = {item["key"]: item for item in games["the_mind"]["fields"]}
     assert mind_fields["max_level"]["value"] == 6
+    peggle_fields = {item["key"]: item for item in games["peggle"]["fields"]}
+    assert peggle_fields["default_board"]["value"] == "random"
+    assert peggle_fields["shots_per_side"]["value"] == 10
 
 
 @pytest.mark.asyncio
@@ -117,6 +125,11 @@ async def test_validated_settings_persist_and_apply_without_reloading_plugin() -
                 "bomb_defusal": {"enabled": True, "time_limit_seconds": 240},
                 "codenames_duet": {"enabled": True, "max_turns": 12},
                 "the_mind": {"enabled": True, "max_level": 8},
+                "peggle": {
+                    "enabled": True,
+                    "default_board": "neon_galaxy",
+                    "shots_per_side": 12,
+                },
             }
         }
     )
@@ -143,6 +156,8 @@ async def test_validated_settings_persist_and_apply_without_reloading_plugin() -
     assert plugin.manager.bomb_defusal_time_limit_seconds == 240
     assert plugin.manager.codenames_duet_max_turns == 12
     assert plugin.manager.the_mind_max_level == 8
+    assert plugin.manager.peggle_default_board == "neon_galaxy"
+    assert plugin.manager.peggle_shots_per_side == 12
 
 
 @pytest.mark.asyncio
@@ -211,6 +226,8 @@ async def test_accepted_blackjack_rematch_starts_a_new_round_in_the_same_room(
         {"games": {"bomb_defusal": {"time_limit_seconds": 60}}},
         {"games": {"codenames_duet": {"max_turns": 20}}},
         {"games": {"the_mind": {"max_level": 12}}},
+        {"games": {"peggle": {"shots_per_side": 20}}},
+        {"games": {"peggle": {"default_board": "unknown_board"}}},
         {"games": {"gomoku": {"enabled": "yes"}}},
         {"games": {"unknown": {"enabled": True}}},
     ],

@@ -24,10 +24,12 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.api.web import request
 
+from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
+from .chain_reaction import ChainReactionGame
 from .codenames_duet import CodenamesDuetGame
 from .codenames_duet_ai import (
     choose_bot_guesses_with_decision,
@@ -53,6 +55,7 @@ from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
 from .hanabi import HanabiGame
+from .laser_chess import LaserChessGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
 from .ludo import LudoGame
@@ -62,9 +65,15 @@ from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
+from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
-from .room_manager import COOP_V7_GAMES, SUPPORTED_GAMES, RoomManager
+from .room_manager import (
+    COOP_V7_GAMES,
+    SHOWSTOPPER_V9_GAMES,
+    SUPPORTED_GAMES,
+    RoomManager,
+)
 from .server import GameRoomServer
 from .stats_store import PlayerStatsStore
 from .the_mind import TheMindGame
@@ -77,6 +86,7 @@ from .truth_or_dare import (
     TruthOrDareStore,
     normalize_tier as normalize_tod_tier,
 )
+from .tsuro import TsuroGame
 from .tunnel import QuickTunnel
 from .turtle_soup import (
     VERDICT_LABELS,
@@ -123,7 +133,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.8.1"
+PLUGIN_VERSION = "0.9.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -135,6 +145,7 @@ COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
         "the_mind",
     }
 )
+SHOWSTOPPER_V9_GAME_TYPES: frozenset[str] = frozenset(SHOWSTOPPER_V9_GAMES)
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
     {
@@ -547,6 +558,62 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "laser_chess",
+        "label": "星镜折射",
+        "description": "8×10 光学激光折射棋：布阵并旋转单面/双面晶镜，每回合发射激光折射奇袭敌方核心。",
+        "fields": (),
+    },
+    {
+        "game_type": "azul",
+        "label": "琉璃花窗",
+        "description": "1v1 教堂琉璃花窗选料镶嵌：工坊竞取同色花砖、拼砌连片得分与满行/满列/满色加成。",
+        "fields": (),
+    },
+    {
+        "game_type": "chain_reaction",
+        "label": "量子链爆",
+        "description": "6×9 临界连锁爆破对战：蓄能突破角落/边格/中格临界值，触发多波多米诺同化清屏。",
+        "fields": (),
+    },
+    {
+        "game_type": "tsuro",
+        "label": "星河航道",
+        "description": "6×6 贝塞尔星轨路径编织对战：旋转铺设手牌星轨引导飞船航行，守住航道或诱敌出界。",
+        "fields": (),
+    },
+    {
+        "game_type": "peggle",
+        "label": "星辉弹珠",
+        "description": "1v1 确定性 2D 物理星辉弹珠台：三张星座星图、棱镜双倍、新星爆破与能量桶回充。",
+        "fields": (
+            {
+                "key": "default_board",
+                "config_key": "peggle.default_board",
+                "label": "默认星辉星图",
+                "type": "select",
+                "default": "random",
+                "options": (
+                    {"value": "random", "label": "随机星图"},
+                    {"value": "star_sanctuary", "label": "星穹圣殿"},
+                    {"value": "jade_rings", "label": "翠影双环"},
+                    {"value": "neon_galaxy", "label": "霓虹银河"},
+                ),
+                "hint": "默认开局星图；玩家也可在开局前自行点选不同星图。",
+            },
+            {
+                "key": "shots_per_side",
+                "config_key": "peggle.shots_per_side",
+                "label": "每方初始弹珠数",
+                "type": "int",
+                "default": 10,
+                "minimum": 6,
+                "maximum": 15,
+                "unit": "发",
+                "hint": "底槽接球最多可额外回充 3 发，新一局生效。",
+            },
+        ),
+    },
 )
 
 
@@ -740,6 +807,12 @@ class GameCompanionPlugin(Star):
         self.the_mind_max_level = self._cfg_int(
             "the_mind.max_level", 6, minimum=4, maximum=10
         )
+        self.peggle_default_board = (
+            self._cfg_str("peggle.default_board", "random") or "random"
+        )
+        self.peggle_shots_per_side = self._cfg_int(
+            "peggle.shots_per_side", 10, minimum=6, maximum=15
+        )
         self.multiplayer_turn_timeout = self._cfg_non_negative(
             "multiplayer.turn_timeout_seconds", 60
         )
@@ -785,6 +858,8 @@ class GameCompanionPlugin(Star):
             bomb_defusal_time_limit_seconds=self.bomb_defusal_time_limit_seconds,
             codenames_duet_max_turns=self.codenames_duet_max_turns,
             the_mind_max_level=self.the_mind_max_level,
+            peggle_default_board=self.peggle_default_board,
+            peggle_shots_per_side=self.peggle_shots_per_side,
             enabled_games=self.enabled_games,
             xiangqi_engine=self.xiangqi_engine,
             event_callback=self._on_room_event,
@@ -1028,15 +1103,15 @@ class GameCompanionPlugin(Star):
 
     @filter.llm_tool(name="game_companion_create_room")
     async def create_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """仅在用户明确想玩游戏或切换游戏时创建、复用或切换房间；普通聊到游戏名勿调用。
+        """仅在用户明确想玩或切换游戏时建/复用/切换房间；普通闲聊勿调用。
 
-        由你结合人格与请求定难度。已有房间时传入新 game_type 可直接切换游戏；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
+        按人格定难度。已有房间传新 game_type 可切换游戏；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/turtle_soup/pig_dice/draw_guess/blackjack。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack。
             difficulty(string): easy/normal/hard。
-            turtle_soup_mode(string): 海龟汤或20问玩法 bot_host/player_host，其余忽略。
-            admin_room(boolean): 仅群管理员明确要管理员房间时传 true，其余 false。
+            turtle_soup_mode(string): 海龟汤/20问 bot_host/player_host，其余忽略。
+            admin_room(boolean): 仅群管理员要管理员房间时 true，其余 false。
         """
         try:
             game_type = self._game_type(kwargs.get("game_type"))
@@ -1180,6 +1255,11 @@ class GameCompanionPlugin(Star):
             "coop_minesweeper": "1v1 协力扫雷，共享护盾与零作弊约束推理 Bot 协防",
             "codenames_duet": f"1v1 双人代号合作猜词，限 {self.manager.codenames_duet_max_turns} 回合找齐全部绿色特工",
             "the_mind": f"1v1 心灵感应纯默契数字同步出牌，共同通关 {self.manager.the_mind_max_level} 关",
+            "laser_chess": "8×10 星镜折射光学对战，移动旋转晶镜折射激光击毁对方核心",
+            "azul": "1v1 琉璃花窗工坊选砖与彩窗镶嵌，连片计分与满行/满列/满色加分",
+            "chain_reaction": "6×9 量子链爆临界连锁爆破，一击多米诺同化清屏获胜",
+            "tsuro": "6×6 星河航道星轨拼图对战，铺设贝塞尔航道护航并诱敌出界",
+            "peggle": f"1v1 星辉弹珠物理台，三张星座星图、每方 {self.manager.peggle_shots_per_side} 发弹珠冲刺狂热高分",
             "turtle_soup": "通过是非提问还原汤底",
             "pig_dice": f"继续掷或收手，先到 {self.manager.pig_dice_target_score} 分获胜",
             "draw_guess": "用户在网页作画，Bot 通过视觉模型猜词",
@@ -1575,6 +1655,40 @@ class GameCompanionPlugin(Star):
                 f"双人心灵感应：第{game.level}/{game.max_level}关，生命{game.lives}，飞镖{game.stars}，"
                 f"牌堆顶={game.pile_top or '空'}，默契率{game.sync_rate}%。"
             )
+        elif isinstance(game, LaserChessGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            counts = game._piece_counts()
+            detail = (
+                f"星镜折射：已走{game.move_count}步，剩余棋子 玩家{counts['human']}:Bot{counts['bot']}"
+                + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, AzulGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"琉璃花窗：第{game.round_number}轮，玩家{game.human.score}分/Bot{game.bot.score}分，"
+                f"完成行 {game.human_completed_rows}:{game.bot_completed_rows}"
+                + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, ChainReactionGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"量子链爆：玩家{game.human_orbs}球({game.human_cells}格)/Bot{game.bot_orbs}球({game.bot_cells}格)"
+                + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, TsuroGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"星河航道：航程 玩家{game.human_distance}格/Bot{game.bot_distance}格，"
+                f"牌库余{game.deck_remaining}张，手牌数 {len(game._human_hand)}:{game.bot_hand_count}"
+                + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
+        elif isinstance(game, PeggleGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            detail = (
+                f"星辉弹珠「{game.board_name}」：玩家{game.human_score}分(余{game.human_shots}发)/"
+                f"Bot{game.bot_score}分(余{game.bot_shots}发)，剩余星核{game.cores_remaining}/{game.total_cores}"
+                + ("。" if game.finished else f"，当前轮到{turn}。")
+            )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -1855,7 +1969,8 @@ class GameCompanionPlugin(Star):
             turn = "玩家" if game.turn == "human" else "Bot"
             prompt_note = ""
             if game.pending_prompt:
-                p_actor = "玩家" if game.pending_prompt.get("actor") == "human" else "Bot"
+                is_human_prompt = game.pending_prompt.get("actor") == "human"
+                p_actor = "轮到玩家执行，切勿替玩家代答" if is_human_prompt else "轮到Bot执行"
                 p_title = str(game.pending_prompt.get("title") or "互动格")[:24]
                 p_text = str(game.pending_prompt.get("text") or "")[:80]
                 p_status = "已回应" if game.prompt_replied else "待回应"
@@ -1934,6 +2049,48 @@ class GameCompanionPlugin(Star):
             lines.append(
                 f"心灵感应：第{game.level}/{game.max_level}关，生命{game.lives}，飞镖{game.stars}，"
                 f"牌堆顶={game.pile_top or '空'}，默契率{game.sync_rate}%。严禁在聊天报出双方手里具体数字！"
+            )
+            return lines
+
+        if isinstance(game, LaserChessGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            counts = game._piece_counts()
+            lines.append(
+                f"星镜折射：第{game.move_count}步，棋子 玩家{counts['human']}:Bot{counts['bot']}，"
+                f"玩家最高折射击杀={game.max_kill_bounces}次，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, AzulGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"琉璃花窗：第{game.round_number}轮，比分 玩家{game.human.score}:Bot{game.bot.score}，"
+                f"整行 {game.human_completed_rows}:{game.bot_completed_rows}，袋余{len(game.bag)}砖，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, ChainReactionGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"量子链爆：玩家{game.human_orbs}球({game.human_cells}格)/Bot{game.bot_orbs}球({game.bot_cells}格)，"
+                f"玩家最高链爆{game.human_max_cascade}次，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, TsuroGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"星河航道：玩家航程{game.human_distance}格/Bot航程{game.bot_distance}格，"
+                f"牌库余{game.deck_remaining}张，手牌数 玩家{len(game._human_hand)}:Bot{game.bot_hand_count}，"
+                f"轮到{turn}。严禁透露双方隐藏手牌！"
+            )
+            return lines
+
+        if isinstance(game, PeggleGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            lines.append(
+                f"星辉弹珠「{game.board_name}」：玩家{game.human_score}分(余{game.human_shots}发)/"
+                f"Bot{game.bot_score}分(余{game.bot_shots}发)，剩余星核{game.cores_remaining}/{game.total_cores}，轮到{turn}。"
             )
             return lines
 
@@ -2506,15 +2663,10 @@ class GameCompanionPlugin(Star):
                             text=text,
                         )
                     )
-                else:
-                    self._spawn(
-                        self._comment(
-                            room,
-                            f"自定义冒险棋中玩家踩中互动格「{title}」：{text}。"
-                            "请按当前人格温暖简短地回应一句，期待或引导玩家在聊天室互动。",
-                            include_memory=False,
-                        )
-                    )
+                # When actor == "human", do NOT auto-invoke LLM here: room_manager
+                # already posts a clear system prompt divider and Bot will reply
+                # naturally once the player speaks, preventing Bot from stealing
+                # or answering the player's own prompt tile.
             return
         if event_name == "truth_or_dare_changed":
             if not isinstance(room.game, TruthOrDareGame) or room.game.finished:
@@ -2604,6 +2756,92 @@ class GameCompanionPlugin(Star):
                     self._comment(
                         room,
                         f"心灵感应节点：{note}。按人格简短回应，严禁提及任何具体手牌数字！",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "laser_chess_changed":
+            if room.game is None or room.game.finished:
+                return
+            h_ev = payload.get("event") if isinstance(payload.get("event"), dict) else {}
+            b_ev = payload.get("bot_event") if isinstance(payload.get("bot_event"), dict) else {}
+            hit_ev = h_ev if h_ev.get("destroyed") else b_ev if b_ev.get("destroyed") else None
+            if hit_ev and time.time() - room.last_commentary_at >= self.commentary_cooldown:
+                room.last_commentary_at = time.time()
+                bounces = int((hit_ev.get("laser") or {}).get("bounce_count") or 0)
+                who = "玩家" if hit_ev.get("actor") == "human" else "你"
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"星镜折射节点：{who}刚用激光（{bounces}次折射）击毁了一枚棋子。按人格简短自然回应一句。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "azul_changed":
+            if room.game is None or room.game.finished:
+                return
+            if (
+                payload.get("round_ended")
+                and isinstance(room.game, AzulGame)
+                and time.time() - room.last_commentary_at >= self.commentary_cooldown
+            ):
+                room.last_commentary_at = time.time()
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"琉璃花窗本轮镶嵌结算：玩家 {room.game.human.score} 分，Bot {room.game.bot.score} 分。按人格简短自然回应一句。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "chain_reaction_changed":
+            if room.game is None or room.game.finished:
+                return
+            h_ev = payload.get("event") if isinstance(payload.get("event"), dict) else {}
+            b_ev = payload.get("bot_event") if isinstance(payload.get("bot_event"), dict) else {}
+            big_ev = (
+                h_ev
+                if int(h_ev.get("total_explosions") or 0) >= 6
+                else b_ev
+                if int(b_ev.get("total_explosions") or 0) >= 6
+                else None
+            )
+            if big_ev and time.time() - room.last_commentary_at >= self.commentary_cooldown:
+                room.last_commentary_at = time.time()
+                who = "玩家" if big_ev.get("actor") == "human" else "你"
+                exps = int(big_ev.get("total_explosions") or 0)
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"量子链爆节点：{who}一口气触发了 {exps} 次连锁引爆！按人格简短自然回应一句。",
+                        include_memory=False,
+                    )
+                )
+            return
+        if event_name == "tsuro_changed":
+            return
+        if event_name == "peggle_changed":
+            if room.game is None or room.game.finished:
+                return
+            h_ev = payload.get("event") if isinstance(payload.get("event"), dict) else {}
+            b_evs = payload.get("bot_events") if isinstance(payload.get("bot_events"), list) else []
+            all_shots = [h_ev, *[ev for ev in b_evs if isinstance(ev, dict)]]
+            fever_shot = next((ev for ev in all_shots if ev.get("fever_triggered")), None)
+            catch_shot = next((ev for ev in all_shots if ev.get("bucket_caught")), None)
+            spot = fever_shot or catch_shot
+            if spot and time.time() - room.last_commentary_at >= self.commentary_cooldown:
+                room.last_commentary_at = time.time()
+                who = "玩家" if spot.get("actor") == "human" else "你"
+                note = (
+                    f"触发了星辉狂热（{spot.get('combo')}连击，单发 {spot.get('shot_score')} 分）"
+                    if fever_shot
+                    else f"精准落入底部能量桶（+500 分，单发 {spot.get('shot_score')} 分）"
+                )
+                self._spawn(
+                    self._comment(
+                        room,
+                        f"星辉弹珠节点：{who}{note}！按人格简短自然回应一句。",
                         include_memory=False,
                     )
                 )
@@ -2740,6 +2978,16 @@ class GameCompanionPlugin(Star):
             facts = f"双人代号合作开始！限 {game.max_turns} 回合找齐 {game.agents_total} 名特工，{clue_txt}，禁泄露任何隐藏词身份。"
         elif isinstance(game, TheMindGame):
             facts = f"双人心灵感应开始！共 {game.max_level} 关，不报具体数字，只靠默契信号和直觉从小到大同步出牌！"
+        elif isinstance(game, LaserChessGame):
+            facts = "8×10 星镜折射光学对战开始，玩家执翡翠先手，移动或旋转镜面折射激光击毁对方核心。"
+        elif isinstance(game, AzulGame):
+            facts = "琉璃花窗 1v1 选砖镶嵌开始，玩家先从 5 座工坊挑选同色琉璃拼砌彩窗。"
+        elif isinstance(game, ChainReactionGame):
+            facts = "6×9 量子链爆开始，玩家先落子蓄能，准备引发多米诺连锁引爆。"
+        elif isinstance(game, TsuroGame):
+            facts = "6×6 星河航道开始，玩家先铺设手牌星轨引导飞船航行，禁透露隐藏手牌。"
+        elif isinstance(game, PeggleGame):
+            facts = f"星辉弹珠「{game.board_name}」开始，双方各 {game.human_shots} 发弹珠，由玩家先瞄准发射。"
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -2799,6 +3047,20 @@ class GameCompanionPlugin(Star):
                 outcome = "win"
             else:
                 outcome = "loss"
+            meta: dict[str, Any] = {}
+            if isinstance(room.game, LaserChessGame):
+                meta["laser_kill_bounces"] = int(room.game.max_kill_bounces)
+            elif isinstance(room.game, AzulGame):
+                meta["azul_completed_lines"] = int(
+                    room.game.human_completed_rows + room.game.human_completed_cols
+                )
+            elif isinstance(room.game, ChainReactionGame):
+                meta["chain_max_cascade"] = int(room.game.human_max_cascade)
+            elif isinstance(room.game, TsuroGame):
+                meta["tsuro_distance"] = int(room.game.human_distance)
+            elif isinstance(room.game, PeggleGame):
+                meta["peggle_max_combo"] = int(room.game.human_max_combo)
+                meta["peggle_fever"] = bool(room.game.human_fever_triggered)
             try:
                 newly_unlocked = store.record_match(
                     visitor.qq,
@@ -2806,6 +3068,7 @@ class GameCompanionPlugin(Star):
                     room.game_type,
                     outcome,
                     special_flags=flags or None,
+                    meta=meta or None,
                 )
             except Exception as exc:
                 logger.debug(
@@ -2882,6 +3145,45 @@ class GameCompanionPlugin(Star):
             if game.coop_won:
                 return f"心灵感应圆满通关全部 {game.max_level} 关！双人默契率高达 {game.sync_rate}%"
             return f"心灵感应止步第 {game.level}/{game.max_level} 关（默契率 {game.sync_rate}%）"
+        if isinstance(game, LaserChessGame):
+            if game.draw:
+                return f"星镜折射步数耗尽平局（共 {game.move_count} 步）"
+            if game.winner == "human":
+                bounces = f"（最高 {game.max_kill_bounces} 次折射击杀）" if game.max_kill_bounces else ""
+                return f"玩家在星镜折射中击败对手核心获胜{bounces}"
+            return "Bot 在星镜折射中获胜"
+        if isinstance(game, AzulGame):
+            score_txt = f"玩家 {game.human.score} 分 : Bot {game.bot.score} 分"
+            if game.draw:
+                return f"琉璃花窗平局（{score_txt}）"
+            return (
+                f"玩家赢得琉璃花窗（{score_txt}）"
+                if game.winner == "human"
+                else f"Bot 赢得琉璃花窗（{score_txt}）"
+            )
+        if isinstance(game, ChainReactionGame):
+            if game.winner == "human":
+                cascade_txt = f"（最高单步 {game.human_max_cascade} 连爆）" if game.human_max_cascade else ""
+                return f"玩家以量子链爆清空对手能量球获胜{cascade_txt}"
+            return "Bot 在量子链爆中清屏获胜"
+        if isinstance(game, TsuroGame):
+            dist_txt = f"航程 玩家 {game.human_distance} : Bot {game.bot_distance}"
+            if game.draw:
+                return f"星河航道平局（{dist_txt}）"
+            return (
+                f"玩家赢得星河航道（{dist_txt}）"
+                if game.winner == "human"
+                else f"Bot 赢得星河航道（{dist_txt}）"
+            )
+        if isinstance(game, PeggleGame):
+            score_txt = f"玩家 {game.human_score} 分 : Bot {game.bot_score} 分"
+            if game.draw:
+                return f"星辉弹珠「{game.board_name}」平局（{score_txt}）"
+            return (
+                f"玩家赢得星辉弹珠「{game.board_name}」（{score_txt}）"
+                if game.winner == "human"
+                else f"Bot 赢得星辉弹珠「{game.board_name}」（{score_txt}）"
+            )
         return {
             "human_win": "玩家获胜",
             "bot_win": "Bot 获胜",
@@ -3913,6 +4215,74 @@ class GameCompanionPlugin(Star):
                 "the mind",
             ),
         ),
+        (
+            "laser_chess",
+            (
+                "激光反射棋",
+                "星镜折射",
+                "激光棋",
+                "折射棋",
+                "镜子棋",
+                "激光镜棋",
+                "星镜棋",
+                "laser_chess",
+                "laser-chess",
+                "laser chess",
+                "khet",
+            ),
+        ),
+        (
+            "azul",
+            (
+                "琉璃花窗",
+                "花砖物语",
+                "瓷砖拼花",
+                "拼花砖",
+                "琉璃砖",
+                "花砖",
+                "花窗",
+                "azul",
+            ),
+        ),
+        (
+            "chain_reaction",
+            (
+                "多米诺爆破",
+                "量子链爆",
+                "链式反应",
+                "连锁反应",
+                "星核链爆",
+                "链爆",
+                "chain_reaction",
+                "chain-reaction",
+                "chain reaction",
+            ),
+        ),
+        (
+            "tsuro",
+            (
+                "星河航道",
+                "星轨拼图",
+                "龙行天下",
+                "星轨航道",
+                "星河轨道",
+                "星轨",
+                "tsuro",
+            ),
+        ),
+        (
+            "peggle",
+            (
+                "星辉弹珠",
+                "符文弹珠",
+                "秘法弹珠",
+                "幻幻球",
+                "弹珠台",
+                "弹珠",
+                "弹球",
+                "peggle",
+            ),
+        ),
         ("ludo", ("飞行棋", "飞机棋", "飞棋", "ludo")),
         (
             "connect4",
@@ -4505,6 +4875,8 @@ class GameCompanionPlugin(Star):
             return "双人代号：严禁在聊天中透露未翻开词卡是特工、路人还是杀手，暗号与猜词都在左侧棋盘进行。"
         if game_type == "the_mind":
             return "心灵感应：严禁在聊天中说出或暗示双方手里任何具体数字，只能依靠左侧默契信号与直觉节奏同步出牌。"
+        if game_type == "tsuro":
+            return "星河航道：严禁在聊天中透露双方未打出的隐藏手牌星轨板块。"
         if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
             return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         return ""
@@ -5341,6 +5713,8 @@ class GameCompanionPlugin(Star):
             role_constraint = "禁透露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
         elif room.game_type in COOP_V7_GAME_TYPES:
             role_constraint = self._chat_game_rules(room.game_type, game=room.game)
+        elif room.game_type == "tsuro":
+            role_constraint = self._chat_game_rules("tsuro", game=room.game)
         event_rule = (
             f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
             f"只回应当前事件，勿输出规则说明或格式标签。{role_constraint}"
@@ -6332,6 +6706,16 @@ class GameCompanionPlugin(Star):
             parts.append("入席即开启双人代号合作猜词")
         elif room.game_type == "the_mind":
             parts.append("入席即开启心灵感应默契出牌")
+        elif room.game_type == "laser_chess":
+            parts.append("入席即开启星镜折射激光对战")
+        elif room.game_type == "azul":
+            parts.append("入席即开启琉璃花窗选砖镶嵌")
+        elif room.game_type == "chain_reaction":
+            parts.append("入席即开启量子链爆多米诺对决")
+        elif room.game_type == "tsuro":
+            parts.append("入席即发牌开启星河航道星轨对战")
+        elif room.game_type == "peggle":
+            parts.append("入席即选定星座星图开启星辉弹珠")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -6699,6 +7083,12 @@ class GameCompanionPlugin(Star):
         self.the_mind_max_level = self._cfg_int(
             "the_mind.max_level", 6, minimum=4, maximum=10
         )
+        self.peggle_default_board = (
+            self._cfg_str("peggle.default_board", "random") or "random"
+        )
+        self.peggle_shots_per_side = self._cfg_int(
+            "peggle.shots_per_side", 10, minimum=6, maximum=15
+        )
         self.manager.turtle_soup_max_hints = self.turtle_soup_max_hints
         self.manager.turtle_soup_content_level = self.turtle_soup_content_level
         self.manager.turtle_soup_max_players = self.turtle_soup_max_players
@@ -6723,6 +7113,10 @@ class GameCompanionPlugin(Star):
         )
         self.manager.codenames_duet_max_turns = self.codenames_duet_max_turns
         self.manager.the_mind_max_level = self.the_mind_max_level
+        self.manager.peggle_default_board = RoomManager._normalize_peggle_board(
+            self.peggle_default_board, fallback=""
+        )
+        self.manager.peggle_shots_per_side = self.peggle_shots_per_side
         self.xiangqi_engine.allow_download = self._cfg_bool(
             "xiangqi.allow_engine_download", True
         )
@@ -6945,6 +7339,42 @@ class GameCompanionPlugin(Star):
             "the_mind": "the_mind",
             "mind": "the_mind",
             "心灵感应": "the_mind",
+            "laser_chess": "laser_chess",
+            "laser chess": "laser_chess",
+            "khet": "laser_chess",
+            "星镜折射": "laser_chess",
+            "激光棋": "laser_chess",
+            "折射棋": "laser_chess",
+            "镜子棋": "laser_chess",
+            "激光反射棋": "laser_chess",
+            "azul": "azul",
+            "琉璃花窗": "azul",
+            "花砖物语": "azul",
+            "花砖": "azul",
+            "瓷砖拼花": "azul",
+            "拼花砖": "azul",
+            "琉璃砖": "azul",
+            "chain_reaction": "chain_reaction",
+            "chain reaction": "chain_reaction",
+            "量子链爆": "chain_reaction",
+            "链式反应": "chain_reaction",
+            "连锁反应": "chain_reaction",
+            "星核链爆": "chain_reaction",
+            "链爆": "chain_reaction",
+            "多米诺爆破": "chain_reaction",
+            "tsuro": "tsuro",
+            "星河航道": "tsuro",
+            "星轨拼图": "tsuro",
+            "龙行天下": "tsuro",
+            "星轨航道": "tsuro",
+            "星河轨道": "tsuro",
+            "peggle": "peggle",
+            "星辉弹珠": "peggle",
+            "幻幻球": "peggle",
+            "符文弹珠": "peggle",
+            "秘法弹珠": "peggle",
+            "弹珠台": "peggle",
+            "弹球": "peggle",
             "turtle_soup": "turtle_soup",
             "海龟汤": "turtle_soup",
             "pig_dice": "pig_dice",
@@ -6968,7 +7398,7 @@ class GameCompanionPlugin(Star):
         resolved = aliases.get(normalized) or aliases.get(re.sub(r"\s+", "", normalized))
         if resolved is None:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、海龟汤、贪心骰子、你画我猜和二十一点"
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜和二十一点"
             )
         return resolved
 
@@ -6996,6 +7426,11 @@ class GameCompanionPlugin(Star):
             "coop_minesweeper": "协力扫雷",
             "codenames_duet": "双人代号",
             "the_mind": "心灵感应",
+            "laser_chess": "星镜折射",
+            "azul": "琉璃花窗",
+            "chain_reaction": "量子链爆",
+            "tsuro": "星河航道",
+            "peggle": "星辉弹珠",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",

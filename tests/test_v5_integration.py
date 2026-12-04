@@ -354,6 +354,12 @@ async def test_custom_board_http_diy_templates_and_anon_gating(tmp_path: Path) -
         assert roll_data["bot_events"] == []
         assert roll_data["room"]["game"]["turn_phase"] == "human_tile_event"
         assert roll_data["room"]["game"]["bot_pos"] == 0
+        # Human landing on a prompt tile posts a clear system divider and MUST NOT
+        # auto-fire a Bot LLM reply (which previously stole the player's prompt!).
+        sys_msgs = [str(m.get("content") or "") for m in room.messages if m.get("role") == "system"]
+        assert any("你踩中第" in msg and "星光补给" in msg for msg in sys_msgs)
+        assert not [m for m in room.messages if m.get("role") == "bot"]
+        assert not plugin._background_tasks
 
         # Spam-clicking roll while in human_tile_event MUST be rejected (HTTP 400)
         r_spam = await client.post(

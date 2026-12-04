@@ -49,6 +49,11 @@
     ["coop_minesweeper", "协力扫雷"],
     ["codenames_duet", "双人代号"],
     ["the_mind", "心灵感应"],
+    ["laser_chess", "星镜折射"],
+    ["azul", "琉璃花窗"],
+    ["chain_reaction", "量子链爆"],
+    ["tsuro", "星河航道"],
+    ["peggle", "星辉弹珠"],
   ];
 
   const categoryLabels = {
@@ -85,6 +90,11 @@
     coop_minesweeper: { label: "协力扫雷", icon: "flag", category: "coop" },
     codenames_duet: { label: "双人代号", icon: "fingerprint", category: "coop" },
     the_mind: { label: "心灵感应", icon: "brain", category: "coop" },
+    laser_chess: { label: "星镜折射", icon: "zap", category: "board" },
+    azul: { label: "琉璃花窗", icon: "gem", category: "strategy" },
+    chain_reaction: { label: "量子链爆", icon: "atom", category: "strategy" },
+    tsuro: { label: "星河航道", icon: "orbit", category: "board" },
+    peggle: { label: "星辉弹珠", icon: "star", category: "party" },
   };
 
   let rooms = [];
@@ -687,6 +697,71 @@
       const lives = Number.isFinite(progress.lives) ? ` · 生命 ${progress.lives}` : "";
       const stars = Number.isFinite(progress.stars) ? ` · 飞镖 ${progress.stars}` : "";
       return `${level}${lives}${stars}${sync}`;
+    }
+    if (room.game_type === "laser_chess") {
+      const progress = room.laser_chess_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const pieces = Number.isFinite(progress.human_pieces) && Number.isFinite(progress.bot_pieces)
+        ? ` · 剩子 玩家 ${progress.human_pieces} · Bot ${progress.bot_pieces}`
+        : "";
+      const moves = Number.isFinite(progress.move_count) ? ` · 已走 ${progress.move_count} 步` : "";
+      return progress.finished
+        ? `已结算${moves}${pieces}`
+        : `难度：${difficultyLabel(room.difficulty)}${moves}${pieces}`;
+    }
+    if (room.game_type === "azul") {
+      const progress = room.azul_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const round = progress.round_number ? `第 ${progress.round_number} 轮 · ` : "";
+      const score = Number.isFinite(progress.human_score) && Number.isFinite(progress.bot_score)
+        ? `玩家 ${progress.human_score} : Bot ${progress.bot_score}`
+        : "对局中";
+      const rows = Number.isFinite(progress.human_completed_rows) && Number.isFinite(progress.bot_completed_rows)
+        ? ` · 整行 ${progress.human_completed_rows}:${progress.bot_completed_rows}`
+        : "";
+      return `${round}${progress.finished ? "已结算 · " : ""}${score}${rows}`;
+    }
+    if (room.game_type === "chain_reaction") {
+      const progress = room.chain_reaction_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const orbs = Number.isFinite(progress.human_orbs) && Number.isFinite(progress.bot_orbs)
+        ? `能量球 玩家 ${progress.human_orbs} · Bot ${progress.bot_orbs}`
+        : "对局中";
+      const cascade = Number(progress.human_max_cascade) > 0
+        ? ` · 最高链爆 ${progress.human_max_cascade}`
+        : "";
+      return progress.finished
+        ? `已结算 · ${orbs}${cascade}`
+        : `难度：${difficultyLabel(room.difficulty)} · ${orbs}${cascade}`;
+    }
+    if (room.game_type === "tsuro") {
+      const progress = room.tsuro_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const dist = Number.isFinite(progress.human_distance) && Number.isFinite(progress.bot_distance)
+        ? `航程 玩家 ${progress.human_distance} · Bot ${progress.bot_distance}`
+        : "对局中";
+      const deck = Number.isFinite(progress.deck_remaining) ? ` · 余牌 ${progress.deck_remaining}` : "";
+      return progress.finished
+        ? `已结算 · ${dist}`
+        : `难度：${difficultyLabel(room.difficulty)} · ${dist}${deck}`;
+    }
+    if (room.game_type === "peggle") {
+      const progress = room.peggle_progress;
+      if (!progress) return `难度：${difficultyLabel(room.difficulty)} · 等待开局`;
+      const board = progress.board_name ? `「${progress.board_name}」 · ` : "";
+      const score = Number.isFinite(progress.human_score) && Number.isFinite(progress.bot_score)
+        ? `玩家 ${progress.human_score} : Bot ${progress.bot_score}`
+        : "对局中";
+      if (progress.finished) {
+        return `${board}已结算 · ${score}`;
+      }
+      const shots = Number.isFinite(progress.human_shots) && Number.isFinite(progress.bot_shots)
+        ? ` · 余弹 ${progress.human_shots}:${progress.bot_shots}`
+        : "";
+      const cores = Number.isFinite(progress.cores_remaining) && Number.isFinite(progress.total_cores)
+        ? ` · 星核 ${progress.cores_remaining}/${progress.total_cores}`
+        : "";
+      return `${board}${score}${shots}${cores}`;
     }
     return `棋力：${difficultyLabel(room.difficulty)}`;
   }

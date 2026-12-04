@@ -33,6 +33,11 @@
   const coopMinesweeperStage = document.getElementById("coopMinesweeperStage");
   const codenamesDuetStage = document.getElementById("codenamesDuetStage");
   const theMindStage = document.getElementById("theMindStage");
+  const laserChessStage = document.getElementById("laserChessStage");
+  const azulStage = document.getElementById("azulStage");
+  const chainReactionStage = document.getElementById("chainReactionStage");
+  const tsuroStage = document.getElementById("tsuroStage");
+  const peggleStage = document.getElementById("peggleStage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
   const fxCanvas = document.getElementById("fxCanvas");
@@ -49,10 +54,18 @@
     "codenames_duet",
     "the_mind",
   ];
+  const V9_GAMES = [
+    "laser_chess",
+    "azul",
+    "chain_reaction",
+    "tsuro",
+    "peggle",
+  ];
 
   let v4Games = null;
   let v5Games = null;
   let v7Games = null;
+  let v9Games = null;
   let v4Features = null;
 
   let visitorToken = accessToken
@@ -244,6 +257,23 @@
         tone(392, 0.18, "triangle", 0.07, 370, 0);
         tone(587.33, 0.26, "sine", 0.055, 554.37, 0.06);
       },
+      tone,
+      chimeStep(step = 0, variant = "crystal") {
+        // Pentatonic ascending frequencies (C5..A6) for laser bounces, chain cascades & Peggle harp combos
+        const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0];
+        const idx = Math.max(0, Math.min(scale.length - 1, Math.floor(Number(step) || 0)));
+        const base = scale[idx];
+        if (variant === "orb") {
+          tone(base * 0.65, 0.09, "triangle", 0.055, base * 0.92, 0);
+          tone(base, 0.08, "sine", 0.032, null, 0.015);
+        } else if (variant === "harp") {
+          tone(base, 0.15, "sine", 0.055, null, 0);
+          tone(base * 1.5, 0.10, "triangle", 0.024, null, 0.018);
+        } else {
+          tone(base, 0.09, "sine", 0.048, base * 1.04, 0);
+          tone(base * 2, 0.06, "triangle", 0.018, null, 0.01);
+        }
+      },
     };
   })();
 
@@ -276,6 +306,7 @@
     if (room) {
       drawBoard();
       if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
+      if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
     }
   }
 
@@ -301,7 +332,12 @@
     }
     if (currentPerf === "lite") {
       stopAllEffects();
-      if (room) drawBoard();
+      if (room) {
+        drawBoard();
+        if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
+      }
+    } else if (room && V9_GAMES.includes(room.game_type)) {
+      v9Games?.redrawActiveCanvas?.();
     }
   }
 
@@ -323,6 +359,7 @@
     othelloFlipAnims = [];
     winBeamAnim = null;
     v4Games?.stopDropAnim?.();
+    v9Games?.stopAllEffects?.();
   }
 
   function triggerStageEnter(element) {
@@ -681,6 +718,7 @@
     v4Games?.resetTransient?.();
     v5Games?.resetTransient?.();
     v7Games?.resetTransient?.();
+    v9Games?.resetTransient?.();
     v4Features?.stopReplayPlay?.();
     v4Features?.syncReplayUi?.();
     const replayBar = document.getElementById("replayBar");
@@ -1116,6 +1154,67 @@
       return;
     }
 
+    if (V9_GAMES.includes(type)) {
+      const bName = botDisplayName(nextRoom);
+      if (game.draw || game.winner === "draw") {
+        showMilestoneBanner({
+          kind: "draw",
+          title: `${gameLabel()} · 势均力敌平局`,
+          subtitle: "旗鼓相当的精彩对决，可点击右侧再来一局",
+          icon: "award",
+          celebrate: false,
+        });
+        return;
+      }
+      const won = game.winner === "human";
+      const meta = {
+        laser_chess: {
+          winTitle: "星芒折光 · 绝杀法老！",
+          winSub: `激光折射破阵，成功击败 ${bName}`,
+          loseTitle: "镜阵告破 · 下局反击",
+          loseSub: `${bName} 击中了核心，调整镜面角度再战`,
+          icon: "zap",
+        },
+        azul: {
+          winTitle: "琉璃大教堂 · 桂冠落成！",
+          winSub: `以 ${game.human?.score ?? 0} : ${game.bot?.score ?? 0} 胜出`,
+          loseTitle: "花窗收官 · 惜败一筹",
+          loseSub: `终局 ${game.human?.score ?? 0} : ${game.bot?.score ?? 0}，下局冲刺满列奖励`,
+          icon: "gem",
+        },
+        chain_reaction: {
+          winTitle: "量子链爆 · 全盘同化！",
+          winSub: `最高单回合链爆 ×${game.human_max_cascade ?? 0}，清场获胜`,
+          loseTitle: "反应失控 · 对手引爆全盘",
+          loseSub: `${bName} 抢先完成链式同化，再开一局抢占边角`,
+          icon: "atom",
+        },
+        tsuro: {
+          winTitle: "星河领航 · 傲视群星！",
+          winSub: `稳健巡航 ${game.human_distance ?? 0} 格，成功逼退 ${bName}`,
+          loseTitle: "偏离航道 · 星舰出界",
+          loseSub: `本局巡航 ${game.human_distance ?? 0} 格，再来一局织就绝妙航路`,
+          icon: "orbit",
+        },
+        peggle: {
+          winTitle: "星辉璀璨 · 弹珠封王！",
+          winSub: `最终比分 ${game.human_score ?? 0} : ${game.bot_score ?? 0}（最高 ${game.human_max_combo ?? 0} 连击）`,
+          loseTitle: "星穹收官 · 惜败数分",
+          loseSub: `最终 ${game.human_score ?? 0} : ${game.bot_score ?? 0}，下局瞄准星核与新星`,
+          icon: "star",
+        },
+      }[type];
+      if (won) SoundFX.win();
+      showMilestoneBanner({
+        kind: won ? "victory" : "defeat",
+        title: won ? meta.winTitle : meta.loseTitle,
+        subtitle: won ? meta.winSub : meta.loseSub,
+        icon: won ? "trophy" : meta.icon,
+        celebrate: won,
+      });
+      return;
+    }
+
     if (type === "turtle_soup") {
       if (game.solved) {
         SoundFX.win();
@@ -1258,6 +1357,7 @@
       v4Games?.resetTransient?.();
       v5Games?.resetTransient?.();
       v7Games?.resetTransient?.();
+      v9Games?.resetTransient?.();
       v4Features?.stopReplayPlay?.();
     }
 
@@ -1699,6 +1799,11 @@
       coop_minesweeper: "协力扫雷",
       codenames_duet: "双人代号",
       the_mind: "心灵感应",
+      laser_chess: "星镜折射",
+      azul: "琉璃花窗",
+      chain_reaction: "量子链爆",
+      tsuro: "星河航道",
+      peggle: "星辉弹珠",
     }[room?.game_type] || "棋类游戏";
   }
 
@@ -1729,6 +1834,11 @@
       coop_minesweeper: "翠影排雷 · 共享护盾清场",
       codenames_duet: "词海暗语 · 联结八位特工",
       the_mind: "无声同频 · 升序直觉出牌",
+      laser_chess: "晶镜折光 · 破阵击心",
+      azul: "彩绘琉璃 · 大教堂花窗",
+      chain_reaction: "临界充能 · 多米诺链爆",
+      tsuro: "星轨纵横 · 彗星巡航",
+      peggle: "星穹抛物 · 狂热连击",
     }[room?.game_type] || "雅室手谈 · 伴游对弈";
   }
 
@@ -1783,11 +1893,17 @@
     const coopMinesweeper = room.game_type === "coop_minesweeper";
     const codenamesDuet = room.game_type === "codenames_duet";
     const theMind = room.game_type === "the_mind";
+    const laserChess = room.game_type === "laser_chess";
+    const azul = room.game_type === "azul";
+    const chainReaction = room.game_type === "chain_reaction";
+    const tsuro = room.game_type === "tsuro";
+    const peggle = room.game_type === "peggle";
     const isBoardGame = !(
       turtleSoup || pigDice || blackjack || drawGuess
       || liarsDice || battleship || mastermind || twentyQ
       || fateRoulette || ludo || liarsBar || oldMaid || customBoard || truthOrDare
       || hanabi || bombDefusal || bossRaid || coopMinesweeper || codenamesDuet || theMind
+      || laserChess || azul || chainReaction || tsuro || peggle
     );
 
     document.title = `游戏伴侣 · ${gameLabel()}`;
@@ -1837,6 +1953,16 @@
       ? "key-round"
       : theMind
       ? "brain"
+      : laserChess
+      ? "zap"
+      : azul
+      ? "gem"
+      : chainReaction
+      ? "atom"
+      : tsuro
+      ? "orbit"
+      : peggle
+      ? "star"
       : xiangqi || othello
       ? "circle-dot"
       : tictactoe
@@ -1869,6 +1995,11 @@
     if (coopMinesweeperStage) coopMinesweeperStage.hidden = !coopMinesweeper;
     if (codenamesDuetStage) codenamesDuetStage.hidden = !codenamesDuet;
     if (theMindStage) theMindStage.hidden = !theMind;
+    if (laserChessStage) laserChessStage.hidden = !laserChess;
+    if (azulStage) azulStage.hidden = !azul;
+    if (chainReactionStage) chainReactionStage.hidden = !chainReaction;
+    if (tsuroStage) tsuroStage.hidden = !tsuro;
+    if (peggleStage) peggleStage.hidden = !peggle;
     if (!xiangqi) hideXiangqiSeal();
     const activeStageEl = isBoardGame
       ? boardColumn
@@ -1910,7 +2041,17 @@
       ? coopMinesweeperStage
       : codenamesDuet
       ? codenamesDuetStage
-      : theMindStage;
+      : theMind
+      ? theMindStage
+      : laserChess
+      ? laserChessStage
+      : azul
+      ? azulStage
+      : chainReaction
+      ? chainReactionStage
+      : tsuro
+      ? tsuroStage
+      : peggleStage;
     triggerStageEnter(activeStageEl);
 
     if (!turtleSoup) soupStage.classList.remove("is-revealed");
@@ -2125,6 +2266,11 @@
     v7Games?.renderCoopMinesweeper();
     v7Games?.renderCodenamesDuet();
     v7Games?.renderTheMind();
+    v9Games?.renderLaserChess();
+    v9Games?.renderAzul();
+    v9Games?.renderChainReaction();
+    v9Games?.renderTsuro();
+    v9Games?.renderPeggle();
     v4Features?.syncReplayUi();
     v4Features?.syncMatchCardTrigger();
     v4Features?.checkNewBadges(room);
@@ -2153,6 +2299,7 @@
       || ["liars_dice", "battleship", "mastermind", "twenty_questions"].includes(room.game_type)
       || ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare"].includes(room.game_type)
       || V7_COOP_GAMES.includes(room.game_type)
+      || V9_GAMES.includes(room.game_type)
       || !(["waiting", "setup", "finished"].includes(room.status));
     action.hidden = false;
     action.disabled = busy;
@@ -2237,6 +2384,16 @@
         ? '<i data-lucide="key-round"></i><span>展开暗号行动</span>'
         : room.game_type === "the_mind"
         ? '<i data-lucide="brain"></i><span>开启心灵感应</span>'
+        : room.game_type === "laser_chess"
+        ? '<i data-lucide="zap"></i><span>启动星镜棋阵</span>'
+        : room.game_type === "azul"
+        ? '<i data-lucide="gem"></i><span>开启琉璃工坊</span>'
+        : room.game_type === "chain_reaction"
+        ? '<i data-lucide="atom"></i><span>启动量子反应</span>'
+        : room.game_type === "tsuro"
+        ? '<i data-lucide="orbit"></i><span>展开星河航图</span>'
+        : room.game_type === "peggle"
+        ? '<i data-lucide="star"></i><span>开启星辉弹射</span>'
         : '<i data-lucide="play"></i><span>开始新一局</span>';
       note.textContent = room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
@@ -3992,6 +4149,45 @@
       }
       return;
     }
+    if (V9_GAMES.includes(room.game_type)) {
+      const g = room.game;
+      const bName = botDisplayName();
+      const glyphs = {
+        laser_chess: "⚡",
+        azul: "◆",
+        chain_reaction: "⚛",
+        tsuro: "✦",
+        peggle: "★",
+      };
+      stone.classList.add(g?.turn === "bot" ? "x" : "o");
+      stone.textContent = glyphs[room.game_type] || "✦";
+      if (!g) {
+        label.textContent = statusLabel(room.status);
+        return;
+      }
+      if (g.finished) {
+        label.textContent = g.draw || g.winner === "draw"
+          ? "平局收官"
+          : g.winner === "human"
+          ? "玩家获胜！"
+          : `${bName} 获胜`;
+        return;
+      }
+      const humanTurn = g.turn === "human";
+      panel.classList.add(humanTurn ? "is-human-turn" : "is-thinking");
+      if (room.game_type === "azul") {
+        label.textContent = `${humanTurn ? "轮到你选料" : `${bName} 选料中`} · ${g.human?.score ?? 0}:${g.bot?.score ?? 0}`;
+      } else if (room.game_type === "chain_reaction") {
+        label.textContent = `${humanTurn ? "轮到你充能" : `${bName} 蓄能中`} · ${g.human_orbs ?? 0}:${g.bot_orbs ?? 0}`;
+      } else if (room.game_type === "tsuro") {
+        label.textContent = `${humanTurn ? "轮到你铺轨" : `${bName} 航行中`} · ${g.human_distance ?? 0}:${g.bot_distance ?? 0}格`;
+      } else if (room.game_type === "peggle") {
+        label.textContent = `${humanTurn ? "轮到你发射" : `${bName} 瞄准中`} · ${g.human_score ?? 0}:${g.bot_score ?? 0}`;
+      } else {
+        label.textContent = humanTurn ? "轮到你布镜" : `${bName} 思考中`;
+      }
+      return;
+    }
     if (!room.game) {
       label.textContent = statusLabel(room.status);
       return;
@@ -4046,6 +4242,7 @@
       "liars_dice", "battleship", "mastermind", "twenty_questions",
       "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
       ...V7_COOP_GAMES,
+      ...V9_GAMES,
     ].includes(room.game_type)) return;
     const primary = document.getElementById("boardHudPrimary");
     const secondary = document.getElementById("boardHudSecondary");
@@ -4247,6 +4444,7 @@
       "liars_dice", "battleship", "mastermind", "twenty_questions",
       "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
       ...V7_COOP_GAMES,
+      ...V9_GAMES,
     ].includes(room?.game_type)) return;
     animNow = now;
     resizeBoardCanvas();
@@ -5432,10 +5630,11 @@
     busy = true;
     renderSeat();
     try {
+      const extraStart = v9Games?.getStartPayload?.(room.game_type) || {};
       if (!room.is_player) {
-        await request("POST", "claim", { visitor_token: visitorToken, side: selectedSide });
+        await request("POST", "claim", { visitor_token: visitorToken, side: selectedSide, ...extraStart });
       } else if (room.status === "setup") {
-        await request("POST", "start", { visitor_token: visitorToken, side: selectedSide });
+        await request("POST", "start", { visitor_token: visitorToken, side: selectedSide, ...extraStart });
       } else if (room.status === "finished") {
         await request("POST", "rematch", { visitor_token: visitorToken });
       }
@@ -5455,6 +5654,7 @@
       "liars_dice", "battleship", "mastermind", "twenty_questions",
       "fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare",
       ...V7_COOP_GAMES,
+      ...V9_GAMES,
     ].includes(room.game_type)) return;
     if (room.game_type === "connect4") {
       const rect = board.getBoundingClientRect();
@@ -5776,6 +5976,7 @@
     if (room) {
       drawBoard();
       if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
+      if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
     }
   });
 
@@ -5837,6 +6038,7 @@
   v4Games = window.GameCompanionV4Games?.create(v4Host) || null;
   v5Games = window.GameCompanionV5Games?.create(v4Host) || null;
   v7Games = window.GameCompanionV7Games?.create(v4Host) || null;
+  v9Games = window.GameCompanionV9?.createModule?.(v4Host) || null;
   v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 
   applyTheme(currentTheme, false);

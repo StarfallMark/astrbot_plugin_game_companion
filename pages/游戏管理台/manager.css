@@ -69,6 +69,16 @@
   --gc-agent-soft: rgba(34, 211, 238, 0.15);
   --gc-mind: #c084fc;
   --gc-mind-soft: rgba(192, 132, 252, 0.16);
+  --gc-laser: #2dd4bf;
+  --gc-laser-soft: rgba(45, 212, 191, 0.16);
+  --gc-azul: #38bdf8;
+  --gc-azul-soft: rgba(56, 189, 248, 0.16);
+  --gc-chain: #fb923c;
+  --gc-chain-soft: rgba(251, 146, 60, 0.16);
+  --gc-tsuro: #818cf8;
+  --gc-tsuro-soft: rgba(129, 140, 248, 0.16);
+  --gc-peggle: #facc15;
+  --gc-peggle-soft: rgba(250, 204, 21, 0.16);
 
   --gc-shadow-card: 0 18px 42px rgba(2, 8, 12, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
   --gc-shadow-dialog: 0 28px 68px rgba(1, 6, 10, 0.68), inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -164,6 +174,16 @@
   --gc-agent-soft: rgba(14, 116, 144, 0.12);
   --gc-mind: #7e22ce;
   --gc-mind-soft: rgba(126, 34, 206, 0.12);
+  --gc-laser: #0f766e;
+  --gc-laser-soft: rgba(15, 118, 110, 0.12);
+  --gc-azul: #0284c7;
+  --gc-azul-soft: rgba(2, 132, 199, 0.12);
+  --gc-chain: #c2410c;
+  --gc-chain-soft: rgba(194, 65, 12, 0.12);
+  --gc-tsuro: #4338ca;
+  --gc-tsuro-soft: rgba(67, 56, 202, 0.12);
+  --gc-peggle: #a16207;
+  --gc-peggle-soft: rgba(161, 98, 7, 0.12);
 
   --gc-shadow-card: 0 14px 34px rgba(18, 42, 32, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   --gc-shadow-dialog: 0 24px 60px rgba(18, 42, 32, 0.20), inset 0 1px 0 rgba(255, 255, 255, 0.92);
@@ -1805,6 +1825,36 @@ h2 {
   background: var(--gc-mind-soft);
   border-color: rgba(192, 132, 252, 0.32);
   color: var(--gc-mind);
+}
+
+.game-badge.game-laser_chess {
+  background: var(--gc-laser-soft);
+  border-color: rgba(45, 212, 191, 0.32);
+  color: var(--gc-laser);
+}
+
+.game-badge.game-azul {
+  background: var(--gc-azul-soft);
+  border-color: rgba(56, 189, 248, 0.32);
+  color: var(--gc-azul);
+}
+
+.game-badge.game-chain_reaction {
+  background: var(--gc-chain-soft);
+  border-color: rgba(251, 146, 60, 0.32);
+  color: var(--gc-chain);
+}
+
+.game-badge.game-tsuro {
+  background: var(--gc-tsuro-soft);
+  border-color: rgba(129, 140, 248, 0.32);
+  color: var(--gc-tsuro);
+}
+
+.game-badge.game-peggle {
+  background: var(--gc-peggle-soft);
+  border-color: rgba(250, 204, 21, 0.32);
+  color: var(--gc-peggle);
 }
 
 .room-title-stack {

@@ -9,6 +9,7 @@
   <link rel="stylesheet" href="../../assets/v4.css" />
   <link rel="stylesheet" href="../../assets/v5.css" />
   <link rel="stylesheet" href="../../assets/v7.css" />
+  <link rel="stylesheet" href="../../assets/v9.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -1636,6 +1637,360 @@
             <div id="tmHistory" class="v4-history-strip v7-history-strip" aria-live="polite"></div>
           </section>
 
+          <!-- ==================== v0.9.0 Showstopper Game 26: 星镜折射 (Laser Mirror Chess 8x10) ==================== -->
+          <section id="laserChessStage" class="v9-stage lc-stage" hidden aria-label="星镜折射">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">星镜折射 · 光学棋艺博弈</span>
+                <h2>布镜折光，一束星芒直击核心</h2>
+              </div>
+              <div class="v9-header-pills">
+                <span id="lcTurnPill" class="v9-chip-pill is-jade">准备发射</span>
+                <span id="lcBouncePill" class="v9-chip-pill is-gold">折射 0 次</span>
+                <span id="lcPiecePill" class="difficulty">我 13 · 敌 13</span>
+              </div>
+            </header>
+
+            <div class="lc-telemetry-bar" aria-live="polite">
+              <div class="lc-side-legend">
+                <span class="lc-legend-dot is-human"></span>
+                <span>你 · 翠玉激光塔 (右下)</span>
+              </div>
+              <span id="lcStatusText" class="lc-status-copy">点击己方棋子移动或旋转，每回合自动发射星芒激光</span>
+              <div class="lc-side-legend">
+                <span class="lc-legend-dot is-bot"></span>
+                <span id="lcBotLegend">Bot · 琥珀激光塔 (左上)</span>
+              </div>
+            </div>
+
+            <div class="lc-board-frame">
+              <canvas id="lcCanvas" class="v9-canvas lc-canvas" width="760" height="616" aria-label="八乘十星镜折射棋盘"></canvas>
+              <div id="lcLaserBanner" class="lc-laser-banner" hidden aria-live="polite"></div>
+            </div>
+
+            <footer class="lc-controls-dock">
+              <div class="lc-selection-info">
+                <span id="lcSelectedLabel" class="lc-selected-badge">未选中棋子</span>
+                <span id="lcSelectedHint" class="v9-sub-meta">点击己方棋子查看移动格或使用 Q / E 键旋转</span>
+              </div>
+              <div class="lc-action-btns">
+                <button id="lcRotateCcwBtn" class="secondary-action lc-rot-btn" type="button" disabled title="逆时针旋转 90° (快捷键 Q)">
+                  <i data-lucide="rotate-ccw"></i><span>逆时针 (Q)</span>
+                </button>
+                <button id="lcRotateCwBtn" class="secondary-action lc-rot-btn" type="button" disabled title="顺时针旋转 90° (快捷键 E)">
+                  <i data-lucide="rotate-cw"></i><span>顺时针 (E)</span>
+                </button>
+                <button id="lcResignBtn" class="secondary-action danger-ghost lc-resign-btn" type="button" disabled title="认输结束本局">
+                  <i data-lucide="flag"></i><span>认输</span>
+                </button>
+              </div>
+            </footer>
+
+            <div class="lc-piece-guide" aria-label="棋子图鉴">
+              <span><strong>核心</strong>：被击中即落败</span>
+              <span><strong>单面棱镜</strong>：银镜折射，背面脆弱</span>
+              <span><strong>双面晶镜</strong>：无敌双面折射，可与邻格互换</span>
+              <span><strong>神盾</strong>：金色正面挡光</span>
+              <span><strong>激光塔</strong>：角落转向发射</span>
+            </div>
+
+            <div id="lcHistory" class="v4-history-strip v9-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.9.0 Showstopper Game 27: 琉璃花窗 (Azul Stained-Glass Mosaic) ==================== -->
+          <section id="azulStage" class="v9-stage az-stage" hidden aria-label="琉璃花窗">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">琉璃花窗 · 彩绘镶嵌策弈</span>
+                <h2>甄选同色琉璃，拼织大教堂花窗</h2>
+              </div>
+              <div class="v9-header-pills">
+                <span id="azRoundPill" class="v9-chip-pill is-gold">第 1 轮</span>
+                <span id="azScorePill" class="v9-chip-pill is-jade">你 0 : 0 Bot</span>
+                <span id="azBagPill" class="difficulty">料袋 80</span>
+              </div>
+            </header>
+
+            <div id="azSpotlightBar" class="v9-spotlight-bar" aria-live="polite">
+              <span class="v9-spotlight-dot" aria-hidden="true"></span>
+              <span id="azStatusText">第 1 步：点击任意工坊盘或中央展台中的琉璃颜色</span>
+              <button id="azCancelPickBtn" class="secondary-action az-cancel-btn" type="button" hidden>取消选择</button>
+            </div>
+
+            <section class="az-draft-zone" aria-label="琉璃工坊与中央展台">
+              <div id="azulFactories" class="az-factories" aria-label="五座圆形工坊盘"></div>
+              <div class="az-center-wrap">
+                <div class="az-center-head">
+                  <span class="v9-section-title"><i data-lucide="sparkles"></i><span>中央琉璃展台</span></span>
+                  <span id="azCenterHint" class="v9-sub-meta">首次拿取中央将获下轮先手（并计 -1 分）</span>
+                </div>
+                <div id="azulCenter" class="az-center-pool" aria-label="中央展台余料"></div>
+              </div>
+            </section>
+
+            <div class="az-mobile-tabs" role="tablist" aria-label="切换花窗视角">
+              <button id="azTabHuman" type="button" class="az-tab-btn is-active" data-az-board-tab="human">我的花窗</button>
+              <button id="azTabBot" type="button" class="az-tab-btn" data-az-board-tab="bot">Bot 花窗</button>
+            </div>
+
+            <div id="azBoardsGrid" class="az-boards-grid" data-mobile-tab="human">
+              <article id="azHumanBoardCard" class="az-player-card is-human">
+                <div class="az-player-head">
+                  <div class="az-player-title">
+                    <strong>你的大教堂花窗</strong>
+                    <span id="azHumanStarterTag" class="v9-chip-pill is-gold" hidden>★ 下轮先手</span>
+                  </div>
+                  <strong id="azHumanScore" class="az-score-num">0 分</strong>
+                </div>
+                <div class="az-mosaic-split">
+                  <div id="azHumanPattern" class="az-pattern-lines" aria-label="你的五层备料槽"></div>
+                  <div class="az-arrow-col" aria-hidden="true">
+                    <span>▸</span><span>▸</span><span>▸</span><span>▸</span><span>▸</span>
+                  </div>
+                  <div id="azHumanWall" class="az-wall-grid" aria-label="你的五乘五琉璃花窗"></div>
+                </div>
+                <div class="az-floor-row">
+                  <div class="az-floor-head">
+                    <span>弃料扣分区</span>
+                    <strong id="azHumanFloorPenalty">0 分</strong>
+                  </div>
+                  <button id="azHumanFloorBtn" class="az-floor-tray" type="button" aria-label="将所选琉璃直接放入弃料扣分区">
+                    <div id="azHumanFloorSlots" class="az-floor-slots"></div>
+                  </button>
+                </div>
+              </article>
+
+              <article id="azBotBoardCard" class="az-player-card is-bot">
+                <div class="az-player-head">
+                  <div class="az-player-title">
+                    <strong id="azBotBoardName">Bot 的花窗</strong>
+                    <span id="azBotStarterTag" class="v9-chip-pill is-gold" hidden>★ 下轮先手</span>
+                  </div>
+                  <strong id="azBotScore" class="az-score-num">0 分</strong>
+                </div>
+                <div class="az-mosaic-split">
+                  <div id="azBotPattern" class="az-pattern-lines" aria-label="Bot 五层备料槽"></div>
+                  <div class="az-arrow-col" aria-hidden="true">
+                    <span>▸</span><span>▸</span><span>▸</span><span>▸</span><span>▸</span>
+                  </div>
+                  <div id="azBotWall" class="az-wall-grid" aria-label="Bot 五乘五琉璃花窗"></div>
+                </div>
+                <div class="az-floor-row">
+                  <div class="az-floor-head">
+                    <span>弃料扣分区</span>
+                    <strong id="azBotFloorPenalty">0 分</strong>
+                  </div>
+                  <div id="azBotFloorSlots" class="az-floor-slots is-readonly"></div>
+                </div>
+              </article>
+            </div>
+
+            <div id="azBonusCard" class="az-bonus-card" hidden aria-live="polite"></div>
+
+            <div class="az-footer-bar">
+              <span class="v9-sub-meta">终局加分：满行 +2 · 满列 +7 · 集齐同色 5 枚 +10</span>
+              <button id="azResignBtn" class="secondary-action danger-ghost lc-resign-btn" type="button" disabled>
+                <i data-lucide="flag"></i><span>认输</span>
+              </button>
+            </div>
+
+            <div id="azHistory" class="v4-history-strip v9-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.9.0 Showstopper Game 28: 量子链爆 (Quantum Chain Reaction 6x9) ==================== -->
+          <section id="chainReactionStage" class="v9-stage cr-stage" hidden aria-label="量子链爆">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">量子链爆 · 临界多米诺博弈</span>
+                <h2>充能破界，引爆席卷全盘的链式雪崩</h2>
+              </div>
+              <div class="v9-header-pills">
+                <span id="crTurnPill" class="v9-chip-pill is-jade">准备充能</span>
+                <span id="crMaxChainPill" class="v9-chip-pill is-gold">最高链爆 0</span>
+              </div>
+            </header>
+
+            <div class="cr-energy-hud" aria-label="双方量子能量球占比">
+              <div class="cr-side-stat is-human">
+                <span class="cr-orb-dot is-human"></span>
+                <span>你</span>
+                <strong id="crHumanOrbs">0</strong>
+                <small id="crHumanCells">0 格</small>
+              </div>
+              <div class="cr-balance-track">
+                <progress id="crBalanceProgress" class="v9-progress is-cr-balance" value="50" max="100" aria-label="我方能量球占比"></progress>
+              </div>
+              <div class="cr-side-stat is-bot">
+                <small id="crBotCells">0 格</small>
+                <strong id="crBotOrbs">0</strong>
+                <span id="crBotLabel">Bot</span>
+                <span class="cr-orb-dot is-bot"></span>
+              </div>
+            </div>
+
+            <div class="cr-board-frame">
+              <canvas id="crCanvas" class="v9-canvas cr-canvas" width="792" height="540" aria-label="六乘九量子链爆反应矩阵"></canvas>
+              <div id="crChainBadge" class="cr-chain-badge" hidden aria-live="polite">CHAIN ×1!</div>
+            </div>
+
+            <footer class="cr-footer-bar">
+              <div class="cr-rule-pills">
+                <span class="v9-chip-pill">角落临界 <strong>2</strong></span>
+                <span class="v9-chip-pill">边缘临界 <strong>3</strong></span>
+                <span class="v9-chip-pill">内部临界 <strong>4</strong></span>
+                <span id="crStatusNote" class="v9-sub-meta">震颤闪烁的格子已达临界，再充 1 颗即引爆同化邻格！</span>
+              </div>
+              <button id="crResignBtn" class="secondary-action danger-ghost lc-resign-btn" type="button" disabled>
+                <i data-lucide="flag"></i><span>认输</span>
+              </button>
+            </footer>
+
+            <div id="crHistory" class="v4-history-strip v9-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.9.0 Showstopper Game 29: 星河航道 (Starlight Tsuro 6x6) ==================== -->
+          <section id="tsuroStage" class="v9-stage ts-stage" hidden aria-label="星河航道">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">星河航道 · 丝绸星轨拼图</span>
+                <h2>铺设曲径星轨，守住航程逼退敌舰</h2>
+              </div>
+              <div class="v9-header-pills">
+                <span id="tsTurnPill" class="v9-chip-pill is-jade">准备启航</span>
+                <span id="tsDeckPill" class="difficulty">星轨余牌 29</span>
+              </div>
+            </header>
+
+            <div class="ts-voyage-strip">
+              <div class="ts-ship-card is-human">
+                <span class="ts-ship-gem is-human">▲</span>
+                <div>
+                  <span class="v9-sub-meta">你的翠玉星舰</span>
+                  <strong id="tsHumanDist">航程 0 格</strong>
+                </div>
+                <span id="tsHumanState" class="v9-chip-pill is-jade">在轨</span>
+              </div>
+              <div class="ts-ship-card is-bot">
+                <span class="ts-ship-gem is-bot">▲</span>
+                <div>
+                  <span id="tsBotTitle" class="v9-sub-meta">Bot 琥珀星舰</span>
+                  <strong id="tsBotDist">航程 0 格</strong>
+                </div>
+                <span id="tsBotState" class="v9-chip-pill is-gold">在轨 · 3 牌</span>
+              </div>
+            </div>
+
+            <div class="ts-board-frame">
+              <canvas id="tsCanvas" class="v9-canvas ts-canvas" width="640" height="640" aria-label="六乘六星河航道星图"></canvas>
+              <div id="tsPreviewPill" class="ts-preview-pill" hidden aria-live="polite"></div>
+            </div>
+
+            <section class="ts-hand-dock" aria-label="你的三张星轨手牌">
+              <div class="ts-hand-head">
+                <span class="v9-section-title"><i data-lucide="orbit"></i><span>手牌星轨（选中即在棋盘高亮格实时预览）</span></span>
+                <span id="tsRotReadout" class="v9-chip-pill is-gold">旋转 0°</span>
+              </div>
+              <div id="tsHandGrid" class="ts-hand-grid"></div>
+              <div class="ts-controls-row">
+                <button id="tsRotateBtn" class="secondary-action" type="button" disabled title="顺时针旋转 90°（快捷键 R 或棋盘右键）">
+                  <i data-lucide="rotate-cw"></i><span>旋转 90° (R)</span>
+                </button>
+                <button id="tsPlaceBtn" class="primary-action" type="button" disabled>
+                  <i data-lucide="navigation"></i><span>放置星轨并起航</span>
+                </button>
+                <button id="tsResignBtn" class="secondary-action danger-ghost lc-resign-btn" type="button" disabled>
+                  <i data-lucide="flag"></i><span>认输</span>
+                </button>
+              </div>
+            </section>
+
+            <div id="tsHistory" class="v4-history-strip v9-history-strip" aria-live="polite"></div>
+          </section>
+
+          <!-- ==================== v0.9.0 Showstopper Game 30: 星辉弹珠 (Arcane Peggle 1v1) ==================== -->
+          <section id="peggleStage" class="v9-stage pg-stage" hidden aria-label="星辉弹珠">
+            <header class="v4-stage-header">
+              <div>
+                <span class="label">星辉弹珠 · 秘法星穹弹射</span>
+                <h2>精准瞄准抛物线，引爆星核与狂热连击</h2>
+              </div>
+              <div class="v9-header-pills">
+                <span id="pgBoardPill" class="v9-chip-pill is-violet">星穹圣殿</span>
+                <span id="pgCoresPill" class="v9-chip-pill is-gold">星核 18 / 18</span>
+                <span id="pgFeverPill" class="v9-chip-pill is-jade">倍率 1×</span>
+              </div>
+            </header>
+
+            <div id="pgBoardSelector" class="pg-board-selector" hidden>
+              <span class="v9-sub-meta">开局前可选星图布局：</span>
+              <div class="pg-constellation-pills" role="group" aria-label="选择星辉星图">
+                <button type="button" class="pg-const-btn is-active" data-pg-board="">随机星图</button>
+                <button type="button" class="pg-const-btn" data-pg-board="star_sanctuary">星穹圣殿</button>
+                <button type="button" class="pg-const-btn" data-pg-board="jade_rings">翠影双环</button>
+                <button type="button" class="pg-const-btn" data-pg-board="neon_galaxy">霓虹银河</button>
+              </div>
+            </div>
+
+            <div class="pg-scoreboard">
+              <div id="pgHumanCard" class="pg-score-card is-human">
+                <div class="pg-score-top">
+                  <span>你的星辉得分</span>
+                  <span id="pgHumanShots" class="v9-chip-pill is-jade">余弹 10</span>
+                </div>
+                <strong id="pgHumanScore" class="pg-big-score">0</strong>
+                <small id="pgHumanMeta" class="v9-sub-meta">最高连击 0 · 能量桶接球 0</small>
+              </div>
+              <div id="pgBotCard" class="pg-score-card is-bot">
+                <div class="pg-score-top">
+                  <span id="pgBotName">Bot 星辉得分</span>
+                  <span id="pgBotShots" class="v9-chip-pill is-gold">余弹 10</span>
+                </div>
+                <strong id="pgBotScore" class="pg-big-score">0</strong>
+                <small id="pgBotMeta" class="v9-sub-meta">最高连击 0 · 能量桶接球 0</small>
+              </div>
+            </div>
+
+            <div class="pg-arena-frame">
+              <canvas id="pgCanvas" class="v9-canvas pg-canvas" width="600" height="680" aria-label="星辉弹珠星穹弹射场"></canvas>
+              <div id="pgFeverBanner" class="pg-fever-banner" hidden aria-live="polite">
+                <strong>★ 星辉狂热 STARLIGHT FEVER! ★</strong>
+                <span id="pgFeverSub">璀璨连击达成！</span>
+              </div>
+              <div id="pgBucketBanner" class="pg-bucket-banner" hidden aria-live="polite">
+                ⚡ 能量桶精准接住！+500 分 · 回充 +1 颗弹珠
+              </div>
+            </div>
+
+            <footer class="pg-controls-dock">
+              <div class="pg-aim-row">
+                <div class="pg-nudge-group" role="group" aria-label="微调发射角度">
+                  <button id="pgAngleM5" class="secondary-action pg-nudge-btn" type="button">−5°</button>
+                  <button id="pgAngleM1" class="secondary-action pg-nudge-btn" type="button">−1°</button>
+                  <span id="pgAngleReadout" class="pg-angle-readout">0.0°</span>
+                  <button id="pgAngleP1" class="secondary-action pg-nudge-btn" type="button">+1°</button>
+                  <button id="pgAngleP5" class="secondary-action pg-nudge-btn" type="button">+5°</button>
+                </div>
+                <div class="pg-fire-group">
+                  <button id="pgFireBtn" class="primary-action pg-fire-btn" type="button" disabled>
+                    <i data-lucide="sparkles"></i><span>发射星辉弹珠</span>
+                  </button>
+                  <button id="pgResignBtn" class="secondary-action danger-ghost lc-resign-btn" type="button" disabled>
+                    <i data-lucide="flag"></i><span>认输</span>
+                  </button>
+                </div>
+              </div>
+              <div class="pg-legend-strip">
+                <span><i class="pg-dot is-core"></i>星核 250（清光触发狂热）</span>
+                <span><i class="pg-dot is-star"></i>星辉 100</span>
+                <span><i class="pg-dot is-prism"></i>棱镜 2×</span>
+                <span><i class="pg-dot is-nova"></i>新星 AoE</span>
+                <span class="v9-sub-meta">拖动或点选画布瞄准 · 空格键发射</span>
+              </div>
+            </footer>
+
+            <div id="pgHistory" class="v4-history-strip v9-history-strip" aria-live="polite"></div>
+          </section>
+
           <aside class="game-panel">
             <section id="turnPanel" class="turn-panel">
               <div class="turn-stone" id="turnStone"></div>
@@ -1965,6 +2320,7 @@
   <script src="../../assets/games_v4.js"></script>
   <script src="../../assets/games_v5.js"></script>
   <script src="../../assets/games_v7.js"></script>
+  <script src="../../assets/games_v9.js"></script>
   <script src="../../assets/features_v4.js"></script>
   <script src="../../assets/app.js"></script>
 </body>

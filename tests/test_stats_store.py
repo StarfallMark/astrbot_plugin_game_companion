@@ -18,9 +18,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_badge_definitions_and_lucide_icons_contract() -> None:
-    assert len(ALL_GAME_TYPES) == 25
+    assert len(ALL_GAME_TYPES) == 30
     assert set(GAME_LABELS) == set(ALL_GAME_TYPES)
-    assert len(BADGE_DEFINITIONS) == 28
+    assert len(BADGE_DEFINITIONS) == 34
 
     expected_ids = {
         "first_win",
@@ -51,6 +51,12 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
         "mine_sweepers",
         "duet_agents",
         "telepathic_sync",
+        "laser_sniper",
+        "stained_glass_master",
+        "quantum_cascade",
+        "starlight_navigator",
+        "prism_fever",
+        "showstopper_collector",
     }
     assert {badge.id for badge in BADGE_DEFINITIONS} == expected_ids
 
@@ -104,25 +110,32 @@ def test_directory_and_json_file_paths_and_atomic_persistence(tmp_path: Path) ->
     assert profile["best_win_streak"] == 1
     assert profile["distinct_games_played"] == 1
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 28
+    assert profile["total_badge_count"] == 34
     assert set(profile["per_game"]) == set(ALL_GAME_TYPES)
     assert profile["per_game"]["gomoku"]["wins"] == 1
     assert profile["per_game"]["gomoku"]["best_streak"] == 1
     assert profile["per_game"]["gomoku"]["last_result"] == "win"
 
 
-def test_streaks_win_rate_isolation_and_all_28_badges(tmp_path: Path) -> None:
+def test_streaks_win_rate_isolation_and_all_34_badges(tmp_path: Path) -> None:
     store = PlayerStatsStore(tmp_path / "stats.json")
     qq = "20002"
     all_unlocked: list[str] = []
 
-    def play(game_type: str, outcome: str, *, special_flags=None) -> list[str]:
+    def play(
+        game_type: str,
+        outcome: str,
+        *,
+        special_flags=None,
+        meta=None,
+    ) -> list[str]:
         badges = store.record_match(
             qq,
             "伴游达人",
             game_type,
             outcome,
             special_flags=special_flags,
+            meta=meta,
         )
         ids = [b["id"] for b in badges]
         # Every badge unlocks at most once!
@@ -167,26 +180,155 @@ def test_streaks_win_rate_isolation_and_all_28_badges(tmp_path: Path) -> None:
     assert set(play("codenames_duet", "win")) == {"duet_agents"}
     assert set(play("the_mind", "win")) == {"telepathic_sync"}
 
-    # Play remaining 3 games to hit all 25 distinct games
+    # v0.9.0 Showstopper visual flagship games (games 23..27 -> all 6 new badges!)
+    assert set(play("laser_chess", "win", meta={"laser_kill_bounces": 3})) == {
+        "laser_sniper"
+    }
+    assert set(play("azul", "win", meta={"azul_completed_lines": 1})) == {
+        "stained_glass_master"
+    }
+    assert set(play("chain_reaction", "win", meta={"chain_max_cascade": 6})) == {
+        "quantum_cascade"
+    }
+    assert set(play("tsuro", "win", meta={"tsuro_distance": 12})) == {
+        "starlight_navigator"
+    }
+    assert set(
+        play("peggle", "win", meta={"peggle_max_combo": 8, "peggle_fever": True})
+    ) == {"prism_fever", "showstopper_collector"}
+
+    # Play remaining 3 games to hit all 30 distinct games
     assert play("tictactoe", "loss") == []
     assert play("pig_dice", "loss") == []
     assert play("draw_guess", "loss") == []
 
     final_profile = store.get_profile(qq)
-    assert final_profile["total_games"] == 25
-    assert final_profile["total_wins"] == 19
+    assert final_profile["total_games"] == 30
+    assert final_profile["total_wins"] == 24
     assert final_profile["total_losses"] == 4
     assert final_profile["total_draws"] == 2
-    assert final_profile["win_rate"] == 76.0
-    assert final_profile["distinct_games_played"] == 25
-    assert final_profile["unlocked_badge_count"] == 28
-    assert len(all_unlocked) == 28
+    assert final_profile["win_rate"] == 80.0
+    assert final_profile["distinct_games_played"] == 30
+    assert final_profile["unlocked_badge_count"] == 34
+    assert len(all_unlocked) == 34
 
     # Different bound QQ stays strictly isolated.
     other = store.get_profile("30003")
     assert other["bound"] is True
     assert other["total_games"] == 0
     assert other["unlocked_badge_count"] == 0
+
+
+def test_v090_showstopper_meta_thresholds_and_record_result_alias(
+    tmp_path: Path,
+) -> None:
+    store = PlayerStatsStore(tmp_path / "showstopper.json")
+    qq = "90009"
+
+    # Laser sniper requires win AND >= 3 bounces
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "laser_chess", "loss", meta={"laser_kill_bounces": 5}
+        )
+    ] == []
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "laser_chess", "win", meta={"laser_kill_bounces": 2}
+        )
+    ] == ["first_win"]
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "laser_chess", "win", meta={"laser_kill_bounces": 3}
+        )
+    ] == ["laser_sniper"]
+
+    # Stained glass master unlocks on loss when completing >= 1 full row/col
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "azul", "loss", meta={"azul_completed_lines": 1}
+        )
+    ] == ["stained_glass_master"]
+
+    # Quantum cascade requires win AND >= 6 cascade explosions
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "chain_reaction", "win", meta={"chain_max_cascade": 5}
+        )
+    ] == []
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "chain_reaction", "loss", meta={"chain_max_cascade": 9}
+        )
+    ] == []
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "chain_reaction", "win", meta={"chain_max_cascade": 6}
+        )
+    ] == ["quantum_cascade"]
+
+    # Starlight navigator unlocks on loss when tsuro_distance >= 12
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "tsuro", "loss", meta={"tsuro_distance": 11}
+        )
+    ] == []
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq, "星游", "tsuro", "loss", meta={"tsuro_distance": 12}
+        )
+    ] == ["starlight_navigator"]
+
+    # Prism fever requires win AND (peggle_fever OR peggle_max_combo >= 8)
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq,
+            "星游",
+            "peggle",
+            "loss",
+            meta={"peggle_fever": True, "peggle_max_combo": 10},
+        )
+    ] == ["polymath_5"]
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq,
+            "星游",
+            "peggle",
+            "win",
+            meta={"peggle_fever": False, "peggle_max_combo": 7},
+        )
+    ] == []
+    assert [
+        b["id"]
+        for b in store.record_result(
+            qq,
+            "星游",
+            "peggle",
+            "win",
+            meta={"peggle_fever": True, "peggle_max_combo": 5},
+        )
+    ] == ["prism_fever"]
+
+    # showstopper_collector STILL locked because azul & tsuro have 0 wins so far!
+    assert "showstopper_collector" not in {
+        b["id"] for b in store.get_profile(qq)["badges"] if b["unlocked"]
+    }
+    assert [
+        b["id"] for b in store.record_result(qq, "星游", "azul", "win")
+    ] == ["streak_3"]
+    assert [
+        b["id"] for b in store.record_result(qq, "星游", "tsuro", "win")
+    ] == ["showstopper_collector"]
 
 
 def test_backwards_compatibility_with_v04_and_v05_stats_json(tmp_path: Path) -> None:
@@ -229,9 +371,11 @@ def test_backwards_compatibility_with_v04_and_v05_stats_json(tmp_path: Path) -> 
     assert profile["total_games"] == 4
     assert profile["total_wins"] == 3
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 28
-    assert len(profile["per_game"]) == 25
+    assert profile["total_badge_count"] == 34
+    assert len(profile["per_game"]) == 30
     assert profile["per_game"]["codenames_duet"]["played"] == 0
+    assert profile["per_game"]["tsuro"]["played"] == 0
+    assert profile["per_game"]["peggle"]["played"] == 0
 
     # Playing a new v0.7.0 co-op game preserves old badges and unlocks new ones cleanly
     newly = store.record_match("10001", "老玩家", "codenames_duet", "win")
@@ -292,7 +436,7 @@ def test_qq_summary_formatting_for_empty_and_active_profiles(tmp_path: Path) -> 
     store = PlayerStatsStore(tmp_path)
     empty_summary = store.format_qq_summary("10001", display_name="阿星")
     assert "阿星" in empty_summary
-    assert "0 / 28" in empty_summary
+    assert "0 / 34" in empty_summary
 
     store.record_match("10001", "阿星", "gomoku", "win")
     store.record_match("10001", "阿星", "codenames_duet", "win")

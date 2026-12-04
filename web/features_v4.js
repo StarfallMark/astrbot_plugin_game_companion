@@ -291,6 +291,24 @@
       } else if (type === "truth_or_dare") {
         tier = "victory";
         headline = "真心相印 · 圆满收场！";
+      } else if (["laser_chess", "azul", "chain_reaction", "tsuro", "peggle"].includes(type)) {
+        const winTitles = {
+          laser_chess: "星芒折光 · 绝杀法老！",
+          azul: "琉璃花窗 · 桂冠落成！",
+          chain_reaction: "量子链爆 · 全盘同化！",
+          tsuro: "星河航道 · 领航群星！",
+          peggle: "星辉弹珠 · 狂热封王！",
+        };
+        if (game.draw || game.winner === "draw") {
+          tier = "draw";
+          headline = "旗鼓相当 · 精彩平局";
+        } else if (game.winner === "human") {
+          tier = "victory";
+          headline = winTitles[type] || "精彩绝伦 · 赢得对局！";
+        } else {
+          tier = "defeat";
+          headline = "精彩交锋 · 下局再战";
+        }
       } else if (["hanabi", "bomb_defusal", "boss_raid", "coop_minesweeper", "codenames_duet", "the_mind"].includes(type)) {
         const won = Boolean(game.coop_won || game.winner === "team" || game.winner === "human");
         tier = won ? "victory" : "defeat";
@@ -320,13 +338,17 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo
-      if (["gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess", "ludo"].includes(type)) {
-        const srcCanvas = type === "draw_guess"
-          ? document.getElementById("drawCanvas")
-          : type === "ludo"
-          ? document.getElementById("ludoCanvas")
-          : document.getElementById("board");
+      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo + 4 v9 Canvas flagships
+      if (["gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess", "ludo", "laser_chess", "chain_reaction", "tsuro", "peggle"].includes(type)) {
+        const canvasMap = {
+          draw_guess: "drawCanvas",
+          ludo: "ludoCanvas",
+          laser_chess: "lcCanvas",
+          chain_reaction: "crCanvas",
+          tsuro: "tsCanvas",
+          peggle: "pgCanvas",
+        };
+        const srcCanvas = document.getElementById(canvasMap[type] || "board");
         if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
           const pad = 22;
           const availW = boxW - pad * 2;
@@ -682,6 +704,59 @@
         ctx.fillStyle = textMuted;
         ctx.font = '700 21px "PingFang SC", sans-serif';
         ctx.fillText(`已联络特工 ${game.agents_found ?? 0}/${game.agents_total ?? 8} · 剩余 ${game.turns_left ?? 0}/${game.max_turns ?? 9} 回合`, boxX + boxW / 2, boxY + 392);
+      } else if (type === "azul") {
+        // Twin 5x5 Cathedral Stained-Glass Wall Miniatures
+        const azHex = {
+          emerald: "#10b981",
+          amber: "#f59e0b",
+          sapphire: "#0ea5e9",
+          ruby: "#f43f5e",
+          amethyst: "#a855f7",
+        };
+        const azSym = { emerald: "◆", amber: "☀", sapphire: "≈", ruby: "❀", amethyst: "★" };
+        const azOrder = ["emerald", "amber", "sapphire", "ruby", "amethyst"];
+        const pattern = Array.isArray(game.wall_pattern) ? game.wall_pattern : null;
+        const gridSz = 230;
+        const gap = 52;
+        const startX = boxX + (boxW - (gridSz * 2 + gap)) / 2;
+        const startY = boxY + 94;
+        const drawWall = (playerData, gx, title) => {
+          ctx.fillStyle = textMain;
+          ctx.font = '800 21px "PingFang SC", "Microsoft YaHei", sans-serif';
+          ctx.fillText(title, gx + gridSz / 2, startY - 30);
+          host.roundedRectPath(ctx, gx - 8, startY - 8, gridSz + 16, gridSz + 16, 14);
+          ctx.fillStyle = isLight ? "#e5efe9" : "#0b1822";
+          ctx.fill();
+          ctx.strokeStyle = isLight ? "rgba(154,98,8,0.32)" : "rgba(240,185,91,0.42)";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          const cSz = gridSz / 5;
+          for (let r = 0; r < 5; r += 1) {
+            for (let c = 0; c < 5; c += 1) {
+              const color = pattern?.[r]?.[c] || azOrder[(c - r + 5) % 5];
+              const placed = Boolean(playerData?.wall?.[r]?.[c]);
+              const tx = gx + c * cSz + 3;
+              const ty = startY + r * cSz + 3;
+              const tw = cSz - 6;
+              host.roundedRectPath(ctx, tx, ty, tw, tw, 6);
+              ctx.fillStyle = placed ? (azHex[color] || "#22c58b") : (isLight ? "rgba(25,72,55,0.10)" : "rgba(255,255,255,0.06)");
+              ctx.fill();
+              ctx.fillStyle = placed ? (color === "amber" ? "#291400" : "#ffffff") : (isLight ? "rgba(25,72,55,0.35)" : "rgba(255,255,255,0.22)");
+              ctx.font = '800 18px "PingFang SC", sans-serif';
+              ctx.fillText(azSym[color] || "◆", tx + tw / 2, ty + tw / 2 + 1);
+            }
+          }
+        };
+        const bName = host.botName ? host.botName() : "Bot";
+        drawWall(game.human, startX, `你的花窗 · ${game.human?.score ?? 0} 分`);
+        drawWall(game.bot, startX + gridSz + gap, `${bName.slice(0, 6)} 花窗 · ${game.bot?.score ?? 0} 分`);
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 19px "PingFang SC", sans-serif';
+        ctx.fillText(
+          `第 ${game.round_number ?? 1} 轮收官 · 满行 ${game.human_completed_rows ?? 0} · 满列 ${game.human_completed_cols ?? 0} · 同色 ${game.human_completed_colors ?? 0}`,
+          boxX + boxW / 2,
+          startY + gridSz + 46,
+        );
       } else if (type === "the_mind") {
         const cx = boxX + boxW / 2;
         const cy = boxY + 178;
@@ -877,7 +952,7 @@
       ctx.textAlign = "center";
       ctx.fillStyle = textMuted;
       ctx.font = '600 15px "JetBrains Mono", monospace';
-      ctx.fillText("AstrBot Game Companion · v0.7.0", W / 2, H - 62);
+      ctx.fillText("AstrBot Game Companion · v0.9.0", W / 2, H - 62);
 
       // Restore replay scrub position if needed
       if (wasScrubbed) {
@@ -969,7 +1044,7 @@
         const strong = document.createElement("strong");
         strong.textContent = "绑定 QQ 身份后解锁个人战绩墙";
         const p = document.createElement("p");
-        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 25 款游戏的胜率、最高连胜并解锁 28 枚专属成就徽章！";
+        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 30 款游戏的胜率、最高连胜并解锁 34 枚专属成就徽章！";
         empty.append(icon, strong, p);
         body.appendChild(empty);
         host.icons();
@@ -986,7 +1061,7 @@
         { label: "累计对局", value: `${p.total_games ?? 0} 局`, cls: "" },
         { label: "综合胜率", value: `${Math.round(Number(p.win_rate || 0))}%`, cls: "accent" },
         { label: "最高连胜", value: `${p.best_win_streak ?? 0} 连胜`, cls: "gold" },
-        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 28}`, cls: "gold" },
+        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 34}`, cls: "gold" },
       ].forEach((item) => {
         const card = document.createElement("div");
         card.className = `profile-kpi ${item.cls}`;
@@ -999,8 +1074,8 @@
       });
       body.appendChild(kpis);
 
-      // Per-Game Breakdown (all 25 games)
-      const totalCatalog = Object.keys(p.per_game || {}).length || 25;
+      // Per-Game Breakdown (all 30 games)
+      const totalCatalog = Object.keys(p.per_game || {}).length || 30;
       const gamesSec = document.createElement("section");
       gamesSec.className = "profile-section";
       const gamesHead = document.createElement("div");

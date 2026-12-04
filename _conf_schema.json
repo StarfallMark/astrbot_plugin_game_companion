@@ -642,6 +642,80 @@
       }
     }
   },
+  "laser_chess": {
+    "description": "星镜折射",
+    "type": "object",
+    "hint": "8×10 光学激光折射棋：移动或旋转镜面棋子，每回合自动发射激光折射奇袭敌方核心（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星镜折射",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "azul": {
+    "description": "琉璃花窗",
+    "type": "object",
+    "hint": "1v1 教堂琉璃花窗选料镶嵌：从 5 座工坊或中央展台拿取同色花砖，连片得分与满行/满列/满色终局加分（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用琉璃花窗",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "chain_reaction": {
+    "description": "量子链爆",
+    "type": "object",
+    "hint": "6×9 能量球临界连锁爆破：角落 2 球、边格 3 球、中格 4 球即引爆并同化邻格，一击触发多波多米诺清屏（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用量子链爆",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "tsuro": {
+    "description": "星河航道",
+    "type": "object",
+    "hint": "6×6 星轨路径编织对战：从 3 张手牌旋转铺设丝滑贝塞尔星轨引导飞船航行，守住航道或诱敌出界获胜（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星河航道",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "peggle": {
+    "description": "星辉弹珠",
+    "type": "object",
+    "hint": "1v1 确定性 2D 物理星辉弹珠台：三张星座星图、棱镜双倍、新星爆破、能量桶回充与星辉狂热加倍（零常规 LLM Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星辉弹珠",
+        "type": "bool",
+        "default": true
+      },
+      "default_board": {
+        "description": "默认星辉星图",
+        "type": "string",
+        "default": "random",
+        "options": ["random", "star_sanctuary", "jade_rings", "neon_galaxy"],
+        "labels": ["随机星图", "星穹圣殿", "翠影双环", "霓虹银河"],
+        "hint": "random 为每局随机抽取星座星图；玩家也可在开局前自行点选星图。"
+      },
+      "shots_per_side": {
+        "description": "每方初始弹珠数",
+        "type": "int",
+        "default": 10,
+        "hint": "范围 6-15；底槽接球最多可额外回充 3 发，新一局生效。"
+      }
+    }
+  },
   "decision": {
     "description": "决策模型加速（Jev / gemini-decision-1）",
     "type": "object",

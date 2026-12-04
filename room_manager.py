@@ -8,10 +8,12 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 
+from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
+from .chain_reaction import ChainReactionGame
 from .codenames_duet import CodenamesDuetGame
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import YELLOW as CONNECT4_YELLOW
@@ -23,6 +25,7 @@ from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK, WHITE, Difficulty, GomokuGame
 from .hanabi import SUIT_LABELS as _HANABI_COLOR_LABELS
 from .hanabi import HanabiGame
+from .laser_chess import LaserChessGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
 from .ludo import LudoGame
@@ -41,6 +44,9 @@ from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
+from .peggle import CONSTELLATION_IDS as PEGGLE_CONSTELLATION_IDS
+from .peggle import CONSTELLATION_NAMES as PEGGLE_CONSTELLATION_NAMES
+from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
 from .the_mind import TheMindGame
@@ -53,6 +59,7 @@ from .truth_or_dare import (
     TruthOrDareGame,
     normalize_tier as normalize_tod_tier,
 )
+from .tsuro import TsuroGame
 from .turtle_soup import (
     SoupContentLevel,
     SoupPuzzle,
@@ -72,6 +79,14 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 RoomCallback = Callable[[str, GameRoom, dict[str, Any]], Awaitable[None]]
+
+SHOWSTOPPER_V9_GAMES: tuple[GameType, ...] = (
+    "laser_chess",
+    "azul",
+    "chain_reaction",
+    "tsuro",
+    "peggle",
+)
 
 SUPPORTED_GAMES: tuple[GameType, ...] = (
     "gomoku",
@@ -95,6 +110,7 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     "coop_minesweeper",
     "codenames_duet",
     "the_mind",
+    *SHOWSTOPPER_V9_GAMES,
     "turtle_soup",
     "pig_dice",
     "draw_guess",
@@ -109,6 +125,31 @@ COOP_V7_GAMES = (
     CodenamesDuetGame,
     TheMindGame,
 )
+
+SHOWSTOPPER_V9_GAME_CLASSES = (
+    LaserChessGame,
+    AzulGame,
+    ChainReactionGame,
+    TsuroGame,
+    PeggleGame,
+)
+
+_LASER_PIECE_LABELS: dict[str, str] = {
+    "pharaoh": "法老核心",
+    "anubis": "护盾方尖碑",
+    "pyramid": "单面棱镜",
+    "scarab": "双面晶镜",
+    "sphinx": "激光塔",
+}
+
+_PEGGLE_BOARD_ALIASES: dict[str, str] = {
+    "": "",
+    "random": "",
+    "随机": "",
+    "随机星图": "",
+    **{cid: cid for cid in PEGGLE_CONSTELLATION_IDS},
+    **{name: cid for cid, name in PEGGLE_CONSTELLATION_NAMES.items()},
+}
 
 
 class RoomManager:
@@ -148,6 +189,8 @@ class RoomManager:
         bomb_defusal_time_limit_seconds: int = 300,
         codenames_duet_max_turns: int = 9,
         the_mind_max_level: int = 6,
+        peggle_default_board: str = "random",
+        peggle_shots_per_side: int = 10,
         enabled_games: Mapping[GameType, bool] | None = None,
         xiangqi_engine: PikafishService | None = None,
         event_callback: RoomCallback | None = None,
@@ -193,6 +236,10 @@ class RoomManager:
             6, min(int(codenames_duet_max_turns), 15)
         )
         self.the_mind_max_level = max(4, min(int(the_mind_max_level), 10))
+        self.peggle_default_board = self._normalize_peggle_board(
+            peggle_default_board, fallback=""
+        )
+        self.peggle_shots_per_side = max(6, min(int(peggle_shots_per_side), 15))
         configured_games = enabled_games or {}
         self.enabled_games: dict[GameType, bool] = {
             game_type: bool(configured_games.get(game_type, True))
@@ -448,7 +495,12 @@ class RoomManager:
         return bool(room.player_token and room.player_token == visitor_token)
 
     async def claim_and_start(
-        self, room: GameRoom, visitor_token: str, side: str
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        side: str,
+        *,
+        board_id: str = "",
     ) -> None:
         """Claim a normal room's empty player seat and start the first game."""
         self.require_game_enabled(room.game_type)
@@ -513,7 +565,7 @@ class RoomManager:
                 room.touch()
                 start_required = True
         if start_required:
-            await self.start_game(room, visitor_token, side)
+            await self.start_game(room, visitor_token, side, board_id=board_id)
         else:
             await self._emit("seats_changed", room, {"joined": visitor.number})
 
@@ -703,7 +755,14 @@ class RoomManager:
             room.touch()
         await self._emit("player_confirmed", room, {})
 
-    async def start_game(self, room: GameRoom, visitor_token: str, side: str) -> None:
+    async def start_game(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        side: str,
+        *,
+        board_id: str = "",
+    ) -> None:
         """Start a game after a seat has been assigned."""
         self.require_game_enabled(room.game_type)
         async with room.lock:
@@ -918,6 +977,40 @@ class RoomManager:
                     max_level=self.the_mind_max_level,
                 )
                 side_label = ""
+            elif room.game_type == "laser_chess":
+                room.game = LaserChessGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "azul":
+                room.game = AzulGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "chain_reaction":
+                room.game = ChainReactionGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "tsuro":
+                room.game = TsuroGame(
+                    difficulty=room.difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif room.game_type == "peggle":
+                chosen_board = self._resolve_peggle_board(board_id, side)
+                room.game = PeggleGame(
+                    difficulty=room.difficulty,
+                    board_id=chosen_board,
+                    first_actor="human",
+                    human_shots=self.peggle_shots_per_side,
+                    bot_shots=self.peggle_shots_per_side,
+                )
+                side_label = ""
             elif room.game_type == "pig_dice":
                 room.game = PigDiceGame(
                     difficulty=room.difficulty,
@@ -1069,6 +1162,32 @@ class RoomManager:
                     f"新一局心灵感应开始！共 {room.game.max_level} 关（第 1 关每人 1 张牌），"
                     "不报具体数字，凭默契由小到大共同出牌吧！",
                 )
+            elif isinstance(room.game, LaserChessGame):
+                room.add_message(
+                    "system",
+                    "新一局星镜折射开始！你执翡翠阵营先手，移动或旋转镜面后激光塔将自动开火，击毁对方核心获胜。",
+                )
+            elif isinstance(room.game, AzulGame):
+                room.add_message(
+                    "system",
+                    "新一局琉璃花窗开始！请从 5 座工坊或中央展台挑选同色琉璃放入备料槽，率先完成整行触发终局计分。",
+                )
+            elif isinstance(room.game, ChainReactionGame):
+                room.add_message(
+                    "system",
+                    "新一局量子链爆开始！在空格或己方格充能，达到临界值即引发连锁引爆并同化邻格能量球。",
+                )
+            elif isinstance(room.game, TsuroGame):
+                room.add_message(
+                    "system",
+                    "新一局星河航道开始！从手牌选择并旋转星轨板块铺设在飞船前方，守住航道或诱敌出界获胜。",
+                )
+            elif isinstance(room.game, PeggleGame):
+                room.add_message(
+                    "system",
+                    f"新一局星辉弹珠开始！当前星图「{room.game.board_name}」（共 {room.game.total_cores} 颗星核），"
+                    f"每方 {room.game.human_shots} 发弹珠，拖动瞄准线发射吧！",
+                )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -1144,6 +1263,7 @@ class RoomManager:
                     CustomBoardGame,
                     TruthOrDareGame,
                     *COOP_V7_GAMES,
+                    *SHOWSTOPPER_V9_GAME_CLASSES,
                 ),
             ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
@@ -1952,25 +2072,43 @@ class RoomManager:
                 payload["event"] = b_ev
                 payload["bot_events"] = [b_ev]
                 if b_ev.get("prompt"):
+                    b_prompt = b_ev.get("prompt")
                     prompt_events.append(
                         {
                             "actor": "bot",
-                            "cell": b_ev.get("prompt"),
+                            "cell": b_prompt,
                             "event_id": game.event_id,
                         }
                     )
+                    if isinstance(b_prompt, Mapping):
+                        cell_no = int(b_prompt.get("index", b_ev.get("final_pos", 0))) + 1
+                        p_title = str(b_prompt.get("title") or "互动格")[:24]
+                        p_text = str(b_prompt.get("text") or "")[:120]
+                        room.add_message(
+                            "system",
+                            f"{room.bot_name} 踩中第 {cell_no} 格互动「{p_title}」：{p_text}",
+                        )
                 payload["prompt_events"] = prompt_events
             else:
                 event = game.roll("human")
                 payload["event"] = event
                 if event.get("prompt"):
+                    h_prompt = event.get("prompt")
                     prompt_events.append(
                         {
                             "actor": "human",
-                            "cell": event.get("prompt"),
+                            "cell": h_prompt,
                             "event_id": game.event_id,
                         }
                     )
+                    if isinstance(h_prompt, Mapping):
+                        cell_no = int(h_prompt.get("index", event.get("final_pos", 0))) + 1
+                        p_title = str(h_prompt.get("title") or "互动格")[:24]
+                        p_text = str(h_prompt.get("text") or "")[:120]
+                        room.add_message(
+                            "system",
+                            f"你踩中第 {cell_no} 格互动「{p_title}」：{p_text}（轮到你在聊天室互动）",
+                        )
                 payload["bot_events"] = []
                 payload["prompt_events"] = prompt_events
             payload["turn_phase"] = game.turn_phase
@@ -2661,6 +2799,453 @@ class RoomManager:
             await self._finish_game(room)
         return {"action": normalized, "result": res}
 
+    @staticmethod
+    def _require_strict_int(value: Any, label: str) -> int:
+        if isinstance(value, bool) or not isinstance(value, int):
+            if isinstance(value, str) and value.strip().lstrip("+-").isdigit():
+                return int(value.strip())
+            raise ValueError(f"{label}必须是整数")
+        return value
+
+    @staticmethod
+    def _log_laser_chess_milestone(
+        room: GameRoom, event: dict[str, Any], *, actor: str
+    ) -> None:
+        destroyed = event.get("destroyed")
+        if not isinstance(destroyed, Mapping):
+            return
+        who = "玩家" if actor == "human" else room.bot_name
+        target_owner = str(destroyed.get("owner") or "")
+        owner_zh = "己方" if target_owner == actor else "对方"
+        piece_zh = _LASER_PIECE_LABELS.get(
+            str(destroyed.get("piece_type") or ""), "棋子"
+        )
+        laser = event.get("laser")
+        bounces = int(laser.get("bounce_count") or 0) if isinstance(laser, Mapping) else 0
+        ray_txt = f"经 {bounces} 次折射" if bounces > 0 else "直射"
+        room.add_message(
+            "system", f"{who}激光{ray_txt}击毁了{owner_zh}{piece_zh}！"
+        )
+
+    async def player_laser_chess_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        from_r: int | None = None,
+        from_c: int | None = None,
+        to_r: int | None = None,
+        to_c: int | None = None,
+    ) -> dict[str, Any]:
+        """Apply one Human Laser Mirror Chess action and run Bot's reply off-loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"move", "rotate_cw", "rotate_ccw", "resign"}:
+            raise ValueError(
+                "星镜折射操作只能是 move、rotate_cw、rotate_ccw 或 resign"
+            )
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, LaserChessGame):
+                raise ValueError("当前没有正在进行的星镜折射")
+            game = room.game
+            bot_event: dict[str, Any] | None = None
+            if normalized == "resign":
+                event = game.resign_human()
+                room.add_message("system", "玩家选择认输，本局星镜折射结束。")
+            else:
+                if from_r is None or from_c is None:
+                    raise ValueError("星镜折射操作需要提供 from_r 和 from_c")
+                fr = self._require_strict_int(from_r, "棋子行坐标")
+                fc = self._require_strict_int(from_c, "棋子列坐标")
+                tr = (
+                    self._require_strict_int(to_r, "目标行坐标")
+                    if to_r is not None
+                    else None
+                )
+                tc = (
+                    self._require_strict_int(to_c, "目标列坐标")
+                    if to_c is not None
+                    else None
+                )
+                event = game.apply_move(
+                    "human",
+                    from_r=fr,
+                    from_c=fc,
+                    action=normalized,  # type: ignore[arg-type]
+                    to_r=tr,
+                    to_c=tc,
+                )
+                self._log_laser_chess_milestone(room, event, actor="human")
+                if not game.finished and game.turn == "bot":
+                    bot_choice = await asyncio.to_thread(game.choose_bot_action)
+                    bot_event = game.apply_move(
+                        "bot",
+                        from_r=int(bot_choice["from_r"]),
+                        from_c=int(bot_choice["from_c"]),
+                        action=bot_choice["action"],
+                        to_r=bot_choice.get("to_r"),
+                        to_c=bot_choice.get("to_c"),
+                    )
+                    self._log_laser_chess_milestone(room, bot_event, actor="bot")
+            room.touch()
+            finished = game.finished
+            payload: dict[str, Any] = {
+                "action": normalized,
+                "event": event,
+                "bot_event": bot_event,
+                "finished": finished,
+            }
+        await self._emit("laser_chess_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    @staticmethod
+    def _log_azul_round_milestone(
+        room: GameRoom, game: AzulGame, event: dict[str, Any]
+    ) -> None:
+        if not event.get("round_ended"):
+            return
+        tiling = event.get("tiling_events") or []
+        highlights: list[str] = []
+        for item in tiling:
+            if not isinstance(item, Mapping):
+                continue
+            who = "玩家" if item.get("actor") == "human" else room.bot_name
+            if item.get("completed_row"):
+                highlights.append(f"{who}完成整行花窗")
+            elif item.get("completed_col"):
+                highlights.append(f"{who}完成整列花窗")
+            elif item.get("completed_color"):
+                highlights.append(f"{who}集齐满色琉璃")
+        extra = f"（{'、'.join(highlights[:3])}）" if highlights else ""
+        round_no = int(event.get("round_number") or game.round_number)
+        if event.get("endgame_bonuses"):
+            room.add_message(
+                "system",
+                f"第 {round_no} 轮终局计分完成{extra}：玩家 {game.human.score} 分 · {room.bot_name} {game.bot.score} 分。",
+            )
+        else:
+            room.add_message(
+                "system",
+                f"第 {round_no} 轮花窗镶嵌结算{extra}：玩家 {game.human.score} 分 · {room.bot_name} {game.bot.score} 分。",
+            )
+
+    async def player_azul_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        source: str = "",
+        factory_index: int | None = None,
+        color: str = "",
+        target_row: int = 0,
+    ) -> dict[str, Any]:
+        """Apply one Human Azul draft/resign and loop Bot's replies off-loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"draft", "resign"}:
+            raise ValueError("琉璃花窗操作只能是 draft 或 resign")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, AzulGame):
+                raise ValueError("当前没有正在进行的琉璃花窗")
+            game = room.game
+            bot_events: list[dict[str, Any]] = []
+            any_round_ended = False
+            if normalized == "resign":
+                event = game.resign_human()
+                room.add_message("system", "玩家选择认输，本局琉璃花窗结束。")
+            else:
+                norm_source = str(source or "").strip().lower()
+                norm_color = str(color or "").strip().lower()
+                f_idx = (
+                    self._require_strict_int(factory_index, "工坊编号")
+                    if factory_index is not None
+                    else None
+                )
+                t_row = self._require_strict_int(target_row, "目标行")
+                event = game.draft(
+                    "human",
+                    source=norm_source,  # type: ignore[arg-type]
+                    factory_index=f_idx,
+                    color=norm_color,  # type: ignore[arg-type]
+                    target_row=t_row,
+                )
+                if event.get("round_ended"):
+                    any_round_ended = True
+                    self._log_azul_round_milestone(room, game, event)
+                steps = 0
+                while not game.finished and game.turn == "bot" and steps < 32:
+                    steps += 1
+                    bot_choice = await asyncio.to_thread(game.choose_bot_action)
+                    b_ev = game.draft(
+                        "bot",
+                        source=bot_choice["source"],
+                        factory_index=bot_choice.get("factory_index"),
+                        color=bot_choice["color"],
+                        target_row=int(bot_choice["target_row"]),
+                    )
+                    bot_events.append(b_ev)
+                    if b_ev.get("round_ended"):
+                        any_round_ended = True
+                        self._log_azul_round_milestone(room, game, b_ev)
+            room.touch()
+            finished = game.finished
+            payload: dict[str, Any] = {
+                "action": normalized,
+                "event": event,
+                "bot_events": bot_events,
+                "bot_event": bot_events[-1] if bot_events else None,
+                "round_ended": any_round_ended,
+                "finished": finished,
+            }
+        await self._emit("azul_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    @staticmethod
+    def _log_chain_reaction_milestone(
+        room: GameRoom, event: dict[str, Any], *, actor: str
+    ) -> None:
+        explosions = int(event.get("total_explosions") or 0)
+        if explosions < 4:
+            return
+        who = "玩家" if actor == "human" else room.bot_name
+        waves = int(event.get("cascade_waves") or 0)
+        assimilated = int(event.get("assimilated_count") or 0)
+        prefix = "超级连锁爆发！" if explosions >= 6 else "连锁引爆！"
+        room.add_message(
+            "system",
+            f"{prefix}{who}触发 {explosions} 次量子链爆（{waves} 波，同化 {assimilated} 格）！",
+        )
+
+    async def player_chain_reaction_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        r: int | None = None,
+        c: int | None = None,
+    ) -> dict[str, Any]:
+        """Apply one Human Chain Reaction placement/resign and run Bot off-loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"place", "resign"}:
+            raise ValueError("量子链爆操作只能是 place 或 resign")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(
+                room.game, ChainReactionGame
+            ):
+                raise ValueError("当前没有正在进行的量子链爆")
+            game = room.game
+            bot_event: dict[str, Any] | None = None
+            if normalized == "resign":
+                event = game.resign_human()
+                room.add_message("system", "玩家选择认输，本局量子链爆结束。")
+            else:
+                if r is None or c is None:
+                    raise ValueError("量子链爆充能需要提供 r 和 c")
+                rr = self._require_strict_int(r, "行坐标")
+                cc = self._require_strict_int(c, "列坐标")
+                event = game.place("human", rr, cc)
+                self._log_chain_reaction_milestone(room, event, actor="human")
+                if not game.finished and game.turn == "bot":
+                    bot_choice = await asyncio.to_thread(game.choose_bot_action)
+                    bot_event = game.place(
+                        "bot", int(bot_choice["r"]), int(bot_choice["c"])
+                    )
+                    self._log_chain_reaction_milestone(room, bot_event, actor="bot")
+            room.touch()
+            finished = game.finished
+            payload: dict[str, Any] = {
+                "action": normalized,
+                "event": event,
+                "bot_event": bot_event,
+                "finished": finished,
+            }
+        await self._emit("chain_reaction_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    @staticmethod
+    def _log_tsuro_milestone(room: GameRoom, event: dict[str, Any]) -> None:
+        ships_after = event.get("ships_after")
+        if not isinstance(ships_after, Mapping):
+            return
+        h_ship = ships_after.get("human") or {}
+        b_ship = ships_after.get("bot") or {}
+        h_alive = bool(h_ship.get("alive", True))
+        b_alive = bool(b_ship.get("alive", True))
+        if h_alive and b_alive:
+            return
+        h_reason = str(h_ship.get("elim_reason") or "")
+        b_reason = str(b_ship.get("elim_reason") or "")
+        if h_reason == "collision" or b_reason == "collision":
+            room.add_message("system", "星轨交汇！双方飞船正面相撞！")
+        elif not h_alive and not b_alive:
+            room.add_message("system", "双方飞船同时驶离星域边界，按总航程决胜！")
+        elif not b_alive:
+            room.add_message(
+                "system",
+                f"{room.bot_name} 的飞船驶出星域边界，玩家成功守住星河航道！",
+            )
+        elif not h_alive:
+            room.add_message("system", "玩家飞船偏离星域边界出局！")
+
+    async def player_tsuro_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        hand_index: int | None = None,
+        rotation: int = 0,
+    ) -> dict[str, Any]:
+        """Apply one Human Tsuro tile placement/resign and run Bot off-loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"place", "resign"}:
+            raise ValueError("星河航道操作只能是 place 或 resign")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, TsuroGame):
+                raise ValueError("当前没有正在进行的星河航道")
+            game = room.game
+            bot_events: list[dict[str, Any]] = []
+            if normalized == "resign":
+                event = game.resign_human()
+                room.add_message("system", "玩家选择认输，本局星河航道结束。")
+            else:
+                if hand_index is None:
+                    raise ValueError("放置星轨需要提供 hand_index")
+                h_idx = self._require_strict_int(hand_index, "手牌编号")
+                rot = self._require_strict_int(rotation, "旋转角度")
+                event = game.place_tile("human", h_idx, rot)
+                self._log_tsuro_milestone(room, event)
+                steps = 0
+                while not game.finished and game.turn == "bot" and steps < 16:
+                    steps += 1
+                    bot_choice = await asyncio.to_thread(game.choose_bot_action)
+                    b_ev = game.place_tile(
+                        "bot",
+                        int(bot_choice["hand_index"]),
+                        int(bot_choice["rotation"]),
+                    )
+                    bot_events.append(b_ev)
+                    self._log_tsuro_milestone(room, b_ev)
+            room.touch()
+            finished = game.finished
+            payload: dict[str, Any] = {
+                "action": normalized,
+                "event": event,
+                "bot_events": bot_events,
+                "bot_event": bot_events[-1] if bot_events else None,
+                "finished": finished,
+            }
+        await self._emit("tsuro_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
+    @staticmethod
+    def _log_peggle_milestone(
+        room: GameRoom, event: dict[str, Any], *, actor: str
+    ) -> None:
+        who = "玩家" if actor == "human" else room.bot_name
+        combo = int(event.get("combo") or 0)
+        shot_score = int(event.get("shot_score") or 0)
+        fever = bool(event.get("fever_triggered"))
+        caught = bool(event.get("bucket_caught"))
+        refunded = bool(event.get("shot_refunded"))
+        if fever:
+            catch_note = (
+                "并落入能量桶 +500 分回充 +1 发！"
+                if caught and refunded
+                else "并落入能量桶 +500 分！"
+                if caught
+                else "！"
+            )
+            room.add_message(
+                "system",
+                f"星辉狂热！{who}单发 {combo} 连击狂揽 {shot_score} 分{catch_note}",
+            )
+        elif caught:
+            refund_note = "并回充 +1 发弹珠" if refunded else ""
+            room.add_message(
+                "system",
+                f"能量桶接球！{who}获得 +500 奖励分{refund_note}（本发共 {shot_score} 分）。",
+            )
+        elif combo >= 6:
+            room.add_message(
+                "system",
+                f"{who}打出 {combo} 连击，本发斩获 {shot_score} 分！",
+            )
+
+    async def player_peggle_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        *,
+        angle_deg: float | None = None,
+    ) -> dict[str, Any]:
+        """Fire one Human Peggle orb (off-loop physics) and run Bot's shot loop."""
+        normalized = str(action or "").strip().lower()
+        if normalized not in {"fire", "resign"}:
+            raise ValueError("星辉弹珠操作只能是 fire 或 resign")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if visitor.token != room.player_token:
+                raise PermissionError("当前浏览器不在玩家席")
+            if room.status != "active" or not isinstance(room.game, PeggleGame):
+                raise ValueError("当前没有正在进行的星辉弹珠")
+            game = room.game
+            bot_events: list[dict[str, Any]] = []
+            if normalized == "resign":
+                event = game.resign_human()
+                room.add_message("system", "玩家选择认输，本局星辉弹珠结束。")
+            else:
+                if angle_deg is None or isinstance(angle_deg, bool):
+                    raise ValueError("发射弹珠需要提供有效的 angle_deg")
+                try:
+                    angle_val = float(angle_deg)
+                except (TypeError, ValueError):
+                    raise ValueError("发射角度必须是数字") from None
+                event = await asyncio.to_thread(game.fire, "human", angle_val)
+                self._log_peggle_milestone(room, event, actor="human")
+                steps = 0
+                while not game.finished and game.turn == "bot" and steps < 16:
+                    steps += 1
+                    bot_angle = await asyncio.to_thread(game.choose_bot_angle)
+                    b_ev = await asyncio.to_thread(game.fire, "bot", bot_angle)
+                    bot_events.append(b_ev)
+                    self._log_peggle_milestone(room, b_ev, actor="bot")
+            room.touch()
+            finished = game.finished
+            payload: dict[str, Any] = {
+                "action": normalized,
+                "event": event,
+                "bot_events": bot_events,
+                "bot_event": bot_events[-1] if bot_events else None,
+                "finished": finished,
+            }
+        await self._emit("peggle_changed", room, payload)
+        if finished:
+            await self._finish_game(room)
+        return payload
+
     async def player_blackjack_action(
         self, room: GameRoom, visitor_token: str, action: str
     ) -> None:
@@ -3090,6 +3675,39 @@ class RoomManager:
                     max_level=self.the_mind_max_level,
                 )
                 side_label = ""
+            elif isinstance(room.game, LaserChessGame):
+                room.game = LaserChessGame(
+                    difficulty=difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif isinstance(room.game, AzulGame):
+                room.game = AzulGame(
+                    difficulty=difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif isinstance(room.game, ChainReactionGame):
+                room.game = ChainReactionGame(
+                    difficulty=difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif isinstance(room.game, TsuroGame):
+                room.game = TsuroGame(
+                    difficulty=difficulty,
+                    first_actor="human",
+                )
+                side_label = ""
+            elif isinstance(room.game, PeggleGame):
+                room.game = PeggleGame(
+                    difficulty=difficulty,
+                    board_id=self.peggle_default_board,
+                    first_actor="human",
+                    human_shots=self.peggle_shots_per_side,
+                    bot_shots=self.peggle_shots_per_side,
+                )
+                side_label = ""
             elif isinstance(room.game, PigDiceGame):
                 room.game = PigDiceGame(
                     difficulty=difficulty,
@@ -3223,6 +3841,31 @@ class RoomManager:
                     "system",
                     f"新一局心灵感应开始！目标通关 {room.game.max_level} 关。",
                 )
+            elif isinstance(room.game, LaserChessGame):
+                room.add_message(
+                    "system",
+                    "新一局星镜折射开始！你执翡翠阵营先手，继续折射对决。",
+                )
+            elif isinstance(room.game, AzulGame):
+                room.add_message(
+                    "system",
+                    "新一局琉璃花窗开始！工坊已重新铺满琉璃花砖。",
+                )
+            elif isinstance(room.game, ChainReactionGame):
+                room.add_message(
+                    "system",
+                    "新一局量子链爆开始！请落子充能布局连锁阵势。",
+                )
+            elif isinstance(room.game, TsuroGame):
+                room.add_message(
+                    "system",
+                    "新一局星河航道开始！新星图与 3 张初始星轨已发牌。",
+                )
+            elif isinstance(room.game, PeggleGame):
+                room.add_message(
+                    "system",
+                    f"新一局星辉弹珠开始！新星图「{room.game.board_name}」，每方 {room.game.human_shots} 发弹珠。",
+                )
             elif isinstance(room.game, DrawGuessGame):
                 room.add_message(
                     "system",
@@ -3338,6 +3981,8 @@ class RoomManager:
             elif isinstance(room.game, TruthOrDareGame):
                 room.game.resign_human()
             elif isinstance(room.game, COOP_V7_GAMES):
+                room.game.resign_human()
+            elif isinstance(room.game, SHOWSTOPPER_V9_GAME_CLASSES):
                 room.game.resign_human()
             elif isinstance(room.game, DrawGuessGame):
                 room.game.timeout()
@@ -4009,6 +4654,7 @@ class RoomManager:
                         CustomBoardGame,
                         TruthOrDareGame,
                         *COOP_V7_GAMES,
+                        *SHOWSTOPPER_V9_GAME_CLASSES,
                     ),
                 ):
                     return
@@ -4557,6 +5203,7 @@ class RoomManager:
                     CustomBoardGame,
                     TruthOrDareGame,
                     *COOP_V7_GAMES,
+                    *SHOWSTOPPER_V9_GAME_CLASSES,
                 ),
             )
             and self._game_is_bot_turn(room.game)
@@ -4609,6 +5256,11 @@ class RoomManager:
             | CoopMinesweeperGame
             | CodenamesDuetGame
             | TheMindGame
+            | LaserChessGame
+            | AzulGame
+            | ChainReactionGame
+            | TsuroGame
+            | PeggleGame
             | TurtleSoupGame
             | PigDiceGame
             | DrawGuessGame
@@ -4631,6 +5283,7 @@ class RoomManager:
                 OldMaidGame,
                 CustomBoardGame,
                 TruthOrDareGame,
+                *SHOWSTOPPER_V9_GAME_CLASSES,
             ),
         ):
             return game.winner == "human"
@@ -4666,11 +5319,47 @@ class RoomManager:
             "coop_minesweeper": "协力扫雷",
             "codenames_duet": "双人代号",
             "the_mind": "心灵感应",
+            "laser_chess": "星镜折射",
+            "azul": "琉璃花窗",
+            "chain_reaction": "量子链爆",
+            "tsuro": "星河航道",
+            "peggle": "星辉弹珠",
             "turtle_soup": "海龟汤",
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",
             "blackjack": "二十一点",
         }[game_type]
+
+    @staticmethod
+    def _normalize_peggle_board(value: Any, *, fallback: str = "") -> str:
+        raw = str(value or "").strip()
+        if not raw:
+            return ""
+        mapped = _PEGGLE_BOARD_ALIASES.get(
+            raw, _PEGGLE_BOARD_ALIASES.get(raw.lower())
+        )
+        if mapped is not None:
+            return mapped
+        return fallback
+
+    def _resolve_peggle_board(self, board_id: Any, side: Any) -> str:
+        raw_board = str(board_id or "").strip()
+        if raw_board:
+            mapped = _PEGGLE_BOARD_ALIASES.get(
+                raw_board, _PEGGLE_BOARD_ALIASES.get(raw_board.lower())
+            )
+            if mapped is not None:
+                return mapped
+            # Pass unrecognized explicit board_id through so PeggleGame raises a crisp ValueError
+            return raw_board
+        raw_side = str(side or "").strip()
+        if raw_side:
+            mapped_side = _PEGGLE_BOARD_ALIASES.get(
+                raw_side, _PEGGLE_BOARD_ALIASES.get(raw_side.lower())
+            )
+            if mapped_side is not None:
+                return mapped_side
+        return self.peggle_default_board
 
     @staticmethod
     def _turtle_soup_game(room: GameRoom) -> TurtleSoupGame:

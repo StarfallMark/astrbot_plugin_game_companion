@@ -27,6 +27,8 @@ class GameRoomServer:
         "v5.css",
         "games_v7.js",
         "v7.css",
+        "games_v9.js",
+        "v9.css",
     }
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"
@@ -214,6 +216,26 @@ class GameRoomServer:
             "/api/room/{access_token}/the_mind/action",
             self._the_mind_action,
         )
+        app.router.add_post(
+            "/api/room/{access_token}/laser_chess/action",
+            self._laser_chess_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/azul/action",
+            self._azul_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/chain_reaction/action",
+            self._chain_reaction_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/tsuro/action",
+            self._tsuro_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/peggle/action",
+            self._peggle_action,
+        )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
             "/api/room/{access_token}/draw/strokes", self._draw_strokes
@@ -369,6 +391,7 @@ class GameRoomServer:
             room,
             visitor_token,
             str(payload.get("side") or "human_black"),
+            board_id=str(payload.get("board_id") or ""),
         )
         return self._response(
             {"room": self._room_snapshot(room, visitor_token)}
@@ -381,7 +404,10 @@ class GameRoomServer:
         visitor_token = str(payload.get("visitor_token") or "")
         await self.manager.require_visitor_identity(room, visitor_token)
         await self.manager.start_game(
-            room, visitor_token, str(payload.get("side") or "human_black")
+            room,
+            visitor_token,
+            str(payload.get("side") or "human_black"),
+            board_id=str(payload.get("board_id") or ""),
         )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
 
@@ -933,6 +959,97 @@ class GameRoomServer:
             visitor_token,
             str(payload.get("action") or ""),
             signal=str(payload.get("signal") or ""),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _laser_chess_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.player_laser_chess_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            from_r=payload.get("from_r"),
+            from_c=payload.get("from_c"),
+            to_r=payload.get("to_r"),
+            to_c=payload.get("to_c"),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _azul_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        target_row = payload.get("target_row")
+        result = await self.manager.player_azul_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            source=str(payload.get("source") or ""),
+            factory_index=payload.get("factory_index"),
+            color=str(payload.get("color") or ""),
+            target_row=0 if target_row is None else target_row,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _chain_reaction_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        r = payload.get("r")
+        if r is None:
+            r = payload.get("row")
+        c = payload.get("c")
+        if c is None:
+            c = payload.get("col")
+        result = await self.manager.player_chain_reaction_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            r=r,
+            c=c,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _tsuro_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        rotation = payload.get("rotation")
+        result = await self.manager.player_tsuro_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            hand_index=payload.get("hand_index"),
+            rotation=0 if rotation is None else rotation,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _peggle_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.player_peggle_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            angle_deg=payload.get("angle_deg"),
         )
         return self._response(
             {**(result or {}), "room": self._room_snapshot(room, visitor_token)}

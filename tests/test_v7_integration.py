@@ -171,9 +171,9 @@ async def _setup_room(
 
 
 def test_v7_registry_aliases_assets_and_lean_tool_schema() -> None:
-    assert PLUGIN_VERSION == "0.8.1"
-    assert len(SUPPORTED_GAMES) == 25
-    assert len(GAME_CATALOG) == 25
+    assert PLUGIN_VERSION == "0.9.0"
+    assert len(SUPPORTED_GAMES) == 30
+    assert len(GAME_CATALOG) == 30
     assert "games_v7.js" in GameRoomServer.ASSETS
     assert "v7.css" in GameRoomServer.ASSETS
 

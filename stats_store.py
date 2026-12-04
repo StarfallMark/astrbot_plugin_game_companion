@@ -45,6 +45,19 @@ ALL_GAME_TYPES: tuple[str, ...] = (
     "coop_minesweeper",
     "codenames_duet",
     "the_mind",
+    "laser_chess",
+    "azul",
+    "chain_reaction",
+    "tsuro",
+    "peggle",
+)
+
+SHOWSTOPPER_GAME_TYPES: tuple[str, ...] = (
+    "laser_chess",
+    "azul",
+    "chain_reaction",
+    "tsuro",
+    "peggle",
 )
 
 GAME_LABELS: dict[str, str] = {
@@ -73,6 +86,11 @@ GAME_LABELS: dict[str, str] = {
     "coop_minesweeper": "协力扫雷",
     "codenames_duet": "双人代号",
     "the_mind": "心灵感应",
+    "laser_chess": "星镜折射",
+    "azul": "琉璃花窗",
+    "chain_reaction": "量子链爆",
+    "tsuro": "星河航道",
+    "peggle": "星辉弹珠",
 }
 
 _VALID_OUTCOMES = frozenset({"win", "loss", "draw"})
@@ -354,6 +372,61 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
         tier="mythic",
         check=lambda rec, _flags: _game_wins(rec, "the_mind") >= 1,
     ),
+    # v0.9.0 Showstopper visual flagship badges (6)
+    BadgeDefinition(
+        id="laser_sniper",
+        name="星镜狙击手",
+        desc="在《星镜折射》中借助至少 3 次镜面折射击败对手核心",
+        icon="zap",
+        tier="gold",
+        check=lambda _rec, flags: "laser_sniper" in flags,
+    ),
+    BadgeDefinition(
+        id="stained_glass_master",
+        name="琉璃匠师",
+        desc="在《琉璃花窗》中获胜或单局完成至少 1 整行/整列满彩花窗",
+        icon="gem",
+        tier="gold",
+        check=lambda rec, flags: (
+            _game_wins(rec, "azul") >= 1 or "stained_glass_master" in flags
+        ),
+    ),
+    BadgeDefinition(
+        id="quantum_cascade",
+        name="量子链爆师",
+        desc="在《量子链爆》中单步引发 ≥ 6 次连锁引爆并获胜",
+        icon="atom",
+        tier="gold",
+        check=lambda _rec, flags: "quantum_cascade" in flags,
+    ),
+    BadgeDefinition(
+        id="starlight_navigator",
+        name="星河领航员",
+        desc="在《星河航道》中获胜或单局航行 ≥ 12 格星轨",
+        icon="orbit",
+        tier="silver",
+        check=lambda rec, flags: (
+            _game_wins(rec, "tsuro") >= 1 or "starlight_navigator" in flags
+        ),
+    ),
+    BadgeDefinition(
+        id="prism_fever",
+        name="星辉狂热者",
+        desc="在《星辉弹珠》中触发星辉狂热或单发连击 ≥ 8 颗符文钉珠并获胜",
+        icon="star",
+        tier="gold",
+        check=lambda _rec, flags: "prism_fever" in flags,
+    ),
+    BadgeDefinition(
+        id="showstopper_collector",
+        name="星穹典藏家",
+        desc="全部 5 款星穹视觉旗舰游戏均至少获胜 1 局",
+        icon="stars",
+        tier="mythic",
+        check=lambda rec, _flags: all(
+            _game_wins(rec, game_type) >= 1 for game_type in SHOWSTOPPER_GAME_TYPES
+        ),
+    ),
 )
 
 _BADGE_IDS = frozenset(item.id for item in BADGE_DEFINITIONS)
@@ -388,6 +461,49 @@ def _normalize_flags(
         for item in special_flags
         if str(item or "").strip()
     }
+
+
+def _extract_meta_flags(
+    game_type: str,
+    outcome: str,
+    meta: Mapping[str, Any] | None,
+) -> set[str]:
+    """Translate optional structured per-match ``meta`` metrics into achievement flags."""
+    if not isinstance(meta, Mapping):
+        return set()
+    derived: set[str] = set()
+    if (
+        game_type == "laser_chess"
+        and outcome == "win"
+        and _safe_int(meta.get("laser_kill_bounces")) >= 3
+    ):
+        derived.add("laser_sniper")
+    if (
+        game_type == "azul"
+        and _safe_int(meta.get("azul_completed_lines")) >= 1
+    ):
+        derived.add("stained_glass_master")
+    if (
+        game_type == "chain_reaction"
+        and outcome == "win"
+        and _safe_int(meta.get("chain_max_cascade")) >= 6
+    ):
+        derived.add("quantum_cascade")
+    if (
+        game_type == "tsuro"
+        and _safe_int(meta.get("tsuro_distance")) >= 12
+    ):
+        derived.add("starlight_navigator")
+    if (
+        game_type == "peggle"
+        and outcome == "win"
+        and (
+            bool(meta.get("peggle_fever"))
+            or _safe_int(meta.get("peggle_max_combo")) >= 8
+        )
+    ):
+        derived.add("prism_fever")
+    return derived
 
 
 def _empty_game_stats() -> dict[str, Any]:
@@ -448,6 +564,7 @@ class PlayerStatsStore:
         outcome: str,
         *,
         special_flags: Iterable[str] | Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
         now: float | None = None,
     ) -> list[dict[str, Any]]:
         """Record one completed match for a bound QQ and return newly unlocked badges.
@@ -469,6 +586,7 @@ class PlayerStatsStore:
         current = time.time() if now is None else float(now)
         cleaned_name = str(display_name or "").strip()[:40]
         flags = _normalize_flags(special_flags)
+        flags |= _extract_meta_flags(normalized_game, normalized_outcome, meta)
 
         with self._lock:
             record = self._players.get(normalized_qq)
@@ -543,6 +661,28 @@ class PlayerStatsStore:
             self._evict_overflow()
             self._save()
             return newly_unlocked
+
+    def record_result(
+        self,
+        qq: Any,
+        display_name: str,
+        game_type: str,
+        outcome: str,
+        *,
+        special_flags: Iterable[str] | Mapping[str, Any] | None = None,
+        meta: Mapping[str, Any] | None = None,
+        now: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """Alias for ``record_match(...)`` accepting optional structured ``meta``."""
+        return self.record_match(
+            qq,
+            display_name,
+            game_type,
+            outcome,
+            special_flags=special_flags,
+            meta=meta,
+            now=now,
+        )
 
     def get_profile(self, qq: Any, *, display_name: str = "") -> dict[str, Any]:
         """Return a JSON-ready career profile without exposing raw QQ numbers."""

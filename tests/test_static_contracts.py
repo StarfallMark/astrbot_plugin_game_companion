@@ -74,6 +74,11 @@ def test_config_defaults_match_product_contract() -> None:
         "coop_minesweeper",
         "codenames_duet",
         "the_mind",
+        "laser_chess",
+        "azul",
+        "chain_reaction",
+        "tsuro",
+        "peggle",
         "turtle_soup",
         "pig_dice",
         "draw_guess",
@@ -92,6 +97,15 @@ def test_config_defaults_match_product_contract() -> None:
     assert schema["bomb_defusal"]["items"]["time_limit_seconds"]["default"] == 300
     assert schema["codenames_duet"]["items"]["max_turns"]["default"] == 9
     assert schema["the_mind"]["items"]["max_level"]["default"] == 6
+    assert schema["peggle"]["items"]["default_board"]["default"] == "random"
+    assert schema["peggle"]["items"]["default_board"]["type"] == "string"
+    assert schema["peggle"]["items"]["default_board"]["options"] == [
+        "random",
+        "star_sanctuary",
+        "jade_rings",
+        "neon_galaxy",
+    ]
+    assert schema["peggle"]["items"]["shots_per_side"]["default"] == 10
     decision = schema["decision"]["items"]
     assert decision["enabled"]["default"] is True
     assert decision["adapter"]["default"] == "auto"
@@ -123,7 +137,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.8.1"
+    assert metadata["version"] == "0.9.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

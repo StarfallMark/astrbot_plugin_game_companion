@@ -6,10 +6,12 @@ import time
 from dataclasses import dataclass, field
 from typing import Literal
 
+from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
+from .chain_reaction import ChainReactionGame
 from .codenames_duet import CodenamesDuetGame
 from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
@@ -18,16 +20,19 @@ from .draw_guess import DrawGuessGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import Difficulty, GomokuGame
 from .hanabi import HanabiGame
+from .laser_chess import LaserChessGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
 from .ludo import LudoGame
 from .mastermind import MastermindGame
 from .old_maid import OldMaidGame
 from .othello import OthelloGame
+from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .the_mind import TheMindGame
 from .tictactoe import TicTacToeGame
 from .truth_or_dare import TruthOrDareGame
+from .tsuro import TsuroGame
 from .turtle_soup import TurtleSoupGame
 from .twenty_questions import TwentyQuestionsGame, TwentyQuestionsMode
 from .xiangqi import XiangqiGame
@@ -55,6 +60,11 @@ GameType = Literal[
     "coop_minesweeper",
     "codenames_duet",
     "the_mind",
+    "laser_chess",
+    "azul",
+    "chain_reaction",
+    "tsuro",
+    "peggle",
     "turtle_soup",
     "pig_dice",
     "draw_guess",
@@ -243,6 +253,11 @@ class GameRoom:
         | CoopMinesweeperGame
         | CodenamesDuetGame
         | TheMindGame
+        | LaserChessGame
+        | AzulGame
+        | ChainReactionGame
+        | TsuroGame
+        | PeggleGame
         | TurtleSoupGame
         | PigDiceGame
         | DrawGuessGame
@@ -272,6 +287,11 @@ class GameRoom:
             "coop_minesweeper": GameScore(),
             "codenames_duet": GameScore(),
             "the_mind": GameScore(),
+            "laser_chess": GameScore(),
+            "azul": GameScore(),
+            "chain_reaction": GameScore(),
+            "tsuro": GameScore(),
+            "peggle": GameScore(),
             "turtle_soup": GameScore(),
             "pig_dice": GameScore(),
             "draw_guess": GameScore(),
@@ -549,6 +569,7 @@ class GameRoom:
                         CoopMinesweeperGame,
                         CodenamesDuetGame,
                         TheMindGame,
+                        TsuroGame,
                     ),
                 )
                 else self.game.snapshot()
@@ -635,6 +656,11 @@ class GameRoom:
             "coop_minesweeper_progress": self._coop_minesweeper_progress(),
             "codenames_duet_progress": self._codenames_duet_progress(),
             "the_mind_progress": self._the_mind_progress(),
+            "laser_chess_progress": self._laser_chess_progress(),
+            "azul_progress": self._azul_progress(),
+            "chain_reaction_progress": self._chain_reaction_progress(),
+            "tsuro_progress": self._tsuro_progress(),
+            "peggle_progress": self._peggle_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -961,4 +987,75 @@ class GameRoom:
             "pile_top": self.game.pile_top,
             "finished": self.game.finished,
             "coop_won": self.game.coop_won,
+        }
+
+    def _laser_chess_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, LaserChessGame):
+            return None
+        counts = self.game._piece_counts()
+        return {
+            "turn": self.game.turn,
+            "move_count": self.game.move_count,
+            "human_pieces": counts["human"],
+            "bot_pieces": counts["bot"],
+            "max_kill_bounces": self.game.max_kill_bounces,
+            "finished": self.game.finished,
+        }
+
+    def _azul_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, AzulGame):
+            return None
+        return {
+            "round_number": self.game.round_number,
+            "turn": self.game.turn,
+            "human_score": self.game.human.score,
+            "bot_score": self.game.bot.score,
+            "human_completed_rows": self.game.human_completed_rows,
+            "bot_completed_rows": self.game.bot_completed_rows,
+            "bag_count": len(self.game.bag),
+            "finished": self.game.finished,
+        }
+
+    def _chain_reaction_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, ChainReactionGame):
+            return None
+        return {
+            "turn": self.game.turn,
+            "move_count": self.game.move_count,
+            "human_orbs": self.game.human_orbs,
+            "bot_orbs": self.game.bot_orbs,
+            "human_cells": self.game.human_cells,
+            "bot_cells": self.game.bot_cells,
+            "human_max_cascade": self.game.human_max_cascade,
+            "finished": self.game.finished,
+        }
+
+    def _tsuro_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, TsuroGame):
+            return None
+        return {
+            "turn": self.game.turn,
+            "move_count": self.game.move_count,
+            "deck_remaining": self.game.deck_remaining,
+            "human_distance": self.game.human_distance,
+            "bot_distance": self.game.bot_distance,
+            "human_hand_count": len(self.game._human_hand),
+            "bot_hand_count": self.game.bot_hand_count,
+            "finished": self.game.finished,
+        }
+
+    def _peggle_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, PeggleGame):
+            return None
+        return {
+            "turn": self.game.turn,
+            "board_id": self.game.board_id,
+            "board_name": self.game.board_name,
+            "human_score": self.game.human_score,
+            "bot_score": self.game.bot_score,
+            "human_shots": self.game.human_shots,
+            "bot_shots": self.game.bot_shots,
+            "cores_remaining": self.game.cores_remaining,
+            "total_cores": self.game.total_cores,
+            "finished": self.game.finished,
         }
