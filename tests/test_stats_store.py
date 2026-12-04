@@ -80,7 +80,7 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
 def test_anonymous_and_invalid_qq_are_strictly_ignored(tmp_path: Path) -> None:
     store = PlayerStatsStore(tmp_path)
 
-    for bad_qq in ("", "   ", None, "anonymous", "visitor-1", "qq10001", "¹²³⁴⁵", "1" * 33):
+    for bad_qq in ("", "   ", None, "anonymous", "visitor-1", "¹²³⁴⁵", "<x>", "1" * 33):
         unlocked = store.record_match(bad_qq, "路人", "gomoku", "win")
         assert unlocked == []
         profile = store.get_profile(bad_qq)

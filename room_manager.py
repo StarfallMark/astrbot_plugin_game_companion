@@ -56,6 +56,7 @@ from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
+from .stats_store import normalize_qq
 from .tictactoe import X as TICTACTOE_X
 from .trusted_identity import TrustedIdentity
 from .truth_or_dare import (
@@ -468,7 +469,7 @@ class RoomManager:
         normalized_qq = str(qq or "").strip()
         if not normalized_token:
             raise ValueError("身份令牌不能为空")
-        if not normalized_qq.isdigit():
+        if not normalize_qq(normalized_qq):
             raise ValueError("发送者 QQ 号无效")
         now = time.time()
         candidates = [
@@ -827,8 +828,8 @@ class RoomManager:
             player_qq = str(player_qq or "").strip()
             if not player_qq:
                 raise ValueError("玩家身份不能为空")
-            if not allow_non_numeric and not player_qq.isdigit():
-                raise ValueError("玩家 QQ 号必须只包含数字")
+            if not allow_non_numeric and not normalize_qq(player_qq):
+                raise ValueError("玩家 ID 格式无效")
             if any(
                 item.identity_confirmed
                 and item.qq == player_qq

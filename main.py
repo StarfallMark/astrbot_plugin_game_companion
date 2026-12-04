@@ -80,7 +80,7 @@ from .room_manager import (
     RoomManager,
 )
 from .server import GameRoomServer
-from .stats_store import PlayerStatsStore
+from .stats_store import PlayerStatsStore, normalize_qq
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
@@ -1458,7 +1458,7 @@ class GameCompanionPlugin(Star):
     async def revoke_trusted_browsers(self, event: AstrMessageEvent):
         """Revoke every persistent game-browser credential owned by the sender."""
         qq = str(event.get_sender_id() or "").strip()
-        if not qq.isdigit():
+        if not normalize_qq(qq):
             yield event.plain_result("无法识别当前 QQ，未撤销网页绑定。")
             return
         count = await self.trusted_identity_store.revoke_qq(qq)
@@ -7706,7 +7706,11 @@ class GameCompanionPlugin(Star):
             values = value
         else:
             values = re.split(r"[\s,，;；]+", str(value or ""))
-        return {str(item).strip() for item in values if str(item).strip().isdigit()}
+        return {
+            str(item).strip()
+            for item in values
+            if normalize_qq(str(item).strip())
+        }
 
     @staticmethod
     def _difficulty(value: Any) -> Difficulty:

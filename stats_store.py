@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import secrets
 import threading
 import time
@@ -512,12 +513,17 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
 _BADGE_IDS = frozenset(item.id for item in BADGE_DEFINITIONS)
 
 
+_USER_ID_RE = re.compile(r"[A-Za-z0-9_.@\-]{1,32}")
+_ANONYMOUS_ID_PREFIXES = ("anon", "visitor")
+
+
 def normalize_qq(qq: Any) -> str:
-    """Return an ASCII digit QQ string, or empty string for anonymous/invalid inputs."""
+    """Return a platform user ID (QQ number, WeChat ID, ...), or empty string for anonymous/invalid inputs."""
     normalized = str(qq or "").strip()
-    if not normalized or not normalized.isascii() or not normalized.isdigit():
+    # 兼容微信等非纯数字用户 ID，但仍排除匿名访客占位值
+    if not _USER_ID_RE.fullmatch(normalized):
         return ""
-    if len(normalized) > 32:
+    if normalized.lower().startswith(_ANONYMOUS_ID_PREFIXES):
         return ""
     return normalized
 
