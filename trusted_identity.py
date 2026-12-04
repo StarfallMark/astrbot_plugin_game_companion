@@ -13,6 +13,8 @@ from typing import Any
 
 from astrbot.api import logger
 
+from .stats_store import normalize_qq
+
 
 @dataclass(frozen=True, slots=True)
 class TrustedIdentity:
@@ -42,7 +44,7 @@ class TrustedIdentityStore:
         self, qq: str, display_name: str = "", *, now: float | None = None
     ) -> tuple[str, TrustedIdentity]:
         normalized_qq = str(qq or "").strip()
-        if not normalized_qq.isdigit():
+        if not normalize_qq(normalized_qq):
             raise ValueError("受信任浏览器绑定的 QQ 号无效")
         current = time.time() if now is None else float(now)
         token = secrets.token_urlsafe(32)
@@ -150,7 +152,7 @@ class TrustedIdentityStore:
             for digest, raw in devices.items():
                 if not re.fullmatch(r"[0-9a-f]{64}", str(digest)):
                     continue
-                if not isinstance(raw, dict) or not str(raw.get("qq") or "").isdigit():
+                if not isinstance(raw, dict) or not normalize_qq(raw.get("qq")):
                     continue
                 if float(raw.get("expires_at") or 0) <= time.time():
                     continue
