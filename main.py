@@ -142,7 +142,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.10.0"
+PLUGIN_VERSION = "0.10.1"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {

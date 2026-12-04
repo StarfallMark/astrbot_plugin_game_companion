@@ -139,6 +139,7 @@
   let lastDrawHistoryKey = "";
   let lastSeatActionMarkup = "";
   let lastBrandIconName = "";
+  const seenIncomingSwapIds = new Set();
 
   // Interactive hover & animation states for the 4 canvas games
   let boardHover = null;
@@ -2404,6 +2405,7 @@
   function renderSeat() {
     const badge = document.getElementById("seatBadge");
     const action = document.getElementById("seatAction");
+    const leaveSeatBtn = document.getElementById("leaveSeatBtn");
     const note = document.getElementById("seatNote");
     const identityChallenge = document.getElementById("identityChallenge");
     const identityToken = document.getElementById("identityToken");
@@ -2426,6 +2428,10 @@
       || !(["waiting", "setup", "finished"].includes(room.status));
     action.hidden = false;
     action.disabled = busy;
+    if (leaveSeatBtn) {
+      leaveSeatBtn.hidden = !room.can_leave_seat;
+      leaveSeatBtn.disabled = busy;
+    }
     const identityRequired = !room.admin_room && !room.player_confirmed;
     identityChallenge.hidden = !identityRequired;
     rememberOption.hidden = !(identityRequired && room.trusted_browser_available);
@@ -2451,16 +2457,28 @@
       action.disabled = true;
       note.textContent = "管理员将在游戏管理台绑定玩家序号与 QQ。";
     } else if (!room.is_player) {
-      nextMarkup = '<i data-lucide="log-in"></i><span>加入对局</span>';
       const capacity = Number(room.player_capacity || 1);
       const full = capacity > 0 && (room.player_numbers || []).length >= capacity;
-      action.disabled = busy || full || identityRequired;
-      note.textContent = full
-        ? "玩家席已满，可向席内玩家申请交换。"
-        : identityRequired
+      const canTakeover = Boolean(room.can_takeover_seat);
+      const takeoverMode = canTakeover && (
+        Boolean(room.player_offline)
+        || room.status === "active"
+        || room.status === "paused"
+      );
+      nextMarkup = takeoverMode
+        ? '<i data-lucide="user-check"></i><span>接管玩家席</span>'
+        : '<i data-lucide="log-in"></i><span>加入对局</span>';
+      action.disabled = busy || identityRequired || (full && !canTakeover);
+      note.textContent = identityRequired
         ? "请先用页面令牌在 QQ 中绑定身份。"
+        : room.player_offline && canTakeover
+        ? "原玩家已离线，点击上方即可接管玩家席继续游玩。"
+        : takeoverMode
+        ? "当前玩家席空缺，点击上方即可接管当前对局。"
+        : full
+        ? "玩家席已满，可在下方「房间成员」向席内玩家申请交换。"
         : room.multiplayer_enabled
-        ? `玩家席 ${room.player_numbers?.length || 0} / ${capacity || "不限"}，加入后按顺序轮流操作。`
+        ? `玩家席 ${room.player_numbers?.length || 0} / ${capacity || "不限"}，加入后即可同台游玩。`
         : room.player_number ? `${room.player_number} 号正在玩家席。` : "第一个加入玩家席的人开始对局。";
     } else if (room.status === "setup") {
       nextMarkup = room.game_type === "turtle_soup"
@@ -2549,12 +2567,22 @@
   function renderPeople() {
     const visitors = Array.isArray(room.visitors) ? room.visitors : [];
     document.getElementById("peopleCount").textContent = `${visitors.length} 人`;
+    const incomingSwaps = Array.isArray(room.incoming_swap_requests) ? room.incoming_swap_requests : [];
+    incomingSwaps.forEach((swap) => {
+      if (swap?.request_id && !seenIncomingSwapIds.has(swap.request_id)) {
+        seenIncomingSwapIds.add(swap.request_id);
+        const who = swap.requester_name ? `${swap.requester_name}（${swap.requester_number}号）` : `${swap.requester_number}号`;
+        showToast(`${who} 申请与你交换玩家席，可在「房间成员」中处理`);
+      }
+    });
     const key = JSON.stringify({
       v: visitors,
       isPlayer: room.is_player,
       me: room.visitor_number,
       confirmed: room.player_confirmed,
-      inSwaps: room.incoming_swap_requests || [],
+      canSwap: Boolean(room.can_request_swap),
+      admin: Boolean(room.admin_room),
+      inSwaps: incomingSwaps,
       outSwap: Boolean(room.outgoing_swap_request),
       cooling: Number(room.swap_cooldown_until || 0) > currentServerSeconds(),
     });
@@ -2565,23 +2593,38 @@
     list.replaceChildren();
     visitors.forEach((visitor) => {
       const chip = document.createElement("span");
-      chip.className = `person-chip ${visitor.online ? "online" : ""} ${visitor.is_player ? "player" : ""} ${visitor.is_current_player ? "current-turn" : ""}`;
+      const isOfflinePlayer = visitor.is_player && !visitor.online;
+      chip.className = `person-chip ${visitor.online ? "online" : "offline"} ${visitor.is_player ? "player" : ""} ${visitor.is_current_player ? "current-turn" : ""}`;
       const label = visitor.display_name ? `${visitor.display_name}（${visitor.number}号）` : `${visitor.number}号`;
-      chip.textContent = `${label}${visitor.is_player ? " · 玩家" : ""}`;
-      if (room.multiplayer_enabled && !room.is_player && visitor.is_player) {
+      const mainText = document.createElement("span");
+      mainText.textContent = `${label}${visitor.is_player ? " · 玩家" : ""}`;
+      chip.appendChild(mainText);
+      if (isOfflinePlayer) {
+        const offTag = document.createElement("span");
+        offTag.className = "person-offline-tag";
+        offTag.textContent = visitor.departed ? "已离线" : "离线";
+        chip.appendChild(offTag);
+      }
+      if (room.can_request_swap && !room.is_player && visitor.is_player) {
+        const canDirectTakeover = !room.admin_room && Boolean(visitor.departed);
         const requestBtn = document.createElement("button");
         requestBtn.type = "button";
-        requestBtn.textContent = "申请交换";
+        requestBtn.textContent = canDirectTakeover ? "直接接管" : "申请交换";
         const cooldown = Number(room.swap_cooldown_until || 0);
-        requestBtn.disabled = !room.player_confirmed || Boolean(room.outgoing_swap_request) || (cooldown && cooldown > currentServerSeconds());
+        const needsBind = !room.admin_room && !room.player_confirmed;
+        requestBtn.disabled = needsBind || (
+          !canDirectTakeover
+          && (Boolean(room.outgoing_swap_request) || (cooldown && cooldown > currentServerSeconds()))
+        );
         requestBtn.addEventListener("click", () => requestSeatSwap(visitor.number));
         chip.appendChild(requestBtn);
       }
-      if (room.multiplayer_enabled && visitor.number === room.visitor_number && room.is_player) {
-        (room.incoming_swap_requests || []).forEach((swap) => {
+      if (visitor.number === room.visitor_number && room.is_player) {
+        incomingSwaps.forEach((swap) => {
+          const who = swap.requester_name ? `${swap.requester_name}(${swap.requester_number}号)` : `${swap.requester_number}号`;
           const accept = document.createElement("button");
           accept.type = "button";
-          accept.textContent = `${swap.requester_number}号申请，接受`;
+          accept.textContent = `${who}申请，接受`;
           accept.addEventListener("click", () => respondSeatSwap(swap.request_id, true));
           chip.appendChild(accept);
           const decline = document.createElement("button");
@@ -2604,9 +2647,27 @@
         target_number: targetNumber,
       });
       setRoom(data.room);
-      showToast("交换申请已发送");
+      showToast(data.immediate ? "原玩家已离线，已为你直接接管玩家席！" : "交换申请已发送，等待对方确认");
     } catch (error) {
       showToast(error?.message || "无法发送交换申请");
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  async function leaveSeat() {
+    if (busy || !room?.is_player) return;
+    busy = true;
+    renderSeat();
+    try {
+      const data = await request("POST", "seat/leave", {
+        visitor_token: visitorToken,
+      });
+      setRoom(data.room);
+      showToast("已让出玩家席，退回观众席");
+    } catch (error) {
+      showToast(error?.message || "暂时无法让出玩家席");
     } finally {
       busy = false;
       render();
@@ -6084,6 +6145,7 @@
     button.addEventListener("click", () => setRoomView(button.dataset.roomView, true));
   });
   document.getElementById("seatAction").addEventListener("click", seatAction);
+  document.getElementById("leaveSeatBtn")?.addEventListener("click", leaveSeat);
   document.getElementById("rememberIdentity").addEventListener("change", (event) => {
     window.localStorage.setItem(rememberIdentityKey, event.target.checked ? "1" : "0");
   });

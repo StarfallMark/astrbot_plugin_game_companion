@@ -198,13 +198,37 @@ class Visitor:
         )
         self.binding_expires_at = current + max(1, int(ttl))
 
+    def is_online(self, *, now: float | None = None) -> bool:
+        """Return whether this visitor has recently polled while connected."""
+        current = time.time() if now is None else float(now)
+        return bool(self.connected and current - self.last_seen_at < 15)
+
+    def is_departed(
+        self,
+        *,
+        now: float | None = None,
+        leave_grace: float = 8.0,
+        heartbeat_timeout: float = 30.0,
+    ) -> bool:
+        """Return whether this visitor explicitly left or silently timed out."""
+        current = time.time() if now is None else float(now)
+        if self.left_at is not None and current - self.left_at >= leave_grace:
+            return True
+        return current - self.last_seen_at >= heartbeat_timeout
+
     def public_snapshot(
-        self, *, is_player: bool, is_current_player: bool = False
+        self,
+        *,
+        is_player: bool,
+        is_current_player: bool = False,
+        now: float | None = None,
     ) -> dict[str, object]:
         """Return fields safe to show to all room members."""
+        current = time.time() if now is None else float(now)
         return {
             "number": self.number,
-            "online": self.connected and time.time() - self.last_seen_at < 15,
+            "online": self.is_online(now=current),
+            "departed": self.is_departed(now=current),
             "is_player": is_player,
             "is_current_player": is_current_player,
             "display_name": self.display_name if self.identity_confirmed else "",
@@ -474,8 +498,10 @@ class GameRoom:
             if token in self.visitors
         ]
         current_player = self.visitors.get(current_token)
-        if multiplayer.enabled and visitor:
+        if visitor:
             for swap in multiplayer.swap_requests.values():
+                if swap.expires_at <= now:
+                    continue
                 requester = self.visitors.get(swap.requester_token)
                 target = self.visitors.get(swap.target_token)
                 if swap.target_token == visitor.token and requester:
@@ -483,6 +509,11 @@ class GameRoom:
                         {
                             "request_id": swap.request_id,
                             "requester_number": requester.number,
+                            "requester_name": (
+                                requester.display_name
+                                if requester.identity_confirmed
+                                else ""
+                            ),
                             "expires_at": swap.expires_at,
                         }
                     )
@@ -492,6 +523,46 @@ class GameRoom:
                         "target_number": target.number,
                         "expires_at": swap.expires_at,
                     }
+        locked_midgame_party = bool(
+            self.status == "active"
+            and isinstance(
+                self.game,
+                (
+                    BlackjackGame,
+                    WerewolfGame,
+                    AvalonGame,
+                    UndercoverGame,
+                    UnoGame,
+                    DrawRelayGame,
+                    TexasHoldemGame,
+                ),
+            )
+            and not self.game.finished
+        )
+        player_offline = bool(player is not None and player.is_departed(now=now))
+        any_seated_offline = any(
+            token in self.visitors and self.visitors[token].is_departed(now=now)
+            for token in player_tokens
+        )
+        viewer_is_seated = bool(visitor and visitor.token in player_tokens)
+        if self.admin_room or visitor is None or viewer_is_seated:
+            can_takeover_seat = False
+        elif multiplayer.enabled:
+            capacity = multiplayer.capacity
+            can_takeover_seat = (not locked_midgame_party) and (
+                capacity == 0 or len(player_tokens) < capacity or any_seated_offline
+            )
+        else:
+            can_takeover_seat = (not self.player_token) or player_offline
+        can_leave_seat = bool(
+            not self.admin_room and viewer_is_seated and not locked_midgame_party
+        )
+        can_request_swap = bool(
+            visitor is not None
+            and not viewer_is_seated
+            and bool(player_tokens)
+            and not locked_midgame_party
+        )
         return {
             "room_id": self.room_id,
             "game_type": self.game_type,
@@ -503,13 +574,17 @@ class GameRoom:
             "visitor_display_name": (
                 visitor.display_name if visitor and visitor.identity_confirmed else ""
             ),
-            "is_player": bool(visitor and visitor.token in player_tokens),
+            "is_player": viewer_is_seated,
             "is_host": bool(
                 visitor and self.player_token and visitor.token == self.player_token
             ),
             "is_current_player": bool(visitor and visitor.token == current_token),
             "party_defaults": dict(self.party_defaults),
             "player_number": player.number if player else None,
+            "player_offline": player_offline,
+            "can_takeover_seat": can_takeover_seat,
+            "can_leave_seat": can_leave_seat,
+            "can_request_swap": can_request_swap,
             "player_numbers": [
                 self.visitors[token].number
                 for token in player_tokens
@@ -538,7 +613,7 @@ class GameRoom:
             "swap_cooldown_until": (
                 multiplayer.last_swap_request_at.get(visitor.token, 0)
                 + multiplayer.swap_cooldown_seconds
-                if multiplayer.enabled and visitor
+                if visitor and multiplayer.swap_cooldown_seconds
                 else 0
             ),
             "server_time": now,
@@ -565,6 +640,7 @@ class GameRoom:
                 item.public_snapshot(
                     is_player=item.token in player_tokens,
                     is_current_player=item.token == current_token,
+                    now=now,
                 )
                 for item in sorted(
                     self.visitors.values(), key=lambda value: value.number

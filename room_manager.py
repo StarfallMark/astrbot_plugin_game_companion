@@ -225,6 +225,8 @@ class RoomManager:
     MAX_CLOSED_ACCESS_RECORDS = 256
     FINISHED_PLAYER_LEAVE_GRACE_SECONDS = 8
     FINISHED_PLAYER_HEARTBEAT_TIMEOUT_SECONDS = 60
+    ACTIVE_PLAYER_LEAVE_GRACE_SECONDS = 8
+    ACTIVE_PLAYER_HEARTBEAT_TIMEOUT_SECONDS = 30
     IDENTITY_TOKEN_TTL_SECONDS = 300
     CHAT_COOLDOWN_SECONDS = 0.8
 
@@ -584,6 +586,32 @@ class RoomManager:
             return room.multiplayer.seat_for_token(visitor_token) is not None
         return bool(room.player_token and room.player_token == visitor_token)
 
+    @staticmethod
+    def _is_locked_midgame_party(room: GameRoom) -> bool:
+        return bool(
+            room.status == "active"
+            and isinstance(room.game, (BlackjackGame, *PARTY_V10_GAME_CLASSES))
+            and not room.game.finished
+        )
+
+    @staticmethod
+    def _has_other_online_visitors(
+        room: GameRoom, excluded_tokens: set[str], now: float
+    ) -> bool:
+        return any(
+            token not in excluded_tokens and item.is_online(now=now)
+            for token, item in room.visitors.items()
+        )
+
+    def _visitor_departed(self, visitor: Visitor | None, now: float) -> bool:
+        if visitor is None:
+            return True
+        return visitor.is_departed(
+            now=now,
+            leave_grace=self.ACTIVE_PLAYER_LEAVE_GRACE_SECONDS,
+            heartbeat_timeout=self.ACTIVE_PLAYER_HEARTBEAT_TIMEOUT_SECONDS,
+        )
+
     async def claim_and_start(
         self,
         room: GameRoom,
@@ -591,20 +619,18 @@ class RoomManager:
         side: str,
         *,
         board_id: str = "",
+        now: float | None = None,
     ) -> None:
-        """Claim a normal room's empty player seat and start the first game."""
+        """Claim a normal room's empty or departed player seat and start or resume."""
         self.require_game_enabled(room.game_type)
+        current = time.time() if now is None else float(now)
         start_required = False
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
             if room.admin_room:
                 raise ValueError("这个房间需要管理员从游戏管理台安排玩家")
             if room.multiplayer.enabled:
-                if (
-                    room.status == "active"
-                    and isinstance(room.game, (BlackjackGame, *PARTY_V10_GAME_CLASSES))
-                    and not room.game.finished
-                ):
+                if self._is_locked_midgame_party(room):
                     raise ValueError("本局进行中，请等这一局结束后再加入玩家席")
                 if room.multiplayer.seat_for_token(visitor.token) is not None:
                     raise ValueError("你已经在玩家席")
@@ -612,7 +638,25 @@ class RoomManager:
                     room.multiplayer.capacity
                     and len(room.multiplayer.seats) >= room.multiplayer.capacity
                 ):
-                    raise ValueError("玩家席已经坐满")
+                    departed_seat = next(
+                        (
+                            seat
+                            for seat in room.multiplayer.seats
+                            if self._visitor_departed(
+                                room.visitors.get(seat.visitor_token), current
+                            )
+                        ),
+                        None,
+                    )
+                    if departed_seat is None:
+                        raise ValueError("玩家席已经坐满")
+                    departed_visitor = room.visitors.get(departed_seat.visitor_token)
+                    self._remove_multiplayer_seat(room, departed_seat.visitor_token)
+                    if departed_visitor is not None:
+                        room.add_message(
+                            "system",
+                            f"{self._visitor_label(departed_visitor)}已离线，席位已释放。",
+                        )
                 first = not room.multiplayer.seats
                 room.multiplayer.seats.append(
                     PlayerSeat(
@@ -629,38 +673,145 @@ class RoomManager:
                 room.player_empty_since = None
                 room.touch()
                 if first:
-                    room.status = "setup"
-                    start_required = not (
-                        (
-                            room.game_type == "blackjack"
-                            and room.multiplayer.capacity > 1
+                    if (
+                        room.status in {"active", "paused"}
+                        and room.game is not None
+                        and not room.game.finished
+                    ):
+                        start_required = False
+                        room.add_message(
+                            "system",
+                            f"{self._visitor_label(visitor)}接管了玩家席。",
                         )
-                        or room.game_type in PARTY_V10_GAMES
-                    )
+                    else:
+                        room.status = "setup"
+                        start_required = not (
+                            (
+                                room.game_type == "blackjack"
+                                and room.multiplayer.capacity > 1
+                            )
+                            or room.game_type in PARTY_V10_GAMES
+                        )
                 else:
                     room.add_message(
                         "system", f"{self._visitor_label(visitor)}加入了玩家席。"
                     )
-                self._reset_turn_deadline(room)
+                self._reset_turn_deadline(room, now=current)
             else:
-                if room.player_token and room.player_token != visitor.token:
-                    raise ValueError("玩家席已经有人，请联系创建者处理")
-                if room.player_seat_locked and room.player_token != visitor.token:
+                existing_player = (
+                    room.visitors.get(room.player_token) if room.player_token else None
+                )
+                takeover_departed = bool(
+                    room.player_token
+                    and room.player_token != visitor.token
+                    and self._visitor_departed(existing_player, current)
+                )
+                if (
+                    room.player_token
+                    and room.player_token != visitor.token
+                    and not takeover_departed
+                ):
+                    raise ValueError("玩家席已经有人，可向当前玩家申请交换席位")
+                if (
+                    room.player_seat_locked
+                    and room.player_token != visitor.token
+                    and not takeover_departed
+                ):
                     raise ValueError("玩家席已由创建者锁定")
+                previous_token = room.player_token
                 room.player_token = visitor.token
                 room.player_qq = visitor.qq if visitor.identity_confirmed else ""
                 room.player_identity_confirmed = visitor.identity_confirmed
+                room.player_seat_locked = False
                 if visitor.identity_confirmed:
                     room.confirmed_participant_qqs.add(visitor.qq)
                     room.participant_names[visitor.qq] = visitor.display_name
+                room.multiplayer.swap_requests = {
+                    key: item
+                    for key, item in room.multiplayer.swap_requests.items()
+                    if visitor.token not in {item.requester_token, item.target_token}
+                    and previous_token not in {item.requester_token, item.target_token}
+                }
                 room.player_empty_since = None
-                room.status = "setup"
                 room.touch()
-                start_required = True
+                if (
+                    room.status in {"active", "paused"}
+                    and room.game is not None
+                    and not room.game.finished
+                ):
+                    start_required = False
+                    if takeover_departed and existing_player is not None:
+                        room.add_message(
+                            "system",
+                            f"原玩家 {self._visitor_label(existing_player)} 已离线，{self._visitor_label(visitor)} 接管了玩家席并继续当前对局。",
+                        )
+                    else:
+                        room.add_message(
+                            "system",
+                            f"{self._visitor_label(visitor)} 接管了玩家席，继续当前对局。",
+                        )
+                else:
+                    room.status = "setup"
+                    start_required = True
+                    if takeover_departed and existing_player is not None:
+                        room.add_message(
+                            "system",
+                            f"原玩家 {self._visitor_label(existing_player)} 已离开，{self._visitor_label(visitor)} 接管了玩家席。",
+                        )
         if start_required:
             await self.start_game(room, visitor_token, side, board_id=board_id)
         else:
             await self._emit("seats_changed", room, {"joined": visitor.number})
+
+    async def leave_seat(self, room: GameRoom, visitor_token: str) -> None:
+        """Voluntarily step down from the player seat back to spectator."""
+        now = time.time()
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.admin_room:
+                raise ValueError("管理员房间请由管理员在游戏管理台调整玩家席")
+            if self._is_locked_midgame_party(room):
+                raise ValueError("本局进行中暂不能让出席位，请等本局结束后再操作")
+            if room.multiplayer.enabled:
+                if room.multiplayer.seat_for_token(visitor.token) is None:
+                    raise ValueError("你当前不在玩家席")
+                self._remove_multiplayer_seat(room, visitor.token)
+                self._sync_primary_player(room)
+                if not room.multiplayer.seats:
+                    room.player_empty_since = now
+                    if room.status in {"finished", "rematch_pending"}:
+                        room.status = "setup"
+                        room.game = None
+                room.add_message(
+                    "system",
+                    f"{self._visitor_label(visitor)}让出了玩家席，退回观众席。",
+                )
+                room.touch()
+            else:
+                if room.player_token != visitor.token:
+                    raise ValueError("你当前不在玩家席")
+                self._clear_primary_player(room)
+                room.player_seat_locked = False
+                room.player_empty_since = now
+                room.multiplayer.swap_requests = {
+                    key: item
+                    for key, item in room.multiplayer.swap_requests.items()
+                    if visitor.token not in {item.requester_token, item.target_token}
+                }
+                if room.status in {"finished", "rematch_pending"}:
+                    room.status = "setup"
+                    room.game = None
+                    room.add_message(
+                        "system",
+                        f"{self._visitor_label(visitor)}让出了玩家席，其他已绑定访客可点击加入开始新一局。",
+                    )
+                else:
+                    room.add_message(
+                        "system",
+                        f"{self._visitor_label(visitor)}让出了玩家席，其他已绑定访客可点击「接管玩家席」继续。",
+                    )
+                room.touch()
+        await self._emit("seats_changed", room, {"left_seat": visitor.number})
 
     async def assign_player(
         self,
@@ -4565,40 +4716,98 @@ class RoomManager:
         *,
         now: float | None = None,
     ) -> str:
-        """Create a rate-limited spectator request for one occupied seat."""
+        """Create a rate-limited spectator request, or take over an offline seat."""
         current = time.time() if now is None else float(now)
+        immediate_swapped = False
+        request_id = ""
         async with room.lock:
             state = room.multiplayer
-            if not state.enabled:
-                raise ValueError("当前游戏不支持多人席位交换")
+            if self._is_locked_midgame_party(room):
+                raise ValueError("本局进行中暂不支持交换席位，请等本局结束后再操作")
             requester = self._visitor(room, visitor_token)
             self._purge_swap_requests(room, current)
-            if state.seat_for_token(requester.token) is not None:
+            if self._is_player_token(room, requester.token):
                 raise ValueError("玩家席内不能申请交换其他玩家")
             target = self._visitor_by_number(room, target_number)
-            if state.seat_for_token(target.token) is None:
+            if not self._is_player_token(room, target.token):
                 raise ValueError("目标访客当前不在玩家席")
-            cooldown_until = (
-                state.last_swap_request_at.get(requester.token, 0)
-                + state.swap_cooldown_seconds
-            )
-            if state.swap_cooldown_seconds and current < cooldown_until:
-                remaining = max(1, int(cooldown_until - current + 0.999))
-                raise ValueError(f"请等待 {remaining} 秒后再发送交换申请")
-            if any(
-                item.requester_token == requester.token
-                for item in state.swap_requests.values()
+            if (
+                not room.admin_room
+                and requester.identity_confirmed
+                and self._visitor_departed(target, current)
             ):
-                raise ValueError("你已经有一条等待处理的交换申请")
-            request_id = secrets.token_urlsafe(10)
-            state.swap_requests[request_id] = SeatSwapRequest(
-                request_id=request_id,
-                requester_token=requester.token,
-                target_token=target.token,
-                created_at=current,
-                expires_at=current + state.swap_request_expiry_seconds,
-            )
-            state.last_swap_request_at[requester.token] = current
+                if state.enabled:
+                    target_index = next(
+                        (
+                            index
+                            for index, seat in enumerate(state.seats)
+                            if seat.visitor_token == target.token
+                        ),
+                        -1,
+                    )
+                    if target_index < 0:
+                        raise ValueError("目标玩家已经不在玩家席")
+                    state.seats[target_index] = PlayerSeat(
+                        visitor_token=requester.token,
+                        qq=requester.qq,
+                        display_name=requester.display_name,
+                        identity_confirmed=True,
+                    )
+                    self._sync_primary_player(room)
+                    self._reset_turn_deadline(room, now=current)
+                else:
+                    room.player_token = requester.token
+                    room.player_qq = requester.qq
+                    room.player_identity_confirmed = True
+                    room.player_seat_locked = False
+                    if room.status in {"finished", "rematch_pending"}:
+                        room.status = "setup"
+                        room.game = None
+                room.confirmed_participant_qqs.add(requester.qq)
+                room.participant_names[requester.qq] = requester.display_name
+                room.player_empty_since = None
+                state.swap_requests = {
+                    key: item
+                    for key, item in state.swap_requests.items()
+                    if requester.token not in {item.requester_token, item.target_token}
+                    and target.token not in {item.requester_token, item.target_token}
+                }
+                room.add_message(
+                    "system",
+                    f"原玩家 {self._visitor_label(target)} 已离线，{self._visitor_label(requester)} 已直接接管其玩家席。",
+                )
+                room.touch()
+                immediate_swapped = True
+            else:
+                cooldown_seconds = (
+                    state.swap_cooldown_seconds or self.swap_request_cooldown
+                )
+                expiry_seconds = (
+                    state.swap_request_expiry_seconds or self.swap_request_expiry
+                )
+                cooldown_until = (
+                    state.last_swap_request_at.get(requester.token, 0)
+                    + cooldown_seconds
+                )
+                if cooldown_seconds and current < cooldown_until:
+                    remaining = max(1, int(cooldown_until - current + 0.999))
+                    raise ValueError(f"请等待 {remaining} 秒后再发送交换申请")
+                if any(
+                    item.requester_token == requester.token
+                    for item in state.swap_requests.values()
+                ):
+                    raise ValueError("你已经有一条等待处理的交换申请")
+                request_id = secrets.token_urlsafe(10)
+                state.swap_requests[request_id] = SeatSwapRequest(
+                    request_id=request_id,
+                    requester_token=requester.token,
+                    target_token=target.token,
+                    created_at=current,
+                    expires_at=current + expiry_seconds,
+                )
+                state.last_swap_request_at[requester.token] = current
+        if immediate_swapped:
+            await self._emit("seats_changed", room, {"swapped": True, "offline": True})
         return request_id
 
     async def resolve_seat_swap(
@@ -4625,37 +4834,48 @@ class RoomManager:
             state.swap_requests.pop(swap.request_id, None)
             if not accepted:
                 return False
-            if requester is None or state.seat_for_token(requester.token) is not None:
+            if self._is_locked_midgame_party(room):
+                raise ValueError("本局进行中暂不支持交换席位，请等本局结束后再操作")
+            if requester is None or self._is_player_token(room, requester.token):
                 raise ValueError("申请者已经离开或身份已经变化")
             if not room.admin_room and not requester.identity_confirmed:
                 raise PermissionError("申请者需要先在 QQ 中绑定页面令牌")
-            target_index = next(
-                (
-                    index
-                    for index, seat in enumerate(state.seats)
-                    if seat.visitor_token == swap.target_token
-                ),
-                -1,
-            )
-            if target_index < 0:
-                raise ValueError("目标玩家已经不在玩家席")
-            state.seats[target_index] = PlayerSeat(
-                visitor_token=requester.token,
-                qq=requester.qq if requester.identity_confirmed else "",
-                display_name=requester.display_name,
-                identity_confirmed=requester.identity_confirmed,
-            )
+            if state.enabled:
+                target_index = next(
+                    (
+                        index
+                        for index, seat in enumerate(state.seats)
+                        if seat.visitor_token == swap.target_token
+                    ),
+                    -1,
+                )
+                if target_index < 0:
+                    raise ValueError("目标玩家已经不在玩家席")
+                state.seats[target_index] = PlayerSeat(
+                    visitor_token=requester.token,
+                    qq=requester.qq if requester.identity_confirmed else "",
+                    display_name=requester.display_name,
+                    identity_confirmed=requester.identity_confirmed,
+                )
+                self._sync_primary_player(room)
+                self._reset_turn_deadline(room, now=current)
+            else:
+                if room.player_token != swap.target_token:
+                    raise ValueError("目标玩家已经不在玩家席")
+                room.player_token = requester.token
+                room.player_qq = requester.qq if requester.identity_confirmed else ""
+                room.player_identity_confirmed = requester.identity_confirmed
+                room.player_seat_locked = False
             if requester.identity_confirmed:
                 room.confirmed_participant_qqs.add(requester.qq)
                 room.participant_names[requester.qq] = requester.display_name
+            room.player_empty_since = None
             state.swap_requests = {
                 key: item
                 for key, item in state.swap_requests.items()
                 if requester.token not in {item.requester_token, item.target_token}
                 and visitor.token not in {item.requester_token, item.target_token}
             }
-            self._sync_primary_player(room)
-            self._reset_turn_deadline(room, now=current)
             room.add_message(
                 "system",
                 f"{self._visitor_label(requester)}与 {self._visitor_label(visitor)}完成席位交换。",
@@ -4717,6 +4937,76 @@ class RoomManager:
                         timed_out = True
                 if timed_out:
                     await self._finish_game(room)
+            # Auto-release departed player seats when other online visitors are still in the room,
+            # preventing group-chat rooms from stalling or destroying under waiting friends.
+            vacated_numbers: list[int] = []
+            async with room.lock:
+                self._purge_swap_requests(room, current)
+                if not room.admin_room:
+                    if room.multiplayer.enabled:
+                        if not self._is_locked_midgame_party(room) and room.multiplayer.seats:
+                            departed_tokens = [
+                                seat.visitor_token
+                                for seat in room.multiplayer.seats
+                                if self._visitor_departed(
+                                    room.visitors.get(seat.visitor_token), current
+                                )
+                            ]
+                            if departed_tokens and self._has_other_online_visitors(
+                                room, set(departed_tokens), current
+                            ):
+                                for token in departed_tokens:
+                                    departed_v = room.visitors.get(token)
+                                    self._remove_multiplayer_seat(room, token)
+                                    if departed_v is not None:
+                                        vacated_numbers.append(departed_v.number)
+                                        room.add_message(
+                                            "system",
+                                            f"{self._visitor_label(departed_v)}已离线，已自动释放其玩家席。",
+                                        )
+                                self._sync_primary_player(room)
+                                if not room.multiplayer.seats:
+                                    room.player_empty_since = current
+                                    if room.status in {"finished", "rematch_pending"}:
+                                        room.status = "setup"
+                                        room.game = None
+                    else:
+                        single_player = room.player
+                        if (
+                            single_player is not None
+                            and self._visitor_departed(single_player, current)
+                            and self._has_other_online_visitors(
+                                room, {single_player.token}, current
+                            )
+                        ):
+                            vacated_numbers.append(single_player.number)
+                            self._clear_primary_player(room)
+                            room.player_seat_locked = False
+                            room.player_empty_since = current
+                            room.multiplayer.swap_requests = {
+                                key: item
+                                for key, item in room.multiplayer.swap_requests.items()
+                                if single_player.token
+                                not in {item.requester_token, item.target_token}
+                            }
+                            if room.status in {"finished", "rematch_pending"}:
+                                room.status = "setup"
+                                room.game = None
+                                room.add_message(
+                                    "system",
+                                    f"原玩家 {self._visitor_label(single_player)} 已离开，玩家席已自动释放，其他已绑定访客可点击加入开始新一局。",
+                                )
+                            else:
+                                room.add_message(
+                                    "system",
+                                    f"原玩家 {self._visitor_label(single_player)} 已离线，玩家席已自动释放，其他已绑定访客可点击「接管玩家席」继续对局。",
+                                )
+            if vacated_numbers:
+                await self._emit(
+                    "seats_changed",
+                    room,
+                    {"vacated": vacated_numbers, "reason": "offline"},
+                )
             player = room.player
             if room.status == "finished" and player is not None:
                 seated_visitors = (
@@ -5114,7 +5404,12 @@ class RoomManager:
             return
         if room.multiplayer.enabled:
             self._sync_primary_player(room)
-        room.multiplayer = MultiplayerState()
+        room.multiplayer = MultiplayerState(
+            enabled=False,
+            capacity=1,
+            swap_cooldown_seconds=self.swap_request_cooldown,
+            swap_request_expiry_seconds=self.swap_request_expiry,
+        )
 
     @staticmethod
     def _visitor_label(visitor: Visitor) -> str:

@@ -282,6 +282,9 @@ class GameRoomServer:
         app.router.add_post(
             "/api/room/{access_token}/seat/swap/respond", self._seat_swap_respond
         )
+        app.router.add_post(
+            "/api/room/{access_token}/seat/leave", self._seat_leave
+        )
         app.router.add_post("/api/room/{access_token}/rematch", self._rematch)
         app.router.add_post("/api/room/{access_token}/chat", self._chat)
         app.router.add_post("/api/room/{access_token}/leave", self._leave)
@@ -1298,6 +1301,8 @@ class GameRoomServer:
         room = self._room(request)
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
+        if not room.admin_room:
+            await self.manager.require_visitor_identity(room, visitor_token)
         request_id = await self.manager.request_seat_swap(
             room,
             visitor_token,
@@ -1306,6 +1311,7 @@ class GameRoomServer:
         return self._response(
             {
                 "request_id": request_id,
+                "immediate": not bool(request_id),
                 "room": self._room_snapshot(room, visitor_token),
             }
         )
@@ -1324,6 +1330,16 @@ class GameRoomServer:
         )
         return self._response(
             {"accepted": accepted, "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _seat_leave(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self.manager.leave_seat(room, visitor_token)
+        return self._response(
+            {"left_seat": True, "room": self._room_snapshot(room, visitor_token)}
         )
 
     async def _leave(self, request: web.Request) -> web.Response:
