@@ -113,6 +113,17 @@ def test_config_defaults_match_product_contract() -> None:
     assert schema["fate_roulette"]["items"]["starting_hp"]["default"] == 4
     assert schema["ludo"]["items"]["planes_per_side"]["default"] == 2
     assert schema["truth_or_dare"]["items"]["default_tier"]["default"] == "chill"
+    assert schema["truth_or_dare"]["items"]["group_max_tier"]["default"] == "fun"
+    assert schema["truth_or_dare"]["items"]["group_max_tier"]["type"] == "string"
+    assert schema["truth_or_dare"]["items"]["group_max_tier"]["options"] == [
+        "chill",
+        "fun",
+        "sweet",
+        "custom",
+    ]
+    assert (
+        schema["custom_board"]["items"]["allow_group_custom_edit"]["default"] is False
+    )
     assert schema["bomb_defusal"]["items"]["time_limit_seconds"]["default"] == 300
     assert schema["codenames_duet"]["items"]["max_turns"]["default"] == 9
     assert schema["the_mind"]["items"]["max_level"]["default"] == 6
@@ -156,7 +167,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.10.1"
+    assert metadata["version"] == "0.10.2"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

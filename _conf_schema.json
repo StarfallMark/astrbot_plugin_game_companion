@@ -529,6 +529,12 @@
         "description": "启用自定义冒险棋",
         "type": "bool",
         "default": true
+      },
+      "allow_group_custom_edit": {
+        "description": "允许群聊编辑或导入自定义棋盘",
+        "type": "bool",
+        "default": false,
+        "hint": "关闭时，群聊房间仅可使用内置温馨日常模板，防止陌生玩家写入不当自定义互动格；私聊不受此限。"
       }
     }
   },
@@ -549,6 +555,19 @@
         "options": ["chill", "fun", "sweet", "custom"],
         "labels": ["轻松破冰", "趣味脑洞", "轻甜心动", "纯自定义"],
         "hint": "内置档位均保持健康清新；更个性化玩法可在网页使用本地自定义卡组。"
+      },
+      "group_max_tier": {
+        "description": "群聊允许的最高题库档位",
+        "type": "string",
+        "default": "fun",
+        "options": ["chill", "fun", "sweet", "custom"],
+        "labels": [
+          "仅轻松破冰（chill）",
+          "最高趣味脑洞（chill / fun，群聊推荐）",
+          "开放轻甜心动（含 sweet）",
+          "全部开放含自定义卡组（custom）"
+        ],
+        "hint": "限制群聊房间中玩家可选的最高档位，防止陌生玩家选轻甜档位或导入不当自定义卡组；私聊不受此限。"
       }
     }
   },

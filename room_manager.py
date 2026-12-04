@@ -254,6 +254,8 @@ class RoomManager:
         fate_roulette_starting_hp: int = 4,
         ludo_planes_per_side: int = 2,
         truth_or_dare_default_tier: TodTier = "chill",
+        truth_or_dare_group_max_tier: TodTier = "fun",
+        custom_board_allow_group_custom_edit: bool = False,
         bomb_defusal_time_limit_seconds: int = 300,
         codenames_duet_max_turns: int = 9,
         the_mind_max_level: int = 6,
@@ -303,6 +305,15 @@ class RoomManager:
             )
         except ValueError:
             self.truth_or_dare_default_tier = "chill"
+        try:
+            self.truth_or_dare_group_max_tier: TodTier = normalize_tod_tier(
+                truth_or_dare_group_max_tier
+            )
+        except ValueError:
+            self.truth_or_dare_group_max_tier = "fun"
+        self.custom_board_allow_group_custom_edit = bool(
+            custom_board_allow_group_custom_edit
+        )
         self.bomb_defusal_time_limit_seconds = max(
             120, min(int(bomb_defusal_time_limit_seconds), 600)
         )
@@ -1162,14 +1173,20 @@ class RoomManager:
                 )
                 side_label = ""
             elif room.game_type == "custom_board":
+                allow_cb_edit = (
+                    True
+                    if room.source == "private"
+                    else self.custom_board_allow_group_custom_edit
+                )
                 preset_id = (
                     "blank"
-                    if str(side or "").strip().lower() == "blank"
+                    if allow_cb_edit and str(side or "").strip().lower() == "blank"
                     else "cozy_daily"
                 )
                 room.game = CustomBoardGame(
                     difficulty=room.difficulty,
                     preset_id=preset_id,
+                    allow_custom_edit=allow_cb_edit,
                 )
                 side_label = ""
             elif room.game_type == "truth_or_dare":
@@ -1182,9 +1199,15 @@ class RoomManager:
                     )
                 except ValueError:
                     tod_tier = self.truth_or_dare_default_tier
+                tod_max_tier: TodTier = (
+                    self.truth_or_dare_group_max_tier
+                    if room.source == "group"
+                    else "custom"
+                )
                 room.game = TruthOrDareGame(
                     difficulty=room.difficulty,
                     tier=tod_tier,
+                    max_tier=tod_max_tier,
                 )
                 side_label = ""
             elif room.game_type == "hanabi":
@@ -3887,12 +3910,24 @@ class RoomManager:
                 )
                 side_label = ""
             elif isinstance(room.game, CustomBoardGame):
-                prev_template = room.game.export_template()
+                allow_cb_edit = (
+                    True
+                    if room.source == "private"
+                    else self.custom_board_allow_group_custom_edit
+                )
+                prev_template = room.game.export_template() if allow_cb_edit else None
                 room.game = CustomBoardGame(
-                    difficulty=difficulty, template=prev_template
+                    difficulty=difficulty,
+                    template=prev_template,
+                    allow_custom_edit=allow_cb_edit,
                 )
                 side_label = ""
             elif isinstance(room.game, TruthOrDareGame):
+                tod_max_tier: TodTier = (
+                    self.truth_or_dare_group_max_tier
+                    if room.source == "group"
+                    else "custom"
+                )
                 prev_cards = (
                     {
                         "id": room.game.custom_deck_id,
@@ -3900,12 +3935,14 @@ class RoomManager:
                         "truths": list(room.game.custom_truths),
                         "dares": list(room.game.custom_dares),
                     }
-                    if room.game.custom_truths or room.game.custom_dares
+                    if tod_max_tier == "custom"
+                    and (room.game.custom_truths or room.game.custom_dares)
                     else None
                 )
                 room.game = TruthOrDareGame(
                     difficulty=difficulty,
                     tier=room.game.tier,
+                    max_tier=tod_max_tier,
                     custom_cards=prev_cards,
                 )
                 side_label = ""

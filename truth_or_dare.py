@@ -28,12 +28,34 @@ TodKind = Literal["truth", "dare"]
 
 VALID_TIERS: tuple[TodTier, ...] = ("chill", "fun", "sweet", "custom")
 
+TIER_ORDER: dict[TodTier, int] = {
+    "chill": 0,
+    "fun": 1,
+    "sweet": 2,
+    "custom": 3,
+}
+
 TIER_LABELS: dict[TodTier, str] = {
     "chill": "轻松破冰",
     "fun": "趣味脑洞",
     "sweet": "轻甜心动",
     "custom": "纯自定义",
 }
+
+
+def allowed_tiers_up_to(max_tier: TodTier) -> tuple[TodTier, ...]:
+    """Return ordered tiers permitted at or below ``max_tier``."""
+    ceiling = TIER_ORDER[normalize_tier(max_tier)]
+    return tuple(t for t in VALID_TIERS if TIER_ORDER[t] <= ceiling)
+
+
+def clamp_tier(tier: TodTier, max_tier: TodTier) -> TodTier:
+    """Clamp ``tier`` down to ``max_tier`` when it exceeds the room ceiling."""
+    norm_tier = normalize_tier(tier)
+    norm_max = normalize_tier(max_tier)
+    if TIER_ORDER[norm_tier] <= TIER_ORDER[norm_max]:
+        return norm_tier
+    return norm_max
 
 MAX_DECK_NAME_LEN = 32
 MAX_CARD_LEN = 160
@@ -326,6 +348,7 @@ class TruthOrDareGame:
 
     difficulty: Difficulty = "normal"
     tier: TodTier = "chill"
+    max_tier: TodTier = "custom"
     custom_cards: Mapping[str, Any] | None = None
     phase: TodPhase = "spin"
     round_number: int = 0
@@ -351,9 +374,18 @@ class TruthOrDareGame:
     history: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        self.tier = normalize_tier(self.tier)
-        if self.custom_cards is not None:
+        self.max_tier = normalize_tier(self.max_tier)
+        self.tier = clamp_tier(self.tier, self.max_tier)
+        if self.custom_cards is not None and self.allow_custom_deck:
             self._load_custom_cards(self.custom_cards)
+
+    @property
+    def allowed_tiers(self) -> tuple[TodTier, ...]:
+        return allowed_tiers_up_to(self.max_tier)
+
+    @property
+    def allow_custom_deck(self) -> bool:
+        return self.max_tier == "custom"
 
     @property
     def finished(self) -> bool:
@@ -432,7 +464,16 @@ class TruthOrDareGame:
         if self.finished:
             raise ValueError("本局真心话大冒险已经结束")
         norm_tier = normalize_tier(tier)
+        if TIER_ORDER[norm_tier] > TIER_ORDER[self.max_tier]:
+            raise PermissionError(
+                f"当前房间已将真心话大冒险最高档位限制为「{TIER_LABELS[self.max_tier]}」，"
+                f"不可切换至「{TIER_LABELS[norm_tier]}」"
+            )
         if custom_cards is not None:
+            if not self.allow_custom_deck:
+                raise PermissionError(
+                    f"当前房间最高档位为「{TIER_LABELS[self.max_tier]}」，暂不支持加载自定义卡组"
+                )
             self._load_custom_cards(custom_cards)
         self.tier = norm_tier
         if self.phase == "reveal":
@@ -628,6 +669,10 @@ class TruthOrDareGame:
             "phase": self.phase,
             "tier": self.tier,
             "tier_label": TIER_LABELS[self.tier],
+            "max_tier": self.max_tier,
+            "max_tier_label": TIER_LABELS[self.max_tier],
+            "allowed_tiers": list(self.allowed_tiers),
+            "allow_custom_deck": self.allow_custom_deck,
             "round_number": self.round_number,
             "prompt_id": self.prompt_id,
             "winner": self.winner,

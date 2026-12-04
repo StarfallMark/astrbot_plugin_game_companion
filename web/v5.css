@@ -2029,3 +2029,9 @@ html[data-perf="lite"] .om-back-card {
     transition: none !important;
   }
 }
+
+[data-tod-tier].is-locked {
+  opacity: 0.42;
+  border-style: dashed;
+  cursor: not-allowed;
+}

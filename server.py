@@ -749,6 +749,11 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         visitor = await self.manager.heartbeat(room, visitor_token)
+        if (
+            room.source == "group"
+            and not self.manager.custom_board_allow_group_custom_edit
+        ):
+            raise PermissionError("当前群聊房间未开放自定义棋盘模板编辑，请在私聊中使用")
         if not visitor.identity_confirmed or not visitor.qq:
             raise PermissionError("绑定 QQ 身份后才能保存、导入或删除自定义棋盘模板")
         store = getattr(self.plugin, "custom_board_store", None)
@@ -858,6 +863,11 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         visitor = await self.manager.heartbeat(room, visitor_token)
+        if (
+            room.source == "group"
+            and self.manager.truth_or_dare_group_max_tier != "custom"
+        ):
+            raise PermissionError("当前群聊房间未开放自定义真心话大冒险卡组，请在私聊中使用")
         if not visitor.identity_confirmed or not visitor.qq:
             raise PermissionError("绑定 QQ 身份后才能保存、导入或删除自定义卡组")
         store = getattr(self.plugin, "truth_or_dare_store", None)

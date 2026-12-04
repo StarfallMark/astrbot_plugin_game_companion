@@ -283,6 +283,7 @@ class CustomBoardGame:
 
     difficulty: Difficulty = "normal"
     preset_id: str = "cozy_daily"
+    allow_custom_edit: bool = True
     template: Mapping[str, Any] | None = None
     template_id: str = "cozy_daily"
     template_name: str = "温馨日常模板"
@@ -306,10 +307,13 @@ class CustomBoardGame:
     history: list[dict[str, Any]] = field(default_factory=list)
 
     def __post_init__(self) -> None:
-        if self.template is not None:
+        if self.template is not None and self.allow_custom_edit:
             self.apply_template(self.template)
         else:
-            self.apply_preset(self.preset_id or "cozy_daily")
+            preset = self.preset_id or "cozy_daily"
+            if not self.allow_custom_edit and preset != "cozy_daily":
+                preset = "cozy_daily"
+            self.apply_preset(preset)
 
     @property
     def finished(self) -> bool:
@@ -381,6 +385,10 @@ class CustomBoardGame:
         """Switch to a built-in preset and reset board progress."""
         presets = get_builtin_presets()
         key = str(preset_id or "cozy_daily").strip().lower()
+        if not self.allow_custom_edit and key != "cozy_daily":
+            raise PermissionError(
+                "当前群聊房间未开放自定义棋盘编辑，仅支持内置「温馨日常模板」（私聊不受限制）"
+            )
         preset = presets.get(key)
         if preset is None:
             raise ValueError("未知的内置棋盘模板，可选：cozy_daily 或 blank")
@@ -393,6 +401,10 @@ class CustomBoardGame:
 
     def apply_template(self, template: Mapping[str, Any]) -> dict[str, Any]:
         """Apply a validated custom board template and reset board progress."""
+        if not self.allow_custom_edit:
+            raise PermissionError(
+                "当前群聊房间未开放导入自定义棋盘，仅支持内置「温馨日常模板」（私聊或管理员开启后可用）"
+            )
         validated = validate_template(template)
         self.preset_id = "custom"
         self.template_id = str(validated["id"])
@@ -413,6 +425,10 @@ class CustomBoardGame:
         value: int = 0,
     ) -> dict[str, Any]:
         """Edit one cell in place with full plain-text & effect validation."""
+        if not self.allow_custom_edit:
+            raise PermissionError(
+                "当前群聊房间未开放编辑自定义棋盘格子（私聊或管理员开启后可用）"
+            )
         try:
             idx = int(index)
         except (TypeError, ValueError) as exc:
@@ -700,6 +716,7 @@ class CustomBoardGame:
             "finished": self.finished,
             "difficulty": self.difficulty,
             "preset_id": self.preset_id,
+            "allow_custom_edit": self.allow_custom_edit,
             "template_id": self.template_id,
             "template_name": self.template_name,
             "board_size": len(self.cells),

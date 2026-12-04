@@ -2399,7 +2399,12 @@
         : inBotRoll
         ? `${bName} 掷骰中…`
         : "掷骰前进";
-      document.getElementById("cbOpenStudioBtn").disabled = !g;
+      const allowCbEdit = g?.allow_custom_edit !== false;
+      const studioBtn = document.getElementById("cbOpenStudioBtn");
+      studioBtn.disabled = !g || !allowCbEdit;
+      studioBtn.title = allowCbEdit
+        ? "编辑棋盘格子与导入导出模板"
+        : "当前群聊房间仅开放内置温馨日常模板（私聊或管理员开启配置后可 DIY）";
 
       if (inBotRoll && canPlayerAct) {
         const autoKey = `${room.room_id}:${g.event_id ?? 0}:${(g.history || []).length}:${hPos}:${bPos}`;
@@ -2490,7 +2495,7 @@
 
         el.append(top, title, pawns);
         el.addEventListener("click", () => {
-          if (room.is_player && g && !g.finished) {
+          if (room.is_player && g && !g.finished && g.allow_custom_edit !== false) {
             cbStudioIndex = idx;
             openCustomBoardStudio();
           } else if (cell?.text) {
@@ -2632,16 +2637,34 @@
       const kind = g?.current_kind || "";
       const canAct = Boolean(room.is_player && room.status === "active" && g && !g.finished && !busyLocal);
 
+      const allowedTiers = new Set(
+        Array.isArray(g?.allowed_tiers) && g.allowed_tiers.length
+          ? g.allowed_tiers
+          : ["chill", "fun", "sweet", "custom"],
+      );
+      const allowCustomDeck = g?.allow_custom_deck !== false;
+      const maxTierLabel = g?.max_tier_label || "趣味脑洞";
+
       document.getElementById("todRoundPill").textContent = `第 ${g?.round_number || 1} 轮`;
       document.querySelectorAll("[data-tod-tier]").forEach((btn) => {
-        btn.classList.toggle("is-active", btn.dataset.todTier === tier);
-        btn.disabled = !canAct;
+        const tierKey = btn.dataset.todTier;
+        const locked = Boolean(g && !allowedTiers.has(tierKey));
+        btn.classList.toggle("is-active", tierKey === tier);
+        btn.classList.toggle("is-locked", locked);
+        btn.disabled = !canAct || locked;
+        btn.title = locked
+          ? `当前群聊房间最高仅开放至「${maxTierLabel}」档位`
+          : "";
       });
 
       document.getElementById("todSpinAction").disabled = !canAct || phase !== "spin";
       document.getElementById("todPickHumanAction").disabled = !canAct || phase !== "spin";
       document.getElementById("todPickBotAction").disabled = !canAct || phase !== "spin";
-      document.getElementById("todOpenDeckBtn").disabled = !g;
+      const deckBtn = document.getElementById("todOpenDeckBtn");
+      deckBtn.disabled = !g || !allowCustomDeck;
+      deckBtn.title = allowCustomDeck
+        ? "编辑或导入本地自定义卡组"
+        : `当前群聊最高仅开放至「${maxTierLabel}」，未开放自定义卡组`;
 
       const spinText = document.getElementById("todSpinText");
       if (!g) {
