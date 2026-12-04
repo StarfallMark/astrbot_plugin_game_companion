@@ -1556,6 +1556,62 @@ button.az-pattern-row.is-disabled-target {
   gap: 10px;
 }
 
+.pg-slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pg-slider-bound {
+  font-family: var(--gc-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gc-text-muted);
+  flex-shrink: 0;
+  min-width: 30px;
+  text-align: center;
+}
+
+.pg-angle-slider {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(56, 189, 248, 0.35), rgba(34, 197, 139, 0.55), rgba(245, 158, 11, 0.45));
+  outline: none;
+  cursor: pointer;
+}
+
+.pg-angle-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--gc-gold);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+  cursor: pointer;
+}
+
+.pg-angle-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  background: var(--gc-gold);
+  box-shadow: 0 0 10px rgba(245, 158, 11, 0.55);
+  cursor: pointer;
+}
+
+.pg-angle-slider:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .pg-aim-row {
   display: flex;
   align-items: center;
@@ -1567,17 +1623,26 @@ button.az-pattern-row.is-disabled-target {
 .pg-nudge-group {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 4px;
   flex-shrink: 0;
 }
 
 .pg-nudge-btn {
-  padding: 6px 7px;
-  min-height: 36px;
-  min-width: 36px;
+  padding: 5px 6px;
+  min-height: 34px;
+  min-width: 34px;
   font-family: var(--gc-font-mono);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
+  white-space: nowrap;
+}
+
+.pg-nudge-btn.is-micro {
+  min-width: 44px;
+  padding: 5px 5px;
+  border-color: rgba(94, 234, 212, 0.35);
+  color: var(--gc-accent-text);
 }
 
 .pg-angle-readout {
@@ -1717,7 +1782,10 @@ button.az-pattern-row.is-disabled-target {
   .pg-score-card { padding: 8px 10px; }
   .pg-big-score { font-size: 21px; }
   .pg-aim-row { flex-direction: column; align-items: stretch; }
-  .pg-nudge-group { justify-content: center; }
+  .pg-nudge-group { justify-content: center; gap: 3px; }
+  .pg-nudge-btn { min-width: 31px; padding: 5px 4px; font-size: 11px; }
+  .pg-nudge-btn.is-micro { min-width: 40px; }
+  .pg-angle-readout { min-width: 52px; font-size: 12px; padding: 5px 5px; }
   .pg-fire-group { justify-content: stretch; }
   .pg-fire-btn { flex: 1; }
 }

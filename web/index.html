@@ -1962,11 +1962,18 @@
             </div>
 
             <footer class="pg-controls-dock">
+              <div class="pg-slider-row">
+                <span class="pg-slider-bound">−76°</span>
+                <input id="pgAngleSlider" class="pg-angle-slider" type="range" min="-76" max="76" step="0.1" value="0" aria-label="精细调节发射角度" disabled />
+                <span class="pg-slider-bound">+76°</span>
+              </div>
               <div class="pg-aim-row">
                 <div class="pg-nudge-group" role="group" aria-label="微调发射角度">
                   <button id="pgAngleM5" class="secondary-action pg-nudge-btn" type="button">−5°</button>
                   <button id="pgAngleM1" class="secondary-action pg-nudge-btn" type="button">−1°</button>
+                  <button id="pgAngleM02" class="secondary-action pg-nudge-btn is-micro" type="button">−0.2°</button>
                   <span id="pgAngleReadout" class="pg-angle-readout">0.0°</span>
+                  <button id="pgAngleP02" class="secondary-action pg-nudge-btn is-micro" type="button">+0.2°</button>
                   <button id="pgAngleP1" class="secondary-action pg-nudge-btn" type="button">+1°</button>
                   <button id="pgAngleP5" class="secondary-action pg-nudge-btn" type="button">+5°</button>
                 </div>
@@ -1984,7 +1991,7 @@
                 <span><i class="pg-dot is-star"></i>星辉 100</span>
                 <span><i class="pg-dot is-prism"></i>棱镜 2×</span>
                 <span><i class="pg-dot is-nova"></i>新星 AoE</span>
-                <span class="v9-sub-meta">拖动或点选画布瞄准 · 空格键发射</span>
+                <span class="v9-sub-meta">拖动 / 滑块 / 滚轮 / ←→ 精准瞄准（Shift 更精细）· 空格发射</span>
               </div>
             </footer>
 

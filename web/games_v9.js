@@ -314,9 +314,11 @@
     let crPlaceRipple = null;
     let crFlashCells = []; // { r, c, owner, start }
     let crLastBoardBackup = null;
+    let crBackupSeq = -1;
     let crPrevMaxCascade = 0;
     let crBadgeTimer = 0;
     let crLastRenderKey = "";
+    let crSpriteCache = { key: "", sprites: null, bg: null };
 
     // ===================== Tsuro State =====================
     const TS_W = 640;
@@ -348,6 +350,7 @@
     let pgSelectedBoard = "";
     let pgAimAngle = 0;
     let pgDragging = false;
+    let pgLastDragPt = null;
     let pgQueue = [];
     let pgPlaybackActive = false;
     let pgActiveEv = null;
@@ -364,6 +367,9 @@
     let pgDisplayStats = null;
     let pgPrevPegsBackup = null;
     let pgPrevStatsBackup = null;
+    let pgBackupSeq = -1;
+    let pgPreviewCache = { key: "", pts: [] };
+    let pgSpriteCache = { key: "", pegs: null, bg: null };
     let pgBannerTimer = 0;
     let pgFeverTimer = 0;
     let pgLastRenderKey = "";
@@ -473,6 +479,7 @@
       crLastSeq = 0;
       crHover = null;
       crLastBoardBackup = null;
+      crBackupSeq = -1;
       crPrevMaxCascade = 0;
       crLastRenderKey = "";
 
@@ -490,9 +497,12 @@
       pgLastSeq = 0;
       pgAimAngle = 0;
       pgDragging = false;
+      pgLastDragPt = null;
       pgLitPegIds = new Set();
       pgPrevPegsBackup = null;
       pgPrevStatsBackup = null;
+      pgBackupSeq = -1;
+      pgPreviewCache = { key: "", pts: [] };
       pgLastRenderKey = "";
     }
 
@@ -2018,6 +2028,7 @@
       if (!crHydrated) {
         crHydrated = true;
         crLastSeq = seq;
+        crBackupSeq = seq;
         crLastBoardBackup = deepClone(g.board);
         crPrevMaxCascade = Number(g.human_max_cascade || 0);
         return;
@@ -2025,7 +2036,8 @@
       const evs = Array.isArray(g.last_turn_events) ? g.last_turn_events : [];
       const fresh = evs.filter((ev) => Number(ev?.seq || 0) > crLastSeq && ev.action_kind === "place");
       if (!fresh.length) {
-        if (!crPlaybackActive) {
+        if (!crPlaybackActive && seq !== crBackupSeq) {
+          crBackupSeq = seq;
           crLastBoardBackup = deepClone(g.board);
           crPrevMaxCascade = Number(g.human_max_cascade || 0);
         }
@@ -2039,38 +2051,109 @@
       if (!crPlaybackActive) startNextCrEvent();
     }
 
-    function drawPlasmaOrb(ctx, x, y, radius, isHuman, armed, light) {
-      const grad = ctx.createRadialGradient(
-        x - radius * 0.34, y - radius * 0.34, radius * 0.14,
-        x, y, radius,
-      );
-      if (isHuman) {
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.28, armed ? "#a7f3d0" : "#6ee7b7");
-        grad.addColorStop(0.72, light ? "#0d9466" : "#10b981");
-        grad.addColorStop(1, "#064e3b");
-      } else {
-        grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(0.28, armed ? "#fef08a" : "#fde68a");
-        grad.addColorStop(0.72, light ? "#d97706" : "#f59e0b");
-        grad.addColorStop(1, "#78350f");
+    function getCrSpritePack(light, lite, dpr) {
+      const key = `${light ? 1 : 0}|${lite ? 1 : 0}|${dpr}`;
+      if (crSpriteCache.key === key && crSpriteCache.sprites && crSpriteCache.bg) {
+        return crSpriteCache;
+      }
+      const makeOrb = (isHuman, armed) => {
+        const size = 48;
+        const half = size / 2;
+        const r = 14.5;
+        const c = document.createElement("canvas");
+        c.width = Math.round(size * dpr);
+        c.height = Math.round(size * dpr);
+        const octx = c.getContext("2d");
+        if (!octx) return c;
+        octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (!lite) {
+          octx.beginPath();
+          octx.arc(half, half, r * (armed ? 1.55 : 1.25), 0, Math.PI * 2);
+          octx.fillStyle = isHuman
+            ? (armed ? "rgba(52, 211, 153, 0.32)" : "rgba(34, 197, 139, 0.18)")
+            : (armed ? "rgba(251, 191, 36, 0.34)" : "rgba(245, 158, 11, 0.18)");
+          octx.fill();
+        }
+        const grad = octx.createRadialGradient(
+          half - r * 0.34, half - r * 0.34, r * 0.14,
+          half, half, r,
+        );
+        if (isHuman) {
+          grad.addColorStop(0, "#ffffff");
+          grad.addColorStop(0.28, armed ? "#a7f3d0" : "#6ee7b7");
+          grad.addColorStop(0.72, light ? "#0d9466" : "#10b981");
+          grad.addColorStop(1, "#064e3b");
+        } else {
+          grad.addColorStop(0, "#ffffff");
+          grad.addColorStop(0.28, armed ? "#fef08a" : "#fde68a");
+          grad.addColorStop(0.72, light ? "#d97706" : "#f59e0b");
+          grad.addColorStop(1, "#78350f");
+        }
+        octx.beginPath();
+        octx.arc(half, half, r, 0, Math.PI * 2);
+        octx.fillStyle = grad;
+        octx.fill();
+        return c;
+      };
+
+      const bgCanvas = document.createElement("canvas");
+      bgCanvas.width = Math.round(CR_W * dpr);
+      bgCanvas.height = Math.round(CR_H * dpr);
+      const bctx = bgCanvas.getContext("2d");
+      if (bctx) {
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const bg = bctx.createLinearGradient(0, 0, CR_W, CR_H);
+        if (light) {
+          bg.addColorStop(0, "#e7f3ec");
+          bg.addColorStop(1, "#d3e6dc");
+        } else {
+          bg.addColorStop(0, "#081218");
+          bg.addColorStop(1, "#0d1c26");
+        }
+        bctx.fillStyle = bg;
+        bctx.fillRect(0, 0, CR_W, CR_H);
+        const emptyFill = light ? "rgba(255, 255, 255, 0.56)" : "rgba(18, 34, 44, 0.65)";
+        const emptyStroke = light ? "rgba(25, 72, 55, 0.16)" : "rgba(148, 198, 178, 0.16)";
+        const emptyPip = light ? "rgba(25, 72, 55, 0.22)" : "rgba(148, 198, 178, 0.22)";
+        for (let r = 0; r < 6; r += 1) {
+          for (let c = 0; c < 9; c += 1) {
+            const x = CR_PAD + c * CR_CELL;
+            const y = CR_PAD + r * CR_CELL;
+            const crit = (r === 0 || r === 5) && (c === 0 || c === 8) ? 2 : (r === 0 || r === 5 || c === 0 || c === 8) ? 3 : 4;
+            host.roundedRectPath(bctx, x + 3, y + 3, CR_CELL - 6, CR_CELL - 6, 11);
+            bctx.fillStyle = emptyFill;
+            bctx.fill();
+            bctx.strokeStyle = emptyStroke;
+            bctx.lineWidth = 1.1;
+            bctx.stroke();
+            bctx.fillStyle = emptyPip;
+            for (let p = 0; p < crit; p += 1) {
+              bctx.beginPath();
+              bctx.arc(x + 12 + p * 7, y + 12, 1.8, 0, Math.PI * 2);
+              bctx.fill();
+            }
+          }
+        }
       }
 
-      if (!isLite()) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(x, y, radius * (armed ? 1.55 : 1.25), 0, Math.PI * 2);
-        ctx.fillStyle = isHuman
-          ? (armed ? "rgba(52, 211, 153, 0.32)" : "rgba(34, 197, 139, 0.18)")
-          : (armed ? "rgba(251, 191, 36, 0.34)" : "rgba(245, 158, 11, 0.18)");
-        ctx.fill();
-        ctx.restore();
-      }
+      crSpriteCache = {
+        key,
+        bg: bgCanvas,
+        sprites: {
+          hc: makeOrb(true, false),
+          ha: makeOrb(true, true),
+          bc: makeOrb(false, false),
+          ba: makeOrb(false, true),
+        },
+      };
+      return crSpriteCache;
+    }
 
-      ctx.beginPath();
-      ctx.arc(x, y, radius, 0, Math.PI * 2);
-      ctx.fillStyle = grad;
-      ctx.fill();
+    function drawPlasmaOrb(ctx, x, y, radius, isHuman, armed, sprites) {
+      const sprite = isHuman ? (armed ? sprites.ha : sprites.hc) : (armed ? sprites.ba : sprites.bc);
+      const drawSize = radius * (48 / 14.5);
+      const half = drawSize * 0.5;
+      ctx.drawImage(sprite, x - half, y - half, drawSize, drawSize);
     }
 
     function drawChainReactionCanvas(now = performance.now()) {
@@ -2082,6 +2165,10 @@
 
       const g = room.game;
       const light = isLight();
+      const lite = isLite();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pack = getCrSpritePack(light, lite, dpr);
+      const sprites = pack.sprites;
 
       // Advance wave state machine
       if (crPlaybackActive && crActiveEv) {
@@ -2099,7 +2186,7 @@
             playChimeStep(host, Math.min(crWaveIndex + 1, 14), "orb");
 
             // Track assimilated cells for flash effect
-            if (prev && crDisplayBoard && !isLite()) {
+            if (prev && crDisplayBoard && !lite) {
               for (let r = 0; r < 6; r += 1) {
                 for (let c = 0; c < 9; c += 1) {
                   const oldOw = prev[r]?.[c]?.owner || "";
@@ -2125,17 +2212,8 @@
         }
       }
 
-      // Quantum glass background
-      const bg = ctx.createLinearGradient(0, 0, CR_W, CR_H);
-      if (light) {
-        bg.addColorStop(0, "#e7f3ec");
-        bg.addColorStop(1, "#d3e6dc");
-      } else {
-        bg.addColorStop(0, "#081218");
-        bg.addColorStop(1, "#0d1c26");
-      }
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, CR_W, CR_H);
+      // Blit pre-rendered quantum glass background + empty grid in 1 drawImage call
+      ctx.drawImage(pack.bg, 0, 0, CR_W, CR_H);
 
       const boardData = (crPlaybackActive && crDisplayBoard) ? crDisplayBoard : g?.board;
       const critGrid = g?.critical_mass_grid;
@@ -2150,36 +2228,31 @@
           const isHuman = cell.owner === "human";
           const isBot = cell.owner === "bot";
 
-          host.roundedRectPath(ctx, x + 3, y + 3, CR_CELL - 6, CR_CELL - 6, 11);
-          if (isHuman) {
-            ctx.fillStyle = light
-              ? (armed ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.12)")
-              : (armed ? "rgba(34, 197, 139, 0.20)" : "rgba(34, 197, 139, 0.09)");
-          } else if (isBot) {
-            ctx.fillStyle = light
-              ? (armed ? "rgba(245, 158, 11, 0.24)" : "rgba(245, 158, 11, 0.12)")
-              : (armed ? "rgba(245, 158, 11, 0.20)" : "rgba(245, 158, 11, 0.09)");
-          } else {
-            ctx.fillStyle = light ? "rgba(255, 255, 255, 0.56)" : "rgba(18, 34, 44, 0.65)";
-          }
-          ctx.fill();
-
-          ctx.strokeStyle = isHuman
-            ? (armed ? "#34d399" : "rgba(34, 197, 139, 0.45)")
-            : isBot
-            ? (armed ? "#fbbf24" : "rgba(245, 158, 11, 0.45)")
-            : (light ? "rgba(25, 72, 55, 0.16)" : "rgba(148, 198, 178, 0.16)");
-          ctx.lineWidth = armed ? 2 : 1.1;
-          ctx.stroke();
-
-          // Subtle critical mass pips in top-left corner of each cell
-          for (let p = 0; p < crit; p += 1) {
-            ctx.beginPath();
-            ctx.arc(x + 12 + p * 7, y + 12, 1.8, 0, Math.PI * 2);
-            ctx.fillStyle = p < cell.count
-              ? (isHuman ? "#22c58b" : "#f59e0b")
-              : (light ? "rgba(25, 72, 55, 0.22)" : "rgba(148, 198, 178, 0.22)");
+          // Only redraw cell surface & active pips when occupied
+          if (isHuman || isBot) {
+            host.roundedRectPath(ctx, x + 3, y + 3, CR_CELL - 6, CR_CELL - 6, 11);
+            if (isHuman) {
+              ctx.fillStyle = light
+                ? (armed ? "rgba(16, 185, 129, 0.24)" : "rgba(16, 185, 129, 0.12)")
+                : (armed ? "rgba(34, 197, 139, 0.20)" : "rgba(34, 197, 139, 0.09)");
+              ctx.strokeStyle = armed ? "#34d399" : "rgba(34, 197, 139, 0.45)";
+            } else {
+              ctx.fillStyle = light
+                ? (armed ? "rgba(245, 158, 11, 0.24)" : "rgba(245, 158, 11, 0.12)")
+                : (armed ? "rgba(245, 158, 11, 0.20)" : "rgba(245, 158, 11, 0.09)");
+              ctx.strokeStyle = armed ? "#fbbf24" : "rgba(245, 158, 11, 0.45)";
+            }
             ctx.fill();
+            ctx.lineWidth = armed ? 2 : 1.1;
+            ctx.stroke();
+
+            ctx.fillStyle = isHuman ? "#22c58b" : "#f59e0b";
+            const litPips = Math.min(cell.count, crit);
+            for (let p = 0; p < litPips; p += 1) {
+              ctx.beginPath();
+              ctx.arc(x + 12 + p * 7, y + 12, 1.8, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
 
           // Hover indicator on legal cell
@@ -2190,17 +2263,17 @@
             ctx.stroke();
           }
 
-          // Draw living orbiting / vibrating plasma orbs!
+          // Draw living orbiting / vibrating plasma orbs via pre-rendered sprites!
           if (cell.count > 0 && cell.owner) {
             const cx = x + CR_CELL / 2;
             const cy = y + CR_CELL / 2 + 2;
             const count = Math.min(cell.count, 4);
             const speed = armed ? 0.0068 : 0.0024;
-            const baseAng = isLite() ? 0.4 : (now * speed + (r * 7 + c * 13) * 0.7);
-            const jx = (armed && !isLite()) ? Math.sin(now * 0.045 + r * 3 + c) * 2.4 : 0;
-            const jy = (armed && !isLite()) ? Math.cos(now * 0.052 + c * 5 + r) * 2.4 : 0;
+            const baseAng = lite ? 0.4 : (now * speed + (r * 7 + c * 13) * 0.7);
+            const jx = (armed && !lite) ? Math.sin(now * 0.045 + r * 3 + c) * 2.4 : 0;
+            const jy = (armed && !lite) ? Math.cos(now * 0.052 + c * 5 + r) * 2.4 : 0;
 
-            if (armed && isLite()) {
+            if (armed && lite) {
               ctx.save();
               ctx.setLineDash([4, 3]);
               ctx.beginPath();
@@ -2212,8 +2285,8 @@
             }
 
             if (count === 1) {
-              const bob = isLite() ? 0 : Math.sin(now * 0.004 + r + c) * 2;
-              drawPlasmaOrb(ctx, cx + jx, cy + bob + jy, 14.5, isHuman, armed, light);
+              const bob = lite ? 0 : Math.sin(now * 0.004 + r + c) * 2;
+              drawPlasmaOrb(ctx, cx + jx, cy + bob + jy, 14.5, isHuman, armed, sprites);
             } else {
               const orbitR = count === 2 ? 12.5 : 14.5;
               const orbR = count === 2 ? 12.2 : 10.6;
@@ -2226,7 +2299,7 @@
                   orbR,
                   isHuman,
                   armed,
-                  light,
+                  sprites,
                 );
               }
             }
@@ -2308,7 +2381,7 @@
               ctx.lineCap = "round";
               ctx.stroke();
               ctx.restore();
-              drawPlasmaOrb(ctx, px, py, 9.5, isHuman, true, light);
+              drawPlasmaOrb(ctx, px, py, 9.5, isHuman, true, sprites);
             });
           });
         }
@@ -2411,7 +2484,7 @@
       }
 
       if (!fromPlayback) {
-        drawChainReactionCanvas(performance.now());
+        if (!rafId) drawChainReactionCanvas(performance.now());
         ensureRaf();
       }
     }
@@ -3065,7 +3138,7 @@
       }
 
       if (!fromPlayback) {
-        drawTsuroCanvas(performance.now());
+        if (!rafId) drawTsuroCanvas(performance.now());
         ensureRaf();
       }
     }
@@ -3090,7 +3163,10 @@
        GAME 30: 《星辉弹珠》 Arcane Peggle (600x680 High-DPI Physics VFX)
        ====================================================================== */
 
-    function computePegglePreview(angleDeg, pegs) {
+    function computePegglePreview(angleDeg, pegs, cacheKey = "") {
+      if (cacheKey && pgPreviewCache.key === cacheKey) {
+        return pgPreviewCache.pts;
+      }
       const rad = (clamp(angleDeg, PG_MIN_ANG, PG_MAX_ANG) * Math.PI) / 180;
       let x = PG_LX + PG_BARREL * Math.sin(rad);
       let y = PG_LY + PG_BARREL * Math.cos(rad);
@@ -3147,6 +3223,7 @@
         }
         if (y > PG_BUCKET_Y) break;
       }
+      if (cacheKey) pgPreviewCache = { key: cacheKey, pts };
       return pts;
     }
 
@@ -3272,25 +3349,31 @@
       if (!pgHydrated) {
         pgHydrated = true;
         pgLastSeq = seq;
+        pgBackupSeq = seq;
         pgPrevPegsBackup = deepClone(g.pegs || []);
         pgPrevStatsBackup = capturePeggleStats(g);
+        pgPreviewCache = { key: "", pts: [] };
         return;
       }
       const evs = Array.isArray(g.last_turn_events) ? g.last_turn_events : [];
       const fresh = evs.filter((ev) => Number(ev?.seq || 0) > pgLastSeq && ev.action === "fire");
       if (!fresh.length) {
-        if (!pgPlaybackActive) {
+        if (!pgPlaybackActive && seq !== pgBackupSeq) {
+          pgBackupSeq = seq;
           pgPrevPegsBackup = deepClone(g.pegs || []);
           pgPrevStatsBackup = capturePeggleStats(g);
+          pgPreviewCache = { key: "", pts: [] };
         }
         return;
       }
       pgLastSeq = Number(fresh[fresh.length - 1].seq || seq);
+      pgPreviewCache = { key: "", pts: [] };
 
       if (isLite()) {
         const lastEv = fresh[fresh.length - 1];
         if (lastEv.fever_triggered) triggerPeggleFeverBanner(lastEv);
         if (lastEv.bucket_caught) triggerPeggleBucketBanner(lastEv);
+        pgBackupSeq = seq;
         pgPrevPegsBackup = deepClone(g.pegs || []);
         pgPrevStatsBackup = capturePeggleStats(g);
         return;
@@ -3332,36 +3415,123 @@
       pgBannerTimer = window.setTimeout(() => { el.hidden = true; }, 1700);
     }
 
-    function drawPegglePeg(ctx, peg, isLit, now, light) {
-      const r = PG_RPEG;
-      ctx.save();
-      ctx.translate(peg.x, peg.y);
-
+    function getPgSpritePack(light, dpr) {
+      const key = `${light ? 1 : 0}|${dpr}`;
+      if (pgSpriteCache.key === key && pgSpriteCache.pegs && pgSpriteCache.bg) {
+        return pgSpriteCache;
+      }
       const palettes = {
-        core: { glow: "rgba(245, 158, 11, 0.45)", hi: "#fef08a", mid: "#f59e0b", lo: "#9a3412" },
-        star: { glow: "rgba(56, 189, 248, 0.36)", hi: "#e0f2fe", mid: "#0ea5e9", lo: "#1e3a8a" },
-        prism: { glow: "rgba(192, 132, 252, 0.48)", hi: "#f3e8ff", mid: "#a855f7", lo: "#4c1d95" },
-        nova: { glow: "rgba(244, 63, 94, 0.48)", hi: "#ffe4e6", mid: "#f43f5e", lo: "#881337" },
+        core: { hi: "#fef08a", mid: "#f59e0b", lo: "#9a3412" },
+        star: { hi: "#e0f2fe", mid: "#0ea5e9", lo: "#1e3a8a" },
+        prism: { hi: "#f3e8ff", mid: "#a855f7", lo: "#4c1d95" },
+        nova: { hi: "#ffe4e6", mid: "#f43f5e", lo: "#881337" },
       };
-      const pal = palettes[peg.kind] || palettes.star;
+      const pegs = {};
+      const r = PG_RPEG;
+      const size = 48;
+      const half = size / 2;
+      Object.keys(palettes).forEach((kind) => {
+        const pal = palettes[kind];
+        [0, 1].forEach((litFlag) => {
+          const isLit = litFlag === 1;
+          const c = document.createElement("canvas");
+          c.width = Math.round(size * dpr);
+          c.height = Math.round(size * dpr);
+          const pctx = c.getContext("2d");
+          if (pctx) {
+            pctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            pctx.translate(half, half);
+            const grad = pctx.createRadialGradient(-4, -4, 1.8, 0, 0, r);
+            grad.addColorStop(0, "#ffffff");
+            grad.addColorStop(0.28, isLit ? "#ffffff" : pal.hi);
+            grad.addColorStop(0.75, pal.mid);
+            grad.addColorStop(1, pal.lo);
+            pctx.beginPath();
+            pctx.arc(0, 0, r, 0, Math.PI * 2);
+            pctx.fillStyle = grad;
+            pctx.fill();
+            pctx.strokeStyle = isLit ? "#ffffff" : (light ? "rgba(15, 23, 42, 0.25)" : "rgba(255, 255, 255, 0.42)");
+            pctx.lineWidth = isLit ? 2.4 : 1.2;
+            pctx.stroke();
+
+            pctx.fillStyle = "#ffffff";
+            pctx.textAlign = "center";
+            pctx.textBaseline = "middle";
+            if (kind === "prism") {
+              pctx.font = '900 10px "JetBrains Mono", monospace';
+              pctx.fillText("2×", 0, 0.5);
+            } else if (kind === "nova") {
+              pctx.font = "900 12px sans-serif";
+              pctx.fillText("✦", 0, 0.5);
+            } else if (kind === "core") {
+              pctx.beginPath();
+              pctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+              pctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+              pctx.fill();
+            }
+          }
+          pegs[`${kind}_${litFlag}`] = c;
+        });
+      });
+
+      const bgCanvas = document.createElement("canvas");
+      bgCanvas.width = Math.round(PG_W * dpr);
+      bgCanvas.height = Math.round(PG_H * dpr);
+      const bctx = bgCanvas.getContext("2d");
+      if (bctx) {
+        bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const bg = bctx.createRadialGradient(PG_W / 2, 160, 40, PG_W / 2, PG_H / 2, 520);
+        if (light) {
+          bg.addColorStop(0, "#f7fbf8");
+          bg.addColorStop(0.6, "#e6f0ea");
+          bg.addColorStop(1, "#d4e4dc");
+        } else {
+          bg.addColorStop(0, "#142038");
+          bg.addColorStop(0.55, "#0a1324");
+          bg.addColorStop(1, "#050912");
+        }
+        bctx.fillStyle = bg;
+        bctx.fillRect(0, 0, PG_W, PG_H);
+        if (light) {
+          bctx.strokeStyle = "rgba(20, 133, 93, 0.11)";
+          bctx.lineWidth = 1.2;
+          [150, 260, 360].forEach((rad) => {
+            bctx.beginPath();
+            bctx.arc(PG_W / 2, 340, rad, 0, Math.PI * 2);
+            bctx.stroke();
+          });
+        }
+        bctx.strokeStyle = light ? "rgba(154, 98, 8, 0.28)" : "rgba(240, 185, 91, 0.25)";
+        bctx.lineWidth = 2;
+        bctx.strokeRect(4, 4, PG_W - 8, PG_H - 8);
+      }
+
+      pgSpriteCache = { key, pegs, bg: bgCanvas };
+      return pgSpriteCache;
+    }
+
+    function drawPegglePeg(ctx, peg, isLit, now, lite, pegSprites) {
+      const r = PG_RPEG;
+      const kind = peg.kind in { core: 1, star: 1, prism: 1, nova: 1 } ? peg.kind : "star";
 
       // Ambient pulse rings for Core, Prism & Nova
-      if (!isLite()) {
-        if (peg.kind === "core" || isLit) {
+      if (!lite) {
+        if (kind === "core" || isLit) {
           const p = 0.5 + 0.5 * Math.sin(now * 0.005 + peg.x * 0.03);
           ctx.beginPath();
-          ctx.arc(0, 0, r + (isLit ? 9 : 4 + p * 3.5), 0, Math.PI * 2);
-          ctx.fillStyle = isLit ? "rgba(255, 255, 255, 0.45)" : pal.glow;
+          ctx.arc(peg.x, peg.y, r + (isLit ? 9 : 4 + p * 3.5), 0, Math.PI * 2);
+          ctx.fillStyle = isLit ? "rgba(255, 255, 255, 0.45)" : "rgba(245, 158, 11, 0.45)";
           ctx.fill();
-        } else if (peg.kind === "nova") {
+        } else if (kind === "nova") {
           const p = 0.5 + 0.5 * Math.sin(now * 0.006);
           ctx.beginPath();
-          ctx.arc(0, 0, r + 5 + p * 4, 0, Math.PI * 2);
+          ctx.arc(peg.x, peg.y, r + 5 + p * 4, 0, Math.PI * 2);
           ctx.strokeStyle = "rgba(244, 63, 94, 0.5)";
           ctx.lineWidth = 1.6;
           ctx.stroke();
-        } else if (peg.kind === "prism") {
+        } else if (kind === "prism") {
           ctx.save();
+          ctx.translate(peg.x, peg.y);
           ctx.rotate(now * 0.002);
           ctx.strokeStyle = "rgba(216, 180, 254, 0.72)";
           ctx.lineWidth = 1.5;
@@ -3370,37 +3540,8 @@
         }
       }
 
-      // Main rune orb body
-      const grad = ctx.createRadialGradient(-4, -4, 1.8, 0, 0, r);
-      grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(0.28, isLit ? "#ffffff" : pal.hi);
-      grad.addColorStop(0.75, pal.mid);
-      grad.addColorStop(1, pal.lo);
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fillStyle = grad;
-      ctx.fill();
-      ctx.strokeStyle = isLit ? "#ffffff" : (light ? "rgba(15, 23, 42, 0.25)" : "rgba(255, 255, 255, 0.42)");
-      ctx.lineWidth = isLit ? 2.4 : 1.2;
-      ctx.stroke();
-
-      // Inner glyph for clarity & colorblind accessibility
-      ctx.fillStyle = "#ffffff";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      if (peg.kind === "prism") {
-        ctx.font = '900 10px "JetBrains Mono", monospace';
-        ctx.fillText("2×", 0, 0.5);
-      } else if (peg.kind === "nova") {
-        ctx.font = '900 12px sans-serif';
-        ctx.fillText("✦", 0, 0.5);
-      } else if (peg.kind === "core") {
-        ctx.beginPath();
-        ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
-        ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
-        ctx.fill();
-      }
-      ctx.restore();
+      const sprite = pegSprites[`${kind}_${isLit ? 1 : 0}`] || pegSprites.star_0;
+      ctx.drawImage(sprite, peg.x - 24, peg.y - 24, 48, 48);
     }
 
     function drawPeggleCanvas(now = performance.now()) {
@@ -3412,6 +3553,9 @@
 
       const g = room.game;
       const light = isLight();
+      const lite = isLite();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const pack = getPgSpritePack(light, dpr);
 
       // Advance shot playback state machine
       let activeBall = null;
@@ -3504,45 +3648,22 @@
         }
       }
 
-      // Cosmic dome backdrop
-      const bg = ctx.createRadialGradient(PG_W / 2, 160, 40, PG_W / 2, PG_H / 2, 520);
-      if (light) {
-        bg.addColorStop(0, "#f7fbf8");
-        bg.addColorStop(0.6, "#e6f0ea");
-        bg.addColorStop(1, "#d4e4dc");
-      } else {
-        bg.addColorStop(0, "#142038");
-        bg.addColorStop(0.55, "#0a1324");
-        bg.addColorStop(1, "#050912");
-      }
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, PG_W, PG_H);
+      // Blit pre-rendered cosmic dome backdrop + side rails in 1 drawImage call
+      ctx.drawImage(pack.bg, 0, 0, PG_W, PG_H);
 
-      // Background cosmic stars / celestial rings
-      if (light) {
-        ctx.strokeStyle = "rgba(20, 133, 93, 0.11)";
-        ctx.lineWidth = 1.2;
-        [150, 260, 360].forEach((r) => {
-          ctx.beginPath();
-          ctx.arc(PG_W / 2, 340, r, 0, Math.PI * 2);
-          ctx.stroke();
-        });
-      } else {
-        COSMIC_STARS.forEach((st) => {
-          const tw = isLite() ? 0.5 : (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(now * 0.0024 + st.phase)));
+      // Background twinkling cosmic stars (dark theme)
+      if (!light) {
+        for (let i = 0; i < COSMIC_STARS.length; i += 1) {
+          const st = COSMIC_STARS[i];
+          const tw = lite ? 0.5 : (0.3 + 0.7 * (0.5 + 0.5 * Math.sin(now * 0.0024 + st.phase)));
           ctx.fillStyle = st.tint;
           ctx.globalAlpha = tw * 0.65;
           ctx.beginPath();
           ctx.arc(st.u * PG_W, st.v * PG_H, st.r, 0, Math.PI * 2);
           ctx.fill();
-        });
+        }
         ctx.globalAlpha = 1;
       }
-
-      // Ornate arena side rails
-      ctx.strokeStyle = light ? "rgba(154, 98, 8, 0.28)" : "rgba(240, 185, 91, 0.25)";
-      ctx.lineWidth = 2;
-      ctx.strokeRect(4, 4, PG_W - 8, PG_H - 8);
 
       // Pegs list (live, playback, or setup preview)
       const pegsToDraw = !g
@@ -3551,12 +3672,13 @@
         ? pgDisplayPegs
         : (g.pegs || []);
 
-      // Live parabolic aim preview (when Human can aim or Bot is telegraphing!)
+      // Live parabolic aim preview (cached by angle + board state -> 0 checks/frame while idle!)
       const canAim = Boolean(
         !busy && room.is_player && room.status === "active" && g && !g.finished && g.turn === "human" && !pgPlaybackActive,
       );
       if (canAim || pgSubPhase === "telegraph") {
-        const previewPts = computePegglePreview(cannonAngle, pegsToDraw);
+        const previewCacheKey = `${cannonAngle.toFixed(2)}|${g ? `${g.action_seq}:${g.pegs_remaining}:${pgPlaybackActive ? pgActiveEv?.seq || 0 : 0}` : `setup:${pgSelectedBoard}`}`;
+        const previewPts = computePegglePreview(cannonAngle, pegsToDraw, previewCacheKey);
         const isBotTele = pgSubPhase === "telegraph";
         ctx.save();
         for (let i = 1; i < previewPts.length; i += 1) {
@@ -3579,11 +3701,12 @@
         ctx.restore();
       }
 
-      // Draw all alive rune pegs
-      pegsToDraw.forEach((peg) => {
-        if (!peg.alive) return;
-        drawPegglePeg(ctx, peg, pgLitPegIds.has(peg.id), now, light);
-      });
+      // Draw all alive rune pegs via pre-rendered sprites
+      for (let i = 0; i < pegsToDraw.length; i += 1) {
+        const peg = pegsToDraw[i];
+        if (!peg.alive) continue;
+        drawPegglePeg(ctx, peg, pgLitPegIds.has(peg.id), now, lite, pack.pegs);
+      }
 
       // Shockwave ripples (peg hits & Nova 82px AoE)
       for (let i = pgRipples.length - 1; i >= 0; i -= 1) {
@@ -3741,13 +3864,18 @@
     }
 
     function setPeggleAngle(nextAngle) {
-      pgAimAngle = Math.round(clamp(nextAngle, PG_MIN_ANG, PG_MAX_ANG) * 10) / 10;
+      const clamped = Math.round(clamp(nextAngle, PG_MIN_ANG, PG_MAX_ANG) * 10) / 10;
+      pgAimAngle = Object.is(clamped, -0) ? 0 : clamped;
       const readout = document.getElementById("pgAngleReadout");
       if (readout) readout.textContent = `${pgAimAngle > 0 ? "+" : ""}${pgAimAngle.toFixed(1)}°`;
-      drawPeggleCanvas(performance.now());
+      const slider = document.getElementById("pgAngleSlider");
+      if (slider && document.activeElement !== slider) {
+        slider.value = pgAimAngle.toFixed(1);
+      }
+      if (!rafId) drawPeggleCanvas(performance.now());
     }
 
-    function aimPeggleAtEvent(event) {
+    function aimPeggleAtEvent(event, { fineDrag = false } = {}) {
       const canvas = document.getElementById("pgCanvas");
       const room = host.getRoom();
       const g = room?.game;
@@ -3755,6 +3883,14 @@
       if (!room.is_player || room.status !== "active" || g.finished || g.turn !== "human") return;
       const pt = canvasPoint(canvas, event, PG_W, PG_H);
       if (!pt) return;
+      if (fineDrag && pgLastDragPt) {
+        const prevDeg = (Math.atan2(pgLastDragPt.x - PG_LX, Math.max(18, pgLastDragPt.y - PG_LY)) * 180) / Math.PI;
+        const currDeg = (Math.atan2(pt.x - PG_LX, Math.max(18, pt.y - PG_LY)) * 180) / Math.PI;
+        pgLastDragPt = pt;
+        setPeggleAngle(pgAimAngle + (currDeg - prevDeg) * 0.25);
+        return;
+      }
+      pgLastDragPt = pt;
       const dx = pt.x - PG_LX;
       const dy = Math.max(18, pt.y - PG_LY);
       const deg = (Math.atan2(dx, dy) * 180) / Math.PI;
@@ -3801,9 +3937,15 @@
         document.getElementById("pgBotMeta").textContent = "最高连击 0 · 能量桶接球 0";
         document.getElementById("pgFireBtn").disabled = true;
         document.getElementById("pgResignBtn").disabled = true;
+        ["pgAngleM5", "pgAngleM1", "pgAngleM02", "pgAngleP02", "pgAngleP1", "pgAngleP5", "pgAngleSlider"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = true;
+        });
         document.getElementById("pgAngleReadout").textContent = `${pgAimAngle > 0 ? "+" : ""}${pgAimAngle.toFixed(1)}°`;
+        const slider = document.getElementById("pgAngleSlider");
+        if (slider) slider.value = pgAimAngle.toFixed(1);
         renderHistoryPills(document.getElementById("pgHistory"), [], "可选定心仪星图后点击右侧开局！");
-        drawPeggleCanvas(performance.now());
+        if (!rafId) drawPeggleCanvas(performance.now());
         ensureRaf();
         return;
       }
@@ -3813,16 +3955,32 @@
         !busy && room.is_player && room.status === "active" && !g.finished && g.turn === "human" && !pgPlaybackActive,
       );
 
-      const key = JSON.stringify({
-        seq: g.action_seq,
-        v: view,
-        playing: pgPlaybackActive,
-        activeSeq: pgActiveEv?.seq || 0,
-        subPhase: pgSubPhase,
-        busy,
-        isPlayer: room.is_player,
-        status: room.status,
-      });
+      // Scalar-only render diff key (never JSON.stringify full pegs / ball_path on 1s poll!)
+      const key = [
+        g.action_seq,
+        g.board_id,
+        view.human_score ?? 0,
+        view.bot_score ?? 0,
+        view.human_shots ?? 0,
+        view.bot_shots ?? 0,
+        view.human_max_combo ?? 0,
+        view.bot_max_combo ?? 0,
+        view.human_bucket_catches ?? 0,
+        view.bot_bucket_catches ?? 0,
+        view.human_bucket_refunds ?? 0,
+        view.bot_bucket_refunds ?? 0,
+        view.cores_remaining ?? 0,
+        view.fever_multiplier ?? 1,
+        view.turn || "",
+        view.finished ? 1 : 0,
+        pgPlaybackActive ? 1 : 0,
+        pgActiveEv?.seq || 0,
+        pgSubPhase,
+        (g.history || []).length,
+        busy ? 1 : 0,
+        room.is_player ? 1 : 0,
+        room.status,
+      ].join("|");
       if (key !== pgLastRenderKey) {
         pgLastRenderKey = key;
         document.getElementById("pgBoardPill").textContent = g.board_name || PG_BOARD_LABELS[g.board_id] || "星穹圣殿";
@@ -3850,11 +4008,15 @@
 
         document.getElementById("pgFireBtn").disabled = !canAct;
         document.getElementById("pgResignBtn").disabled = !canAct;
-        ["pgAngleM5", "pgAngleM1", "pgAngleP1", "pgAngleP5"].forEach((id) => {
-          const btn = document.getElementById(id);
-          if (btn) btn.disabled = !canAct;
+        ["pgAngleM5", "pgAngleM1", "pgAngleM02", "pgAngleP02", "pgAngleP1", "pgAngleP5", "pgAngleSlider"].forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = !canAct;
         });
         document.getElementById("pgAngleReadout").textContent = `${pgAimAngle > 0 ? "+" : ""}${pgAimAngle.toFixed(1)}°`;
+        const slider = document.getElementById("pgAngleSlider");
+        if (slider && document.activeElement !== slider) {
+          slider.value = pgAimAngle.toFixed(1);
+        }
 
         const visiblePgHist = (g.history || []).filter((ev) => {
           if (!pgPlaybackActive || !pgActiveEv) return true;
@@ -3875,7 +4037,7 @@
       }
 
       if (!fromPlayback) {
-        drawPeggleCanvas(performance.now());
+        if (!rafId) drawPeggleCanvas(performance.now());
         ensureRaf();
       }
     }
@@ -3933,12 +4095,12 @@
         const next = (r >= 0 && r < 6 && c >= 0 && c < 9) ? { r, c } : null;
         if ((next?.r !== crHover?.r) || (next?.c !== crHover?.c)) {
           crHover = next;
-          drawChainReactionCanvas(performance.now());
+          if (!rafId) drawChainReactionCanvas(performance.now());
         }
       });
       crCanvas?.addEventListener("pointerleave", () => {
         crHover = null;
-        drawChainReactionCanvas(performance.now());
+        if (!rafId) drawChainReactionCanvas(performance.now());
       });
       document.getElementById("crResignBtn")?.addEventListener("click", () => sendAction("chain_reaction/action", { action: "resign" }));
 
@@ -3966,6 +4128,7 @@
       document.querySelectorAll("[data-pg-board]").forEach((btn) => {
         btn.addEventListener("click", () => {
           pgSelectedBoard = btn.dataset.pgBoard || "";
+          pgPreviewCache = { key: "", pts: [] };
           host.SoundFX?.chime?.();
           pgLastRenderKey = "";
           renderPeggle();
@@ -3974,16 +4137,38 @@
       const pgCanvas = document.getElementById("pgCanvas");
       pgCanvas?.addEventListener("pointerdown", (ev) => {
         pgDragging = true;
+        pgLastDragPt = null;
         pgCanvas.setPointerCapture?.(ev.pointerId);
-        aimPeggleAtEvent(ev);
+        aimPeggleAtEvent(ev, { fineDrag: false });
       });
       pgCanvas?.addEventListener("pointermove", (ev) => {
-        if (pgDragging) aimPeggleAtEvent(ev);
+        if (pgDragging) aimPeggleAtEvent(ev, { fineDrag: Boolean(ev.shiftKey) });
       });
-      pgCanvas?.addEventListener("pointerup", () => { pgDragging = false; });
-      pgCanvas?.addEventListener("pointercancel", () => { pgDragging = false; });
+      pgCanvas?.addEventListener("pointerup", () => {
+        pgDragging = false;
+        pgLastDragPt = null;
+      });
+      pgCanvas?.addEventListener("pointercancel", () => {
+        pgDragging = false;
+        pgLastDragPt = null;
+      });
+      pgCanvas?.addEventListener("wheel", (ev) => {
+        const fireBtn = document.getElementById("pgFireBtn");
+        if (!fireBtn || fireBtn.disabled) return;
+        ev.preventDefault();
+        const dir = ev.deltaY > 0 ? 1 : -1;
+        const step = ev.shiftKey ? 0.1 : 0.2;
+        setPeggleAngle(pgAimAngle + dir * step);
+      }, { passive: false });
+      document.getElementById("pgAngleSlider")?.addEventListener("input", (ev) => {
+        const fireBtn = document.getElementById("pgFireBtn");
+        if (!fireBtn || fireBtn.disabled) return;
+        setPeggleAngle(Number(ev.target.value));
+      });
       document.getElementById("pgAngleM5")?.addEventListener("click", () => setPeggleAngle(pgAimAngle - 5));
       document.getElementById("pgAngleM1")?.addEventListener("click", () => setPeggleAngle(pgAimAngle - 1));
+      document.getElementById("pgAngleM02")?.addEventListener("click", () => setPeggleAngle(pgAimAngle - 0.2));
+      document.getElementById("pgAngleP02")?.addEventListener("click", () => setPeggleAngle(pgAimAngle + 0.2));
       document.getElementById("pgAngleP1")?.addEventListener("click", () => setPeggleAngle(pgAimAngle + 1));
       document.getElementById("pgAngleP5")?.addEventListener("click", () => setPeggleAngle(pgAimAngle + 5));
       document.getElementById("pgFireBtn")?.addEventListener("click", firePeggle);
@@ -4020,10 +4205,18 @@
           if (!fireBtn || fireBtn.disabled) return;
           if (ev.key === "ArrowLeft") {
             ev.preventDefault();
-            setPeggleAngle(pgAimAngle - (ev.shiftKey ? 5 : 1));
+            const step = ev.shiftKey ? 0.1 : ev.altKey ? 5 : 0.5;
+            setPeggleAngle(pgAimAngle - step);
           } else if (ev.key === "ArrowRight") {
             ev.preventDefault();
-            setPeggleAngle(pgAimAngle + (ev.shiftKey ? 5 : 1));
+            const step = ev.shiftKey ? 0.1 : ev.altKey ? 5 : 0.5;
+            setPeggleAngle(pgAimAngle + step);
+          } else if (ev.key === "q" || ev.key === "Q") {
+            ev.preventDefault();
+            setPeggleAngle(pgAimAngle - 5);
+          } else if (ev.key === "e" || ev.key === "E") {
+            ev.preventDefault();
+            setPeggleAngle(pgAimAngle + 5);
           } else if (ev.key === " ") {
             ev.preventDefault();
             firePeggle();
