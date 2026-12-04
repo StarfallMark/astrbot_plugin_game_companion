@@ -60,6 +60,12 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "pig_dice",
         "draw_guess",
         "blackjack",
+        "werewolf",
+        "avalon",
+        "undercover",
+        "uno",
+        "draw_relay",
+        "texas_holdem",
     }
     assert all(item["enabled"] is True for item in games.values())
     pig_fields = {item["key"]: item for item in games["pig_dice"]["fields"]}
@@ -91,6 +97,16 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
     peggle_fields = {item["key"]: item for item in games["peggle"]["fields"]}
     assert peggle_fields["default_board"]["value"] == "random"
     assert peggle_fields["shots_per_side"]["value"] == 10
+    ww_fields = {item["key"]: item for item in games["werewolf"]["fields"]}
+    assert ww_fields["default_preset"]["value"] == "6p_fast"
+    assert ww_fields["ai_speech_mode"]["value"] == "llm"
+    uc_fields = {item["key"]: item for item in games["undercover"]["fields"]}
+    assert uc_fields["ai_speech_mode"]["value"] == "llm"
+    uno_fields = {item["key"]: item for item in games["uno"]["fields"]}
+    assert uno_fields["stack_draw"]["value"] is True
+    th_fields = {item["key"]: item for item in games["texas_holdem"]["fields"]}
+    assert th_fields["starting_chips"]["value"] == 1000
+    assert th_fields["max_hands"]["value"] == 8
 
 
 @pytest.mark.asyncio

@@ -54,6 +54,12 @@
     ["chain_reaction", "量子链爆"],
     ["tsuro", "星河航道"],
     ["peggle", "星辉弹珠"],
+    ["werewolf", "月影狼人杀"],
+    ["avalon", "阿瓦隆"],
+    ["undercover", "谁是卧底"],
+    ["uno", "霓虹UNO"],
+    ["draw_relay", "灵魂画手传声筒"],
+    ["texas_holdem", "星曜德州扑克"],
   ];
 
   const categoryLabels = {
@@ -62,6 +68,7 @@
     deduction: "推理互动",
     party: "派对自定义",
     coop: "双人协作",
+    multiplayer: "多人派对",
   };
 
   const gameMeta = {
@@ -95,6 +102,12 @@
     chain_reaction: { label: "量子链爆", icon: "atom", category: "strategy" },
     tsuro: { label: "星河航道", icon: "orbit", category: "board" },
     peggle: { label: "星辉弹珠", icon: "star", category: "party" },
+    werewolf: { label: "月影狼人杀", icon: "moon", category: "multiplayer" },
+    avalon: { label: "阿瓦隆", icon: "shield", category: "multiplayer" },
+    undercover: { label: "谁是卧底", icon: "eye-off", category: "multiplayer" },
+    uno: { label: "霓虹UNO", icon: "flame", category: "multiplayer" },
+    draw_relay: { label: "灵魂画手传声筒", icon: "brush", category: "multiplayer" },
+    texas_holdem: { label: "星曜德州扑克", icon: "spade", category: "multiplayer" },
   };
 
   let rooms = [];
@@ -1942,8 +1955,29 @@
     icons();
   }
 
+  function ensureMultiplayerFilterPill() {
+    const container = document.querySelector(".settings-filter-pills");
+    if (!container || container.querySelector('[data-settings-filter="multiplayer"]')) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "filter-pill settings-filter-pill";
+    btn.dataset.settingsFilter = "multiplayer";
+    const sp = document.createElement("span");
+    sp.textContent = categoryLabels.multiplayer || "多人派对";
+    const em = document.createElement("em");
+    em.dataset.settingsCount = "multiplayer";
+    em.textContent = "6";
+    btn.append(sp, em);
+    btn.addEventListener("click", () => setActiveSettingsFilter("multiplayer"));
+    container.appendChild(btn);
+    if (settingsSearchInput && settingsSearchInput.placeholder.includes("30")) {
+      settingsSearchInput.placeholder = "筛选 36 款游戏配置…";
+    }
+  }
+
   function updateSettingsFilterCounts() {
-    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0, party: 0, coop: 0 };
+    ensureMultiplayerFilterPill();
+    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0, party: 0, coop: 0, multiplayer: 0 };
     gameSettings.forEach((game) => {
       const cat = gameCategory(game.game_type);
       if (cat in counts) counts[cat] += 1;

@@ -8,6 +8,7 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 
+from .avalon import AvalonGame
 from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
@@ -21,6 +22,7 @@ from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame
 from .draw_guess import DrawGuessGame
+from .draw_relay import DrawRelayGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK, WHITE, Difficulty, GomokuGame
 from .hanabi import SUIT_LABELS as _HANABI_COLOR_LABELS
@@ -44,11 +46,13 @@ from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
+from .party_ai import generate_undercover_speeches, generate_werewolf_speeches
 from .peggle import CONSTELLATION_IDS as PEGGLE_CONSTELLATION_IDS
 from .peggle import CONSTELLATION_NAMES as PEGGLE_CONSTELLATION_NAMES
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
+from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
@@ -74,6 +78,10 @@ from .twenty_questions import (
     default_opening_question,
     normalize_mode as normalize_20q_mode,
 )
+from .undercover import CATEGORY_LABELS as UNDERCOVER_CATEGORY_LABELS
+from .undercover import UndercoverGame
+from .uno import UnoGame
+from .werewolf import WerewolfGame
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
@@ -86,6 +94,15 @@ SHOWSTOPPER_V9_GAMES: tuple[GameType, ...] = (
     "chain_reaction",
     "tsuro",
     "peggle",
+)
+
+PARTY_V10_GAMES: tuple[GameType, ...] = (
+    "werewolf",
+    "avalon",
+    "undercover",
+    "uno",
+    "draw_relay",
+    "texas_holdem",
 )
 
 SUPPORTED_GAMES: tuple[GameType, ...] = (
@@ -115,6 +132,7 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     "pig_dice",
     "draw_guess",
     "blackjack",
+    *PARTY_V10_GAMES,
 )
 
 COOP_V7_GAMES = (
@@ -132,6 +150,54 @@ SHOWSTOPPER_V9_GAME_CLASSES = (
     ChainReactionGame,
     TsuroGame,
     PeggleGame,
+)
+
+PARTY_V10_GAME_CLASSES = (
+    WerewolfGame,
+    AvalonGame,
+    UndercoverGame,
+    UnoGame,
+    DrawRelayGame,
+    TexasHoldemGame,
+)
+
+PARTY_V10_CAPACITIES: dict[GameType, int] = {
+    "werewolf": 9,
+    "avalon": 8,
+    "undercover": 8,
+    "uno": 6,
+    "draw_relay": 8,
+    "texas_holdem": 8,
+}
+
+# (min_players, max_players, default_players)
+PARTY_V10_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
+    "werewolf": (6, 9, 6),
+    "avalon": (5, 8, 5),
+    "undercover": (3, 8, 5),
+    "uno": (2, 6, 4),
+    "draw_relay": (3, 8, 4),
+    "texas_holdem": (2, 8, 4),
+}
+
+_PARTY_AI_NAMES: tuple[str, ...] = (
+    "星澜",
+    "墨羽",
+    "琉璃",
+    "寒霜",
+    "绯月",
+    "青岚",
+    "琥珀",
+    "沧溟",
+)
+
+_PARTY_AI_PERSONAS: tuple[str, ...] = (
+    "逻辑派",
+    "直觉派",
+    "谨慎派",
+    "活跃派",
+    "观察派",
+    "戏精派",
 )
 
 _LASER_PIECE_LABELS: dict[str, str] = {
@@ -191,6 +257,12 @@ class RoomManager:
         the_mind_max_level: int = 6,
         peggle_default_board: str = "random",
         peggle_shots_per_side: int = 10,
+        werewolf_default_preset: str = "6p_fast",
+        werewolf_ai_speech_mode: str = "llm",
+        undercover_ai_speech_mode: str = "llm",
+        uno_stack_draw: bool = True,
+        texas_holdem_starting_chips: int = 1000,
+        texas_holdem_max_hands: int = 8,
         enabled_games: Mapping[GameType, bool] | None = None,
         xiangqi_engine: PikafishService | None = None,
         event_callback: RoomCallback | None = None,
@@ -240,6 +312,23 @@ class RoomManager:
             peggle_default_board, fallback=""
         )
         self.peggle_shots_per_side = max(6, min(int(peggle_shots_per_side), 15))
+        preset_norm = str(werewolf_default_preset or "6p_fast").strip().lower()
+        self.werewolf_default_preset = (
+            preset_norm if preset_norm in {"6p_fast", "9p_std"} else "6p_fast"
+        )
+        ww_mode_norm = str(werewolf_ai_speech_mode or "llm").strip().lower()
+        self.werewolf_ai_speech_mode = (
+            ww_mode_norm if ww_mode_norm in {"llm", "rule"} else "llm"
+        )
+        uc_mode_norm = str(undercover_ai_speech_mode or "llm").strip().lower()
+        self.undercover_ai_speech_mode = (
+            uc_mode_norm if uc_mode_norm in {"llm", "rule"} else "llm"
+        )
+        self.uno_stack_draw = bool(uno_stack_draw)
+        self.texas_holdem_starting_chips = max(
+            200, min(int(texas_holdem_starting_chips), 10000)
+        )
+        self.texas_holdem_max_hands = max(1, min(int(texas_holdem_max_hands), 30))
         configured_games = enabled_games or {}
         self.enabled_games: dict[GameType, bool] = {
             game_type: bool(configured_games.get(game_type, True))
@@ -297,6 +386,7 @@ class RoomManager:
                 turtle_soup_mode=turtle_soup_mode,
                 twenty_questions_mode=twenty_questions_mode,
                 bot_name=str(bot_name or "").strip()[:32] or "Bot",
+                party_defaults=self._party_defaults_dict(),
             )
             self._configure_multiplayer(room)
             self.rooms[room_id] = room
@@ -512,7 +602,7 @@ class RoomManager:
             if room.multiplayer.enabled:
                 if (
                     room.status == "active"
-                    and isinstance(room.game, BlackjackGame)
+                    and isinstance(room.game, (BlackjackGame, *PARTY_V10_GAME_CLASSES))
                     and not room.game.finished
                 ):
                     raise ValueError("本局进行中，请等这一局结束后再加入玩家席")
@@ -541,8 +631,11 @@ class RoomManager:
                 if first:
                     room.status = "setup"
                     start_required = not (
-                        room.game_type == "blackjack"
-                        and room.multiplayer.capacity > 1
+                        (
+                            room.game_type == "blackjack"
+                            and room.multiplayer.capacity > 1
+                        )
+                        or room.game_type in PARTY_V10_GAMES
                     )
                 else:
                     room.add_message(
@@ -762,6 +855,7 @@ class RoomManager:
         side: str,
         *,
         board_id: str = "",
+        options: Mapping[str, Any] | None = None,
     ) -> None:
         """Start a game after a seat has been assigned."""
         self.require_game_enabled(room.game_type)
@@ -1035,6 +1129,13 @@ class RoomManager:
                 )
                 room.multiplayer.current_turn_index = 0
                 side_label = ""
+            elif room.game_type in PARTY_V10_GAMES:
+                room.party_defaults = self._party_defaults_dict()
+                room.game = self._create_party_game_locked(
+                    room, room.game_type, options=options
+                )
+                self._step_party_ai_locked(room.game)
+                side_label = ""
             else:
                 room.game = TurtleSoupGame(
                     difficulty=room.difficulty,
@@ -1199,6 +1300,8 @@ class RoomManager:
                     "system",
                     "新一局二十一点开始，Bot 是庄家。轮到当前玩家要牌或停牌。",
                 )
+            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
+                room.add_message("system", self._party_start_message(room.game))
             else:
                 room.add_message(
                     "system",
@@ -1221,6 +1324,13 @@ class RoomManager:
             if room.game.all_players_done():
                 await self._blackjack_dealer_turn(room)
                 return
+        if isinstance(room.game, PARTY_V10_GAME_CLASSES):
+            if room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"party": True})
+            await self._maybe_dispatch_party_ai_speeches(room)
+            return
         await self._emit("game_started", room, {})
         if self._is_bot_turn(room):
             await self._bot_turn(room)
@@ -1264,6 +1374,7 @@ class RoomManager:
                     TruthOrDareGame,
                     *COOP_V7_GAMES,
                     *SHOWSTOPPER_V9_GAME_CLASSES,
+                    *PARTY_V10_GAME_CLASSES,
                 ),
             ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
@@ -3467,13 +3578,17 @@ class RoomManager:
         self.require_game_enabled(room.game_type)
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
-            expected = (
-                room.multiplayer.current_token
-                if room.multiplayer.enabled
-                else room.player_token
-            )
-            if visitor.token != expected:
-                raise PermissionError("只有当前玩家能申请再来一局")
+            if room.game_type in PARTY_V10_GAMES and room.multiplayer.enabled:
+                if room.multiplayer.seat_for_token(visitor.token) is None:
+                    raise PermissionError("只有已入座的玩家可以申请再来一局")
+            else:
+                expected = (
+                    room.multiplayer.current_token
+                    if room.multiplayer.enabled
+                    else room.player_token
+                )
+                if visitor.token != expected:
+                    raise PermissionError("只有当前玩家能申请再来一局")
             if room.status != "finished":
                 raise ValueError("当前还不能申请再来一局")
             room.status = "rematch_pending"
@@ -3732,6 +3847,35 @@ class RoomManager:
                 )
                 room.multiplayer.current_turn_index = 0
                 side_label = ""
+            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
+                prev_game = room.game
+                rematch_opts: dict[str, Any] = {
+                    "target_players": len(prev_game.seats),
+                    "fill_ai": any(s.is_ai for s in prev_game.seats),
+                }
+                if isinstance(prev_game, WerewolfGame):
+                    rematch_opts["preset"] = prev_game.preset
+                    rematch_opts["ai_speech_mode"] = prev_game.ai_speech_mode
+                elif isinstance(prev_game, UndercoverGame):
+                    rematch_opts["category"] = prev_game.category
+                    rematch_opts["include_blank"] = prev_game.include_blank
+                    rematch_opts["ai_speech_mode"] = prev_game.ai_speech_mode
+                elif isinstance(prev_game, UnoGame):
+                    rematch_opts["stack_draw"] = prev_game.stack_draw
+                    rematch_opts["starting_hand"] = prev_game.starting_hand
+                elif isinstance(prev_game, DrawRelayGame):
+                    rematch_opts["total_steps"] = prev_game.total_steps
+                elif isinstance(prev_game, TexasHoldemGame):
+                    rematch_opts["starting_chips"] = prev_game.starting_chips
+                    rematch_opts["small_blind"] = prev_game.small_blind
+                    rematch_opts["big_blind"] = prev_game.big_blind
+                    rematch_opts["max_hands"] = prev_game.max_hands
+                room.party_defaults = self._party_defaults_dict()
+                room.game = self._create_party_game_locked(
+                    room, room.game_type, options=rematch_opts
+                )
+                self._step_party_ai_locked(room.game)
+                side_label = ""
             else:
                 raise ValueError("当前游戏状态无法重新开始")
             room.recent_unlocked_badges.clear()
@@ -3875,6 +4019,8 @@ class RoomManager:
                 room.add_message(
                     "system", "新一轮二十一点开始，Bot 是庄家，请当前玩家先行动。"
                 )
+            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
+                room.add_message("system", self._party_start_message(room.game))
             else:
                 room.add_message(
                     "system",
@@ -3895,6 +4041,13 @@ class RoomManager:
             if room.game.all_players_done():
                 await self._blackjack_dealer_turn(room)
                 return
+        if isinstance(room.game, PARTY_V10_GAME_CLASSES):
+            if room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"rematch": True, "party": True})
+            await self._maybe_dispatch_party_ai_speeches(room)
+            return
         await self._emit("game_started", room, {"rematch": True})
         if self._is_bot_turn(room):
             await self._bot_turn(room)
@@ -3986,6 +4139,10 @@ class RoomManager:
                 room.game.resign_human()
             elif isinstance(room.game, DrawGuessGame):
                 room.game.timeout()
+            elif isinstance(room.game, TexasHoldemGame):
+                room.game.end_match()
+            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
+                raise ValueError("多人派对游戏暂不支持直接认输，请继续对局或切换游戏")
             else:
                 raise ValueError("当前游戏不能认输")
             room.touch()
@@ -4133,6 +4290,7 @@ class RoomManager:
             previous = room.game_type
             room.game_type = game_type
             room.recent_unlocked_badges.clear()
+            room.party_defaults = self._party_defaults_dict()
             self._configure_multiplayer(room)
             room.game = None
             room.status = "setup" if room.player_token else "waiting"
@@ -4655,6 +4813,7 @@ class RoomManager:
                         TruthOrDareGame,
                         *COOP_V7_GAMES,
                         *SHOWSTOPPER_V9_GAME_CLASSES,
+                        *PARTY_V10_GAME_CLASSES,
                     ),
                 ):
                     return
@@ -4788,6 +4947,13 @@ class RoomManager:
                     result = "mixed"
                 else:
                     result = "draw"
+            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
+                if room.game.human_won():
+                    room.human_wins += 1
+                    result = "human_win"
+                else:
+                    room.bot_wins += 1
+                    result = "bot_win"
             elif getattr(room.game, "draw", False):
                 room.draws += 1
                 result = "draw"
@@ -4797,6 +4963,7 @@ class RoomManager:
             else:
                 room.bot_wins += 1
                 result = "bot_win"
+            room.multiplayer.turn_deadline = 0.0
             room.touch()
         await self._emit("game_finished", room, {"result": result})
 
@@ -4813,6 +4980,9 @@ class RoomManager:
                 return
             self._purge_swap_requests(room, now)
             game = room.game
+            if isinstance(game, PARTY_V10_GAME_CLASSES):
+                state.turn_deadline = 0.0
+                return
             if isinstance(game, BlackjackGame):
                 dealer_ready = self._tick_blackjack_locked(room, now)
             else:
@@ -4898,17 +5068,23 @@ class RoomManager:
 
     def _configure_multiplayer(self, room: GameRoom) -> None:
         """Apply the current game's seat policy without losing its primary player."""
-        if room.game_type in {"turtle_soup", "blackjack"}:
-            capacity = (
-                self.turtle_soup_max_players
-                if room.game_type == "turtle_soup"
-                else self.blackjack_max_players
+        if room.game_type in {"turtle_soup", "blackjack", *PARTY_V10_GAMES}:
+            if room.game_type == "turtle_soup":
+                capacity = self.turtle_soup_max_players
+            elif room.game_type == "blackjack":
+                capacity = self.blackjack_max_players
+            else:
+                capacity = PARTY_V10_CAPACITIES[room.game_type]
+            turn_timeout = (
+                0 if room.game_type in PARTY_V10_GAMES else self.multiplayer_turn_timeout
             )
             if room.multiplayer.enabled:
                 room.multiplayer.capacity = capacity
-                room.multiplayer.turn_timeout_seconds = self.multiplayer_turn_timeout
+                room.multiplayer.turn_timeout_seconds = turn_timeout
                 room.multiplayer.swap_cooldown_seconds = self.swap_request_cooldown
                 room.multiplayer.swap_request_expiry_seconds = self.swap_request_expiry
+                if room.game_type in PARTY_V10_GAMES:
+                    room.multiplayer.turn_deadline = 0.0
                 return
             seats = (
                 [
@@ -4929,7 +5105,7 @@ class RoomManager:
             room.multiplayer = MultiplayerState(
                 enabled=True,
                 capacity=capacity,
-                turn_timeout_seconds=self.multiplayer_turn_timeout,
+                turn_timeout_seconds=turn_timeout,
                 swap_cooldown_seconds=self.swap_request_cooldown,
                 swap_request_expiry_seconds=self.swap_request_expiry,
                 seats=seats,
@@ -5204,6 +5380,7 @@ class RoomManager:
                     TruthOrDareGame,
                     *COOP_V7_GAMES,
                     *SHOWSTOPPER_V9_GAME_CLASSES,
+                    *PARTY_V10_GAME_CLASSES,
                 ),
             )
             and self._game_is_bot_turn(room.game)
@@ -5264,8 +5441,16 @@ class RoomManager:
             | TurtleSoupGame
             | PigDiceGame
             | DrawGuessGame
+            | WerewolfGame
+            | AvalonGame
+            | UndercoverGame
+            | UnoGame
+            | DrawRelayGame
+            | TexasHoldemGame
         ),
     ) -> bool:
+        if isinstance(game, PARTY_V10_GAME_CLASSES):
+            return bool(game.human_won())
         if isinstance(game, COOP_V7_GAMES):
             return bool(game.coop_won or game.winner == "team")
         if isinstance(
@@ -5328,6 +5513,12 @@ class RoomManager:
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",
             "blackjack": "二十一点",
+            "werewolf": "月影狼人杀",
+            "avalon": "阿瓦隆",
+            "undercover": "谁是卧底",
+            "uno": "霓虹UNO",
+            "draw_relay": "灵魂画手传声筒",
+            "texas_holdem": "星曜德州扑克",
         }[game_type]
 
     @staticmethod
@@ -5401,3 +5592,883 @@ class RoomManager:
         if player is None:
             raise PermissionError("当前玩家席已经失效")
         return player.number
+
+    def _party_defaults_dict(self) -> dict[str, Any]:
+        return {
+            "werewolf_default_preset": self.werewolf_default_preset,
+            "werewolf_ai_speech_mode": self.werewolf_ai_speech_mode,
+            "undercover_ai_speech_mode": self.undercover_ai_speech_mode,
+            "uno_stack_draw": self.uno_stack_draw,
+            "texas_holdem_starting_chips": self.texas_holdem_starting_chips,
+            "texas_holdem_max_hands": self.texas_holdem_max_hands,
+        }
+
+    def refresh_party_defaults(self) -> None:
+        """Propagate updated party defaults to all active rooms."""
+        defaults = self._party_defaults_dict()
+        for room in self.rooms.values():
+            room.party_defaults = dict(defaults)
+
+    @staticmethod
+    def _parse_bool(value: Any, default: bool) -> bool:
+        if value is None:
+            return default
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        text = str(value).strip().lower()
+        if text in {"1", "true", "yes", "on", "approve", "success"}:
+            return True
+        if text in {"0", "false", "no", "off", "reject", "fail"}:
+            return False
+        return default
+
+    @staticmethod
+    def _parse_required_bool(
+        data: Mapping[str, Any], primary_key: str, fallback_key: str = ""
+    ) -> bool:
+        raw = data.get(primary_key)
+        if raw is None and fallback_key:
+            raw = data.get(fallback_key)
+        if isinstance(raw, bool):
+            return raw
+        if isinstance(raw, int) and raw in {0, 1}:
+            return bool(raw)
+        if isinstance(raw, str):
+            lower = raw.strip().lower()
+            if lower in {"1", "true", "yes", "approve", "success"}:
+                return True
+            if lower in {"0", "false", "no", "reject", "fail"}:
+                return False
+        raise ValueError(f"参数 {primary_key} 必须为布尔值")
+
+    @staticmethod
+    def _parse_int(value: Any, label: str, *, default: int | None = None) -> int:
+        if value is None or value == "":
+            if default is not None:
+                return default
+            raise ValueError(f"缺少有效的数值参数：{label}")
+        if isinstance(value, bool):
+            raise ValueError(f"参数 {label} 必须为整数")
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"参数 {label} 必须为整数") from None
+
+    @staticmethod
+    def _merge_party_start_options(
+        payload: Mapping[str, Any] | None,
+    ) -> dict[str, Any]:
+        data = dict(payload or {})
+        nested = data.get("options")
+        merged: dict[str, Any] = dict(nested) if isinstance(nested, Mapping) else {}
+        for key, value in data.items():
+            if key not in {"action", "visitor_token", "options"}:
+                merged[key] = value
+        return merged
+
+    @staticmethod
+    def _party_seat_id_for_visitor(game: Any, visitor_number: int) -> str:
+        lookup = getattr(game, "seat_id_for_visitor", None)
+        if callable(lookup):
+            seat_id = lookup(visitor_number)
+            if seat_id:
+                return str(seat_id)
+        for seat in getattr(game, "seats", ()):
+            if (
+                not getattr(seat, "is_ai", False)
+                and getattr(seat, "visitor_number", None) == visitor_number
+            ):
+                return str(seat.seat_id)
+        raise PermissionError("你不在本局已入座玩家名单中")
+
+    @staticmethod
+    def _has_pending_ai_speeches(game: Any) -> bool:
+        if not isinstance(game, (WerewolfGame, UndercoverGame)) or game.finished:
+            return False
+        if getattr(game, "ai_speeches_pending", False):
+            return True
+        pending_fn = getattr(game, "pending_ai_speeches", None)
+        return bool(callable(pending_fn) and pending_fn())
+
+    @staticmethod
+    def _step_party_ai_locked(game: Any) -> None:
+        if game.finished:
+            return
+        if isinstance(game, (UnoGame, TexasHoldemGame)):
+            for _ in range(40):
+                if game.finished:
+                    break
+                if game.step_ai() is None:
+                    break
+        elif isinstance(game, DrawRelayGame):
+            for _ in range(12):
+                if game.finished or game.phase == "cinema":
+                    break
+                if not game.fill_ai_step():
+                    break
+        elif isinstance(game, AvalonGame):
+            game.step_ai()
+
+    def _build_party_roster(
+        self,
+        room: GameRoom,
+        game_type: GameType,
+        *,
+        target_players: int | None = None,
+        fill_ai: bool = True,
+    ) -> list[dict[str, Any]]:
+        min_p, max_p, default_p = PARTY_V10_PLAYER_BOUNDS[game_type]
+        players: list[dict[str, Any]] = []
+        for seat in room.multiplayer.seats:
+            visitor = room.visitors.get(seat.visitor_token)
+            if visitor is None:
+                continue
+            players.append(
+                {
+                    "seat_id": f"h_{visitor.number}",
+                    "visitor_number": visitor.number,
+                    "name": (visitor.display_name or f"{visitor.number}号").strip(),
+                    "is_ai": False,
+                    "persona": "",
+                }
+            )
+        if not players:
+            raise ValueError("请先入座玩家席后再开始对局")
+        if len(players) > max_p:
+            raise ValueError(
+                f"{self._game_label(game_type)}最多支持 {max_p} 名玩家，当前已入座 {len(players)} 人"
+            )
+        if not fill_ai:
+            if len(players) < min_p:
+                raise ValueError("真人玩家人数不足，请邀请更多好友入座或开启 AI 补位")
+            return players
+
+        if target_players is None:
+            desired = max(len(players), default_p)
+        else:
+            desired = self._parse_int(target_players, "target_players")
+            if desired < min_p or desired > max_p:
+                raise ValueError(
+                    f"{self._game_label(game_type)}需要 {min_p} 至 {max_p} 名玩家"
+                )
+            desired = max(desired, len(players))
+        desired = min(max(desired, min_p), max_p)
+
+        if len(players) < desired:
+            first_ai_name = str(room.bot_name or "").strip()[:24] or "星澜"
+            ai_names = [first_ai_name] + [
+                name for name in _PARTY_AI_NAMES if name != first_ai_name
+            ]
+            ai_idx = 1
+            while len(players) < desired:
+                ai_name = (
+                    ai_names[ai_idx - 1]
+                    if ai_idx - 1 < len(ai_names)
+                    else f"星伴{ai_idx}"
+                )
+                persona = _PARTY_AI_PERSONAS[(ai_idx - 1) % len(_PARTY_AI_PERSONAS)]
+                players.append(
+                    {
+                        "seat_id": f"ai_{ai_idx}",
+                        "visitor_number": None,
+                        "name": ai_name,
+                        "is_ai": True,
+                        "persona": persona,
+                    }
+                )
+                ai_idx += 1
+        return players
+
+    def _create_party_game_locked(
+        self,
+        room: GameRoom,
+        game_type: GameType,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> (
+        WerewolfGame
+        | AvalonGame
+        | UndercoverGame
+        | UnoGame
+        | DrawRelayGame
+        | TexasHoldemGame
+    ):
+        opts = dict(options or {})
+        fill_ai = self._parse_bool(opts.get("fill_ai"), True)
+        raw_target = opts.get("target_players")
+        target_players = (
+            None
+            if raw_target is None or raw_target == ""
+            else self._parse_int(raw_target, "target_players")
+        )
+
+        if game_type == "werewolf":
+            raw_preset = str(
+                opts.get("preset") or self.werewolf_default_preset
+            ).strip().lower()
+            preset = raw_preset if raw_preset in {"6p_fast", "9p_std"} else self.werewolf_default_preset
+            if target_players is None:
+                target_players = 9 if preset == "9p_std" else 6
+            raw_mode = str(
+                opts.get("ai_speech_mode")
+                or room.party_defaults.get("werewolf_ai_speech_mode")
+                or self.werewolf_ai_speech_mode
+            ).strip().lower()
+            speech_mode: Literal["llm", "rule"] = (
+                "rule" if raw_mode == "rule" else "llm"
+            )
+            witch_self_save = self._parse_bool(opts.get("witch_night1_self_save"), True)
+            players = self._build_party_roster(
+                room, "werewolf", target_players=target_players, fill_ai=fill_ai
+            )
+            return WerewolfGame(
+                players,
+                preset=preset,
+                ai_speech_mode=speech_mode,
+                witch_night1_self_save=witch_self_save,
+                auto_step_ai=True,
+            )
+
+        if game_type == "avalon":
+            players = self._build_party_roster(
+                room, "avalon", target_players=target_players, fill_ai=fill_ai
+            )
+            return AvalonGame(players, auto_step_ai=True)
+
+        if game_type == "undercover":
+            category = str(opts.get("category") or "random").strip().lower() or "random"
+            custom_civ = str(opts.get("custom_civilian_word") or "").strip()
+            custom_uc = str(opts.get("custom_undercover_word") or "").strip()
+            include_blank = self._parse_bool(opts.get("include_blank"), False)
+            undercover_count = self._parse_int(
+                opts.get("undercover_count"), "undercover_count", default=0
+            )
+            raw_mode = str(
+                opts.get("ai_speech_mode")
+                or room.party_defaults.get("undercover_ai_speech_mode")
+                or self.undercover_ai_speech_mode
+            ).strip().lower()
+            speech_mode = "rule" if raw_mode == "rule" else "llm"
+            players = self._build_party_roster(
+                room, "undercover", target_players=target_players, fill_ai=fill_ai
+            )
+            return UndercoverGame(
+                players,
+                category=category,
+                custom_civilian_word=custom_civ,
+                custom_undercover_word=custom_uc,
+                include_blank=include_blank,
+                undercover_count=undercover_count,
+                ai_speech_mode=speech_mode,
+                auto_step_ai=True,
+            )
+
+        if game_type == "uno":
+            stack_draw = self._parse_bool(opts.get("stack_draw"), self.uno_stack_draw)
+            starting_hand = self._parse_int(
+                opts.get("starting_hand"), "starting_hand", default=7
+            )
+            players = self._build_party_roster(
+                room, "uno", target_players=target_players, fill_ai=fill_ai
+            )
+            return UnoGame(
+                players,
+                stack_draw=stack_draw,
+                starting_hand=starting_hand,
+            )
+
+        if game_type == "draw_relay":
+            total_steps = self._parse_int(
+                opts.get("total_steps"), "total_steps", default=0
+            )
+            players = self._build_party_roster(
+                room, "draw_relay", target_players=target_players, fill_ai=fill_ai
+            )
+            return DrawRelayGame(players, total_steps=total_steps)
+
+        if game_type == "texas_holdem":
+            starting_chips = self._parse_int(
+                opts.get("starting_chips"),
+                "starting_chips",
+                default=self.texas_holdem_starting_chips,
+            )
+            small_blind = self._parse_int(
+                opts.get("small_blind"), "small_blind", default=10
+            )
+            big_blind = self._parse_int(
+                opts.get("big_blind"),
+                "big_blind",
+                default=max(20, small_blind * 2),
+            )
+            max_hands = self._parse_int(
+                opts.get("max_hands"),
+                "max_hands",
+                default=self.texas_holdem_max_hands,
+            )
+            players = self._build_party_roster(
+                room, "texas_holdem", target_players=target_players, fill_ai=fill_ai
+            )
+            return TexasHoldemGame(
+                players,
+                starting_chips=starting_chips,
+                small_blind=small_blind,
+                big_blind=big_blind,
+                max_hands=max_hands,
+            )
+
+        raise ValueError(f"不支持的多人派对游戏：{game_type}")
+
+    @staticmethod
+    def _party_start_message(game: Any) -> str:
+        seat_count = len(getattr(game, "seats", ()))
+        ai_count = sum(1 for seat in getattr(game, "seats", ()) if seat.is_ai)
+        human_count = seat_count - ai_count
+        if isinstance(game, WerewolfGame):
+            preset_label = "9人标准局" if game.preset == "9p_std" else "6人极速局"
+            return (
+                f"新一局月影狼人杀开始（{preset_label} · {human_count} 真人 / {ai_count} AI），"
+                "天黑请闭眼，请查看自己的私密身份卡。"
+            )
+        if isinstance(game, AvalonGame):
+            return (
+                f"新一局阿瓦隆开始（{seat_count} 人局 · {human_count} 真人 / {ai_count} AI），"
+                "圆桌骑士集结完毕，请查看私密阵营视野。"
+            )
+        if isinstance(game, UndercoverGame):
+            cat_label = UNDERCOVER_CATEGORY_LABELS.get(
+                game.resolved_category, game.resolved_category
+            )
+            return (
+                f"新一局谁是卧底开始（词库：{cat_label} · {seat_count} 人局），"
+                "词语已私密派发，请用一句话隐晦描述你的词！"
+            )
+        if isinstance(game, UnoGame):
+            stack_note = "允许叠加 +2/+4" if game.stack_draw else "禁止叠加罚牌"
+            return (
+                f"新一局霓虹UNO开始（{seat_count} 人局 · {stack_note}），"
+                "率先打光手牌并在剩 1 张时喊出 UNO 吧！"
+            )
+        if isinstance(game, DrawRelayGame):
+            return (
+                f"新一局灵魂画手传声筒开始（{seat_count} 人局 · 共 {game.total_steps} 步接龙），"
+                "请先输入你的天马行空出题词！"
+            )
+        if isinstance(game, TexasHoldemGame):
+            return (
+                f"新一局星曜德州扑克开始（{seat_count} 人局 · 起始筹码 {game.starting_chips} · 共 {game.max_hands} 手），"
+                f"盲注 {game.small_blind}/{game.big_blind}，底牌已私密派发！"
+            )
+        return "新一局多人派对游戏开始！"
+
+    async def _maybe_dispatch_party_ai_speeches(self, room: GameRoom) -> None:
+        async with room.lock:
+            if (
+                room.status != "active"
+                or not isinstance(room.game, (WerewolfGame, UndercoverGame))
+                or not self._has_pending_ai_speeches(room.game)
+            ):
+                return
+            game = room.game
+            game_type = room.game_type
+            round_num = game.round
+            speech_mode = game.ai_speech_mode
+            use_rule_now = speech_mode == "rule" or self.event_callback is None
+        if use_rule_now:
+            if isinstance(game, WerewolfGame):
+                speeches = await generate_werewolf_speeches(game, mode="rule")
+            else:
+                speeches = await generate_undercover_speeches(game, mode="rule")
+            await self.apply_party_ai_speeches(room, game_type, round_num, speeches)
+            return
+        await self._emit(
+            "party_ai_speeches_needed",
+            room,
+            {"game_type": game_type, "round": round_num},
+        )
+
+    async def apply_party_ai_speeches(
+        self,
+        room: GameRoom,
+        game_type: str,
+        round_num: int,
+        speeches: Mapping[str, str],
+    ) -> list[dict[str, Any]]:
+        """Commit batch-generated AI speeches if the room is still on the same round."""
+        finished = False
+        applied: list[dict[str, Any]] = []
+        next_pending = False
+        async with room.lock:
+            if (
+                room.status != "active"
+                or room.game_type != game_type
+                or not isinstance(room.game, (WerewolfGame, UndercoverGame))
+                or room.game.finished
+                or room.game.round != int(round_num)
+            ):
+                return []
+            if not self._has_pending_ai_speeches(room.game):
+                return []
+            applied = room.game.apply_ai_speeches(dict(speeches or {}))
+            if applied:
+                room.touch()
+            finished = room.game.finished
+            if (
+                not finished
+                and room.game.round != int(round_num)
+                and self._has_pending_ai_speeches(room.game)
+            ):
+                next_pending = True
+        if applied:
+            await self._emit(
+                "party_changed",
+                room,
+                {
+                    "game_type": game_type,
+                    "action": "ai_speeches",
+                    "count": len(applied),
+                },
+            )
+        if finished:
+            await self._finish_game(room)
+        elif next_pending:
+            await self._maybe_dispatch_party_ai_speeches(room)
+        return applied
+
+    async def werewolf_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle all Moonshadow Werewolf actions including lobby start."""
+        normalized = str(action or "").strip().lower()
+        data = dict(payload or {})
+        if room.game_type != "werewolf":
+            raise ValueError("当前房间不是月影狼人杀")
+        if normalized == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(room, visitor_token, "", options=opts)
+            return {"action": "start", "started": True}
+        if normalized == "set_speech_mode":
+            mode = str(
+                data.get("mode") or data.get("ai_speech_mode") or ""
+            ).strip().lower()
+            if mode not in {"llm", "rule"}:
+                raise ValueError("AI 发言模式只能是 llm 或 rule")
+            should_dispatch = False
+            async with room.lock:
+                visitor = self._visitor(room, visitor_token)
+                if room.multiplayer.seat_for_token(visitor.token) is None:
+                    raise PermissionError("只有已入座的玩家可以切换 AI 发言模式")
+                room.party_defaults["werewolf_ai_speech_mode"] = mode
+                if isinstance(room.game, WerewolfGame):
+                    room.game.ai_speech_mode = mode  # type: ignore[assignment]
+                    should_dispatch = (
+                        room.status == "active"
+                        and self._has_pending_ai_speeches(room.game)
+                    )
+                room.touch()
+            await self._emit(
+                "party_changed",
+                room,
+                {"game_type": "werewolf", "action": "set_speech_mode", "mode": mode},
+            )
+            if should_dispatch:
+                await self._maybe_dispatch_party_ai_speeches(room)
+            return {"action": "set_speech_mode", "ai_speech_mode": mode}
+
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.status != "active" or not isinstance(room.game, WerewolfGame):
+                raise ValueError("当前没有正在进行的月影狼人杀")
+            game = room.game
+            seat_id = self._party_seat_id_for_visitor(game, visitor.number)
+            if normalized == "night_kill":
+                target = str(
+                    data.get("target_seat_id") or data.get("target") or ""
+                ).strip()
+                res = game.night_kill(seat_id, target)
+            elif normalized == "wolf_chat":
+                text = str(data.get("text") or data.get("message") or "")
+                res = game.wolf_chat(seat_id, text)
+            elif normalized == "seer_check":
+                target = str(
+                    data.get("target_seat_id") or data.get("target") or ""
+                ).strip()
+                res = game.seer_check(seat_id, target)
+            elif normalized in {
+                "witch_action",
+                "witch_save",
+                "witch_poison",
+                "witch_pass",
+            }:
+                if normalized == "witch_save":
+                    w_act = "save"
+                elif normalized == "witch_poison":
+                    w_act = "poison"
+                elif normalized == "witch_pass":
+                    w_act = "pass"
+                else:
+                    w_act = str(
+                        data.get("witch_act")
+                        or data.get("sub_action")
+                        or data.get("mode")
+                        or data.get("choice")
+                        or data.get("witch_action")
+                        or ""
+                    ).strip().lower()
+                raw_target = data.get("target_seat_id") or data.get("target")
+                target_str = str(raw_target).strip() if raw_target else None
+                res = game.witch_action(seat_id, w_act, target_seat_id=target_str)  # type: ignore[arg-type]
+            elif normalized in {"hunter_shoot", "hunter_skip"}:
+                raw_target = (
+                    None
+                    if normalized == "hunter_skip"
+                    else (data.get("target_seat_id") or data.get("target"))
+                )
+                target_str = str(raw_target).strip() if raw_target else None
+                res = game.hunter_shoot(seat_id, target_seat_id=target_str)
+            elif normalized == "speak":
+                text = str(data.get("text") or data.get("message") or "")
+                res = game.speak(seat_id, text)
+            elif normalized in {"ready_vote", "end_speech"}:
+                res = game.ready_vote(seat_id)
+            elif normalized in {"advance_to_vote", "start_vote"}:
+                res = game.advance_to_vote(seat_id)
+            elif normalized == "vote":
+                raw_target = (
+                    data.get("target_seat_id")
+                    if "target_seat_id" in data
+                    else data.get("target")
+                )
+                if raw_target is None or str(raw_target).strip().lower() in {
+                    "",
+                    "abstain",
+                    "skip",
+                }:
+                    target_str = None
+                else:
+                    target_str = str(raw_target).strip()
+                res = game.vote(seat_id, target_str)
+            else:
+                raise ValueError(f"不支持的月影狼人杀操作：{action}")
+            room.touch()
+            finished = game.finished
+        await self._emit(
+            "party_changed",
+            room,
+            {"game_type": "werewolf", "action": normalized},
+        )
+        if finished:
+            await self._finish_game(room)
+        else:
+            await self._maybe_dispatch_party_ai_speeches(room)
+        return {"action": normalized, "result": res}
+
+    async def avalon_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle all Avalon actions including lobby start."""
+        normalized = str(action or "").strip().lower()
+        data = dict(payload or {})
+        if room.game_type != "avalon":
+            raise ValueError("当前房间不是阿瓦隆")
+        if normalized == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(room, visitor_token, "", options=opts)
+            return {"action": "start", "started": True}
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.status != "active" or not isinstance(room.game, AvalonGame):
+                raise ValueError("当前没有正在进行的阿瓦隆")
+            game = room.game
+            seat_id = self._party_seat_id_for_visitor(game, visitor.number)
+            if normalized == "propose_team":
+                raw_team = (
+                    data.get("team_seat_ids")
+                    if "team_seat_ids" in data
+                    else data.get("team")
+                    if "team" in data
+                    else data.get("members")
+                )
+                if not isinstance(raw_team, list):
+                    raise ValueError("提议出征队伍需要提供座位编号数组")
+                res = game.propose_team(seat_id, [str(item).strip() for item in raw_team])
+            elif normalized == "vote_team":
+                approve = self._parse_required_bool(data, "approve", "vote")
+                res = game.vote_team(seat_id, approve)
+            elif normalized == "quest_vote":
+                success = self._parse_required_bool(data, "success", "vote")
+                res = game.quest_vote(seat_id, success)
+            elif normalized == "assassinate":
+                target = str(
+                    data.get("target_seat_id") or data.get("target") or ""
+                ).strip()
+                res = game.assassinate(seat_id, target)
+            else:
+                raise ValueError(f"不支持的阿瓦隆操作：{action}")
+            self._step_party_ai_locked(game)
+            room.touch()
+            finished = game.finished
+        await self._emit(
+            "party_changed",
+            room,
+            {"game_type": "avalon", "action": normalized},
+        )
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
+    async def undercover_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle all Who is Undercover actions including lobby start."""
+        normalized = str(action or "").strip().lower()
+        data = dict(payload or {})
+        if room.game_type != "undercover":
+            raise ValueError("当前房间不是谁是卧底")
+        if normalized == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(room, visitor_token, "", options=opts)
+            return {"action": "start", "started": True}
+        if normalized == "set_speech_mode":
+            mode = str(
+                data.get("mode") or data.get("ai_speech_mode") or ""
+            ).strip().lower()
+            if mode not in {"llm", "rule"}:
+                raise ValueError("AI 发言模式只能是 llm 或 rule")
+            should_dispatch = False
+            async with room.lock:
+                visitor = self._visitor(room, visitor_token)
+                if room.multiplayer.seat_for_token(visitor.token) is None:
+                    raise PermissionError("只有已入座的玩家可以切换 AI 发言模式")
+                room.party_defaults["undercover_ai_speech_mode"] = mode
+                if isinstance(room.game, UndercoverGame):
+                    room.game.ai_speech_mode = mode  # type: ignore[assignment]
+                    should_dispatch = (
+                        room.status == "active"
+                        and self._has_pending_ai_speeches(room.game)
+                    )
+                room.touch()
+            await self._emit(
+                "party_changed",
+                room,
+                {"game_type": "undercover", "action": "set_speech_mode", "mode": mode},
+            )
+            if should_dispatch:
+                await self._maybe_dispatch_party_ai_speeches(room)
+            return {"action": "set_speech_mode", "ai_speech_mode": mode}
+
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.status != "active" or not isinstance(room.game, UndercoverGame):
+                raise ValueError("当前没有正在进行的谁是卧底")
+            game = room.game
+            seat_id = self._party_seat_id_for_visitor(game, visitor.number)
+            if normalized == "speak":
+                text = str(
+                    data.get("text") or data.get("clue") or data.get("message") or ""
+                )
+                res = game.speak(seat_id, text)
+            elif normalized == "vote":
+                target = str(
+                    data.get("target_seat_id") or data.get("target") or ""
+                ).strip()
+                res = game.vote(seat_id, target)
+            else:
+                raise ValueError(f"不支持的谁是卧底操作：{action}")
+            room.touch()
+            finished = game.finished
+        await self._emit(
+            "party_changed",
+            room,
+            {"game_type": "undercover", "action": normalized},
+        )
+        if finished:
+            await self._finish_game(room)
+        else:
+            await self._maybe_dispatch_party_ai_speeches(room)
+        return {"action": normalized, "result": res}
+
+    async def uno_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle all Neon UNO actions and auto-step AI turns."""
+        normalized = str(action or "").strip().lower()
+        data = dict(payload or {})
+        if room.game_type != "uno":
+            raise ValueError("当前房间不是霓虹UNO")
+        if normalized == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(room, visitor_token, "", options=opts)
+            return {"action": "start", "started": True}
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.status != "active" or not isinstance(room.game, UnoGame):
+                raise ValueError("当前没有正在进行的霓虹UNO")
+            game = room.game
+            seat_id = self._party_seat_id_for_visitor(game, visitor.number)
+            if normalized == "play_card":
+                card_id = str(data.get("card_id") or "").strip()
+                chosen_color = str(
+                    data.get("chosen_color") or data.get("color") or ""
+                ).strip().lower()
+                res = game.play_card(seat_id, card_id, chosen_color=chosen_color)
+            elif normalized == "draw_card":
+                res = game.draw_card(seat_id)
+            elif normalized == "pass_turn":
+                res = game.pass_turn(seat_id)
+            elif normalized == "call_uno":
+                res = game.call_uno(seat_id)
+            elif normalized == "catch_uno":
+                target = str(
+                    data.get("target_seat_id") or data.get("target") or ""
+                ).strip()
+                res = game.catch_uno(seat_id, target)
+            else:
+                raise ValueError(f"不支持的霓虹UNO操作：{action}")
+            self._step_party_ai_locked(game)
+            room.touch()
+            finished = game.finished
+        await self._emit(
+            "party_changed",
+            room,
+            {"game_type": "uno", "action": normalized},
+        )
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
+    async def draw_relay_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle all Draw Relay (Telephone Pictionary) actions and auto-fill AI steps."""
+        normalized = str(action or "").strip().lower()
+        data = dict(payload or {})
+        if room.game_type != "draw_relay":
+            raise ValueError("当前房间不是灵魂画手传声筒")
+        if normalized == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(room, visitor_token, "", options=opts)
+            return {"action": "start", "started": True}
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.status != "active" or not isinstance(room.game, DrawRelayGame):
+                raise ValueError("当前没有正在进行的灵魂画手传声筒")
+            game = room.game
+            seat_id = self._party_seat_id_for_visitor(game, visitor.number)
+            if normalized == "submit_prompt":
+                text = str(data.get("text") or data.get("prompt") or "")
+                res = game.submit_prompt(seat_id, text)
+                self._step_party_ai_locked(game)
+            elif normalized == "submit_drawing":
+                strokes = data.get("strokes")
+                if not isinstance(strokes, list):
+                    raise ValueError("画作笔迹必须为数组格式")
+                res = game.submit_drawing(seat_id, strokes)
+                self._step_party_ai_locked(game)
+            elif normalized == "submit_guess":
+                text = str(data.get("text") or data.get("guess") or "")
+                res = game.submit_guess(seat_id, text)
+                self._step_party_ai_locked(game)
+            elif normalized == "cinema_next":
+                res = game.cinema_next(seat_id)
+            elif normalized == "cinema_prev":
+                res = game.cinema_prev(seat_id)
+            elif normalized == "cinema_select":
+                chain_index = self._parse_int(
+                    data.get("chain_index"), "chain_index", default=0
+                )
+                step_index = self._parse_int(
+                    data.get("step_index"), "step_index", default=0
+                )
+                res = game.cinema_select(seat_id, chain_index, step_index)
+            elif normalized == "finish_cinema":
+                res = game.finish_cinema(seat_id)
+            else:
+                raise ValueError(f"不支持的灵魂画手传声筒操作：{action}")
+            room.touch()
+            finished = game.finished
+        await self._emit(
+            "party_changed",
+            room,
+            {"game_type": "draw_relay", "action": normalized},
+        )
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}
+
+    async def texas_holdem_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        action: str,
+        payload: Mapping[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Handle all Starlight Texas Hold'em actions and auto-step AI turns."""
+        normalized = str(action or "").strip().lower()
+        data = dict(payload or {})
+        if room.game_type != "texas_holdem":
+            raise ValueError("当前房间不是星曜德州扑克")
+        if normalized == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(room, visitor_token, "", options=opts)
+            return {"action": "start", "started": True}
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.status != "active" or not isinstance(room.game, TexasHoldemGame):
+                raise ValueError("当前没有正在进行的星曜德州扑克")
+            game = room.game
+            seat_id = self._party_seat_id_for_visitor(game, visitor.number)
+            if normalized == "fold":
+                res = game.fold(seat_id)
+            elif normalized == "check":
+                res = game.check(seat_id)
+            elif normalized == "call":
+                res = game.call(seat_id)
+            elif normalized in {"raise", "bet", "raise_bet", "raise_to"}:
+                raw_amount = (
+                    data.get("amount")
+                    if data.get("amount") is not None
+                    else data.get("raise_to")
+                )
+                amount = self._parse_int(raw_amount, "amount")
+                res = game.raise_bet(seat_id, amount)
+            elif normalized == "all_in":
+                res = game.all_in(seat_id)
+            elif normalized == "next_hand":
+                res = game.next_hand(seat_id)
+            elif normalized == "end_match":
+                res = game.end_match(seat_id)
+            else:
+                raise ValueError(f"不支持的星曜德州扑克操作：{action}")
+            self._step_party_ai_locked(game)
+            room.touch()
+            finished = game.finished
+        await self._emit(
+            "party_changed",
+            room,
+            {"game_type": "texas_holdem", "action": normalized},
+        )
+        if finished:
+            await self._finish_game(room)
+        return {"action": normalized, "result": res}

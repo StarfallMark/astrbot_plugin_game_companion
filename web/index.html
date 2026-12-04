@@ -5,11 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0b1116" />
   <title>游戏伴侣</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1116'/%3E%3Cpath d='M16 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='%2322c58b'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../assets/app.css" />
   <link rel="stylesheet" href="../../assets/v4.css" />
   <link rel="stylesheet" href="../../assets/v5.css" />
   <link rel="stylesheet" href="../../assets/v7.css" />
   <link rel="stylesheet" href="../../assets/v9.css" />
+  <link rel="stylesheet" href="../../assets/v10.css" />
 </head>
 <body>
   <div class="ambient-backdrop" aria-hidden="true">
@@ -1998,6 +2000,1016 @@
             <div id="pgHistory" class="v4-history-strip v9-history-strip" aria-live="polite"></div>
           </section>
 
+          <!-- ==================== Game 31: 月影狼人杀 (Werewolf) ==================== -->
+          <section id="werewolfStage" class="v10-stage ww-stage" data-ww-phase="lobby" hidden aria-label="月影狼人杀">
+            <header class="v10-header">
+              <div class="v10-header-copy">
+                <span class="label">多人派对 · 月影狼人杀</span>
+                <h2 id="wwTitle">血月降临 · 暗影潜伏</h2>
+              </div>
+              <div class="v10-header-pills">
+                <span id="wwPhasePill" class="v10-pill is-danger">派对大厅</span>
+                <span id="wwAlivePill" class="v10-pill is-jade">6–9 人</span>
+                <button id="wwSpeechModeToggle" class="v10-pill-btn" type="button" data-mode="llm" hidden title="切换 AI 发言引擎">
+                  <i data-lucide="sparkles"></i><span id="wwSpeechModeLabel">LLM 自然发言</span>
+                </button>
+              </div>
+            </header>
+
+            <div id="wwLobby" class="v10-lobby">
+              <div class="v10-lobby-hero">
+                <div class="v10-lobby-hero-copy">
+                  <strong>月影村庄派对大厅</strong>
+                  <span>6–9 人暗夜推理：严格秘密视野隔离、防偷窥塔罗身份卡、支持真人联机与智能 AI 补位。</span>
+                </div>
+                <button id="wwJoinBtn" class="v10-join-cta" type="button" hidden>
+                  <i data-lucide="user-plus"></i><span>加入玩家席</span>
+                </button>
+              </div>
+
+              <div class="v10-lobby-seats-box">
+                <div class="v10-lobby-seats-head">
+                  <strong>当前入座玩家</strong>
+                  <span id="wwLobbySeatCount" class="v10-sub-meta">0 位真人入座</span>
+                </div>
+                <div id="wwLobbySeats" class="v10-seat-chips"></div>
+              </div>
+
+              <div class="v10-lobby-options">
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 自动补位</span>
+                  <button id="wwOptFillAi" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>自动补足空缺席位</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">板子预设</span>
+                  <div id="wwOptPreset" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-ww-preset="6p_fast">6人极速局</button>
+                    <button type="button" class="v10-opt-pill" data-ww-preset="9p_std">9人标准局</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">目标总人数</span>
+                  <div id="wwOptCount" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-ww-count="6">6人</button>
+                    <button type="button" class="v10-opt-pill" data-ww-count="7">7人</button>
+                    <button type="button" class="v10-opt-pill" data-ww-count="8">8人</button>
+                    <button type="button" class="v10-opt-pill" data-ww-count="9">9人</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 白天发言</span>
+                  <div id="wwOptSpeechMode" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-ww-speech="llm">轻量 LLM 自然发言</button>
+                    <button type="button" class="v10-opt-pill" data-ww-speech="rule">0-Token 规则发言</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="wwLobbyRoles" class="v10-lobby-preview"></div>
+
+              <div class="v10-lobby-actions">
+                <button id="wwStartBtn" class="v10-start-cta" type="button">
+                  <i data-lucide="moon"></i><span>开始发牌 · 开启派对</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="wwArena" hidden>
+              <div id="wwSpotlight" class="v10-spotlight">
+                <span class="v10-spotlight-dot" aria-hidden="true"></span>
+                <span id="wwStatusText">月色笼罩村庄…</span>
+              </div>
+
+              <div class="ww-main-grid">
+                <div class="ww-canvas-frame">
+                  <canvas id="wwCanvas" class="v10-canvas ww-canvas" width="640" height="440" aria-label="月影狼人杀月夜圆桌"></canvas>
+                  <div id="wwPhaseBanner" class="ww-phase-banner" hidden aria-live="polite"></div>
+                </div>
+
+                <div class="ww-side-col">
+                  <div class="v10-tarot-wrap">
+                    <button id="wwRoleCard" class="v10-tarot-card" type="button" data-faction="good" aria-expanded="false">
+                      <div class="v10-tarot-inner">
+                        <div class="v10-tarot-sealed">
+                          <span class="v10-tarot-seal-emblem" aria-hidden="true">☾</span>
+                          <div class="v10-tarot-seal-copy">
+                            <strong>翻看我的秘密身份</strong>
+                            <span>防偷窥封印中 · 点击翻面查看身份与情报</span>
+                          </div>
+                        </div>
+                        <div class="v10-tarot-revealed">
+                          <div class="v10-tarot-top">
+                            <span id="wwRoleName" class="v10-tarot-role-name">未知身份</span>
+                            <span id="wwRoleFactionBadge" class="v10-pill is-gold">点击收起</span>
+                          </div>
+                          <p id="wwRoleDesc" class="v10-tarot-desc"></p>
+                          <div id="wwIntelBody" class="v10-intel-list"></div>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div id="wwActionDeck" class="v10-action-card">
+                    <div class="v10-action-head">
+                      <strong id="wwActionTitle">行动面板</strong>
+                      <span id="wwSelectedHint" class="v10-sub-meta">点击圆桌头像选择目标</span>
+                    </div>
+
+                    <div id="wwTargetStrip" class="v10-target-pills" hidden></div>
+
+                    <div id="wwWolfPanel" hidden>
+                      <div class="ww-wolf-chat-box">
+                        <span class="v10-sub-meta">狼队私密频道（仅狼人可见）</span>
+                        <div id="wwWolfChatLog" class="ww-wolf-chat-log"></div>
+                        <div class="ww-compose-row">
+                          <input id="wwWolfChatInput" class="v10-input" type="text" maxlength="140" placeholder="给狼同伴发密语…" />
+                          <button id="wwWolfChatSend" class="v10-btn is-crimson" type="button">发送</button>
+                        </div>
+                      </div>
+                      <div class="v10-btn-row">
+                        <button id="wwKillBtn" class="v10-btn is-crimson is-grow" type="button">
+                          <i data-lucide="crosshair"></i><span>锁定落刀</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="wwSeerPanel" hidden>
+                      <div class="v10-btn-row">
+                        <button id="wwSeerBtn" class="v10-btn is-sapphire is-grow" type="button">
+                          <i data-lucide="eye"></i><span>水晶球查验</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="wwWitchPanel" hidden>
+                      <div id="wwWitchVictim" class="ww-victim-alert">今晚暂无遇袭消息</div>
+                      <div class="v10-btn-row">
+                        <button id="wwWitchSaveBtn" class="v10-btn is-primary is-grow" type="button">翡翠解药 · 救人</button>
+                        <button id="wwWitchPoisonBtn" class="v10-btn is-violet is-grow" type="button">紫晶毒药 · 毒杀</button>
+                        <button id="wwWitchPassBtn" class="v10-btn" type="button">静观其变</button>
+                      </div>
+                    </div>
+
+                    <div id="wwHunterPanel" hidden>
+                      <div class="v10-btn-row">
+                        <button id="wwHunterShootBtn" class="v10-btn is-crimson is-grow" type="button">
+                          <i data-lucide="crosshair"></i><span>猎人临终开枪</span>
+                        </button>
+                        <button id="wwHunterSkipBtn" class="v10-btn" type="button">收枪不带</button>
+                      </div>
+                    </div>
+
+                    <div id="wwSpeakPanel" hidden>
+                      <div class="ww-compose-row">
+                        <input id="wwSpeakInput" class="v10-input" type="text" maxlength="180" placeholder="发表你的白天推理发言…" />
+                        <button id="wwSpeakBtn" class="v10-btn is-primary" type="button">发言</button>
+                      </div>
+                      <div class="v10-btn-row">
+                        <button id="wwReadyVoteBtn" class="v10-btn is-gold is-grow" type="button">发言完毕</button>
+                        <button id="wwAdvanceVoteBtn" class="v10-btn" type="button">进入投票</button>
+                      </div>
+                    </div>
+
+                    <div id="wwVotePanel" hidden>
+                      <div class="v10-btn-row">
+                        <button id="wwVoteBtn" class="v10-btn is-crimson is-grow" type="button">确认放逐投票</button>
+                        <button id="wwAbstainBtn" class="v10-btn" type="button">弃票</button>
+                      </div>
+                    </div>
+
+                    <div id="wwWaitNote" class="v10-sub-meta" hidden></div>
+
+                    <div id="wwFinishedPanel" hidden>
+                      <div id="wwWinnerBanner" class="v10-winner-banner"></div>
+                      <div id="wwRevealGrid" class="v10-reveal-grid"></div>
+                      <div class="v10-btn-row">
+                        <button id="wwRematchBtn" class="v10-btn is-primary is-grow" type="button">
+                          <i data-lucide="rotate-ccw"></i><span>原班配置再开一局</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="wwSpeechWall" class="ww-speech-wall">
+                <div class="ww-speech-head">
+                  <strong id="wwSpeechWallTitle">本轮白天发言墙</strong>
+                  <span id="wwAiThinking" class="v10-ai-shimmer" hidden>AI 玩家正在构思发言…</span>
+                </div>
+                <div id="wwSpeechList" class="ww-speech-list"></div>
+              </div>
+
+              <div id="wwHistory" class="v10-history-strip" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- ==================== Game 32: 阿瓦隆 · 星辉圆桌 (Avalon) ==================== -->
+          <section id="avalonStage" class="v10-stage av-stage" data-av-phase="lobby" hidden aria-label="阿瓦隆">
+            <header class="v10-header">
+              <div class="v10-header-copy">
+                <span class="label">多人派对 · 阿瓦隆</span>
+                <h2 id="avTitle">星辉圆桌 · 圣杯远征</h2>
+              </div>
+              <div class="v10-header-pills">
+                <span id="avPhasePill" class="v10-pill is-gold">派对大厅</span>
+                <span id="avScorePill" class="v10-pill is-info">圣光 0 : 0 暗影</span>
+                <span id="avRejectPill" class="v10-pill is-danger">否决 0/5</span>
+              </div>
+            </header>
+
+            <div id="avLobby" class="v10-lobby">
+              <div class="v10-lobby-hero">
+                <div class="v10-lobby-hero-copy">
+                  <strong>星辉圆桌骑士集结</strong>
+                  <span>5–8 人圣杯阵营博弈：梅林与派西维尔真实视野、洗牌任务票暗箱翻开、三圣杯后刺客一剑逆转！</span>
+                </div>
+                <button id="avJoinBtn" class="v10-join-cta" type="button" hidden>
+                  <i data-lucide="user-plus"></i><span>加入玩家席</span>
+                </button>
+              </div>
+
+              <div class="v10-lobby-seats-box">
+                <div class="v10-lobby-seats-head">
+                  <strong>当前入座骑士</strong>
+                  <span id="avLobbySeatCount" class="v10-sub-meta">0 位真人入座</span>
+                </div>
+                <div id="avLobbySeats" class="v10-seat-chips"></div>
+              </div>
+
+              <div class="v10-lobby-options">
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 自动补位</span>
+                  <button id="avOptFillAi" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>自动补足圆桌席位</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">圆桌总人数</span>
+                  <div id="avOptCount" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-av-count="5">5人</button>
+                    <button type="button" class="v10-opt-pill" data-av-count="6">6人</button>
+                    <button type="button" class="v10-opt-pill" data-av-count="7">7人</button>
+                    <button type="button" class="v10-opt-pill" data-av-count="8">8人</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="avLobbyRoles" class="v10-lobby-preview"></div>
+
+              <div class="v10-lobby-actions">
+                <button id="avStartBtn" class="v10-start-cta" type="button">
+                  <i data-lucide="shield"></i><span>开始发牌 · 开启派对</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="avArena" hidden>
+              <div id="avSpotlight" class="v10-spotlight">
+                <span class="v10-spotlight-dot" aria-hidden="true"></span>
+                <span id="avStatusText">星辉圆桌启幕…</span>
+              </div>
+
+              <div class="av-main-grid">
+                <div class="av-left-col">
+                  <div class="av-canvas-frame">
+                    <canvas id="avCanvas" class="v10-canvas av-canvas" width="640" height="450" aria-label="阿瓦隆星辉圆桌"></canvas>
+                    <div id="avAssassinBanner" class="av-assassin-banner" hidden aria-live="polite">
+                      好人已成三圣杯 · 刺客拔剑寻梅林！
+                    </div>
+                  </div>
+                  <div class="av-reject-track">
+                    <span>连续否决警报（满 5 次暗影直胜）</span>
+                    <div id="avRejectTrack" class="av-reject-orbs"></div>
+                  </div>
+                </div>
+
+                <div class="av-side-col">
+                  <div class="v10-tarot-wrap">
+                    <button id="avRoleCard" class="v10-tarot-card" type="button" data-faction="good" aria-expanded="false">
+                      <div class="v10-tarot-inner">
+                        <div class="v10-tarot-sealed">
+                          <span class="v10-tarot-seal-emblem" aria-hidden="true">✦</span>
+                          <div class="v10-tarot-seal-copy">
+                            <strong>翻看我的圆桌身份与视野</strong>
+                            <span>防偷窥封印中 · 点击翻面查看阵营与秘视</span>
+                          </div>
+                        </div>
+                        <div class="v10-tarot-revealed">
+                          <div class="v10-tarot-top">
+                            <span id="avRoleName" class="v10-tarot-role-name">未知骑士</span>
+                            <span id="avRoleFactionBadge" class="v10-pill is-gold">点击收起</span>
+                          </div>
+                          <p id="avRoleDesc" class="v10-tarot-desc"></p>
+                          <div id="avVisionList" class="v10-intel-list"></div>
+                        </div>
+                      </div>
+                    </button>
+                  </div>
+
+                  <div id="avActionDeck" class="v10-action-card">
+                    <div class="v10-action-head">
+                      <strong id="avActionTitle">圆桌指令</strong>
+                      <span id="avActionSub" class="v10-sub-meta"></span>
+                    </div>
+
+                    <div id="avProposePanel" hidden>
+                      <span id="avProposeHint" class="v10-sub-meta"></span>
+                      <div id="avProposeChips" class="v10-target-pills"></div>
+                      <div class="v10-btn-row">
+                        <button id="avProposeBtn" class="v10-btn is-gold is-grow" type="button">
+                          <i data-lucide="shield"></i><span>颁布出征名单</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="avTeamVotePanel" hidden>
+                      <span id="avVoteTeamSummary" class="v10-sub-meta"></span>
+                      <div class="av-shield-row">
+                        <button id="avApproveBtn" class="av-shield-btn is-approve" type="button">
+                          <strong>赞成出征</strong>
+                          <small>举起白盾 · 信任小队</small>
+                        </button>
+                        <button id="avRejectBtn" class="av-shield-btn is-reject" type="button">
+                          <strong>反对组队</strong>
+                          <small>举起黑盾 · 另选队长</small>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="avQuestPanel" hidden>
+                      <div class="av-shield-row">
+                        <button id="avQuestSuccessBtn" class="av-shield-btn is-approve" type="button">
+                          <strong>任务成功</strong>
+                          <small>圣光铸杯 · 守护正义</small>
+                        </button>
+                        <button id="avQuestFailBtn" class="av-shield-btn is-reject" type="button">
+                          <strong>暗中破坏</strong>
+                          <small id="avQuestFailSub">影刃折锋 · 仅暗影可用</small>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="avAssassinatePanel" hidden>
+                      <span class="v10-sub-meta">点击圆桌或下方正义成员锁定梅林：</span>
+                      <div id="avAssassinateChips" class="v10-target-pills"></div>
+                      <div class="v10-btn-row">
+                        <button id="avAssassinateBtn" class="v10-btn is-crimson is-grow" type="button">
+                          <i data-lucide="crosshair"></i><span>拔剑刺杀梅林</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div id="avWaitNote" class="v10-sub-meta" hidden></div>
+
+                    <div id="avFinishedPanel" hidden>
+                      <div id="avWinnerBanner" class="v10-winner-banner"></div>
+                      <div id="avRevealGrid" class="v10-reveal-grid"></div>
+                      <div class="v10-btn-row">
+                        <button id="avRematchBtn" class="v10-btn is-primary is-grow" type="button">
+                          <i data-lucide="rotate-ccw"></i><span>原班配置再开一局</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="avBallotReveal" class="av-ballot-strip" hidden>
+                <div class="v10-action-head">
+                  <strong id="avBallotTitle">最新远征洗牌结果</strong>
+                  <span id="avBallotSub" class="v10-sub-meta"></span>
+                </div>
+                <div id="avBallotCards" class="av-ballot-cards"></div>
+                <div id="avTeamVoteLog" class="av-team-vote-row"></div>
+              </div>
+
+              <div id="avHistory" class="v10-history-strip" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- ==================== Game 33: 谁是卧底 · 词海迷局 (Undercover) ==================== -->
+          <section id="undercoverStage" class="v10-stage uc-stage" data-uc-phase="lobby" hidden aria-label="谁是卧底">
+            <header class="v10-header">
+              <div class="v10-header-copy">
+                <span class="label">多人派对 · 谁是卧底</span>
+                <h2 id="ucTitle">词海迷局 · 真假难辨</h2>
+              </div>
+              <div class="v10-header-pills">
+                <span id="ucCategoryPill" class="v10-pill is-violet">128 组词库</span>
+                <span id="ucRoundPill" class="v10-pill is-info">派对大厅</span>
+                <button id="ucSpeechModeToggle" class="v10-pill-btn" type="button" data-mode="llm" hidden title="切换 AI 发言引擎">
+                  <i data-lucide="sparkles"></i><span id="ucSpeechModeLabel">LLM 自然发言</span>
+                </button>
+              </div>
+            </header>
+
+            <div id="ucLobby" class="v10-lobby">
+              <div class="v10-lobby-hero">
+                <div class="v10-lobby-hero-copy">
+                  <strong>词海迷局特工档案室</strong>
+                  <span>3–8 人语言推理：全息防偷窥词卡、128 组精选词对或自定义词对、支持白板模式与 AI 智能推理！</span>
+                </div>
+                <button id="ucJoinBtn" class="v10-join-cta" type="button" hidden>
+                  <i data-lucide="user-plus"></i><span>加入玩家席</span>
+                </button>
+              </div>
+
+              <div class="v10-lobby-seats-box">
+                <div class="v10-lobby-seats-head">
+                  <strong>当前入座特工</strong>
+                  <span id="ucLobbySeatCount" class="v10-sub-meta">0 位真人入座</span>
+                </div>
+                <div id="ucLobbySeats" class="v10-seat-chips"></div>
+              </div>
+
+              <div class="v10-lobby-options">
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 自动补位</span>
+                  <button id="ucOptFillAi" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>自动补足空缺席位</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">目标总人数</span>
+                  <div id="ucOptCount" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill" data-uc-count="3">3人</button>
+                    <button type="button" class="v10-opt-pill" data-uc-count="4">4人</button>
+                    <button type="button" class="v10-opt-pill is-active" data-uc-count="5">5人</button>
+                    <button type="button" class="v10-opt-pill" data-uc-count="6">6人</button>
+                    <button type="button" class="v10-opt-pill" data-uc-count="7">7人</button>
+                    <button type="button" class="v10-opt-pill" data-uc-count="8">8人</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">白板模式</span>
+                  <button id="ucOptBlank" class="v10-toggle-btn" type="button" data-on="false">
+                    <span>加入 1 名无词白板</span>
+                    <span class="v10-toggle-pill">未开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 线索发言</span>
+                  <div id="ucOptSpeechMode" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-uc-speech="llm">轻量 LLM 自然发言</button>
+                    <button type="button" class="v10-opt-pill" data-uc-speech="rule">0-Token 规则发言</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card is-wide">
+                  <span class="v10-opt-label">词库分类</span>
+                  <div id="ucOptCategory" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-uc-cat="random">随机词库</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="food">美食饮品</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="daily">生活日常</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="nature">自然动物</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="acg">二次元</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="tech">数码科技</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="place">城市风景</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="sport">运动娱乐</button>
+                    <button type="button" class="v10-opt-pill" data-uc-cat="idiom">趣味百科</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card is-wide">
+                  <span class="v10-opt-label">可选 · 自定义词对（留空则按上方分类随机抽取）</span>
+                  <div class="v10-custom-pair-row">
+                    <input id="ucCustomCiv" class="v10-input" type="text" maxlength="20" placeholder="自定义平民词（如：奶茶）" />
+                    <input id="ucCustomUc" class="v10-input" type="text" maxlength="20" placeholder="自定义卧底词（如：咖啡）" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="v10-lobby-actions">
+                <button id="ucStartBtn" class="v10-start-cta" type="button">
+                  <i data-lucide="eye-off"></i><span>开始发牌 · 开启派对</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="ucArena" hidden>
+              <div id="ucSpotlight" class="v10-spotlight">
+                <span class="v10-spotlight-dot" aria-hidden="true"></span>
+                <span id="ucStatusText">正在发放神秘词卡…</span>
+              </div>
+
+              <div class="uc-top-row">
+                <button id="ucWordCard" class="uc-holo-card" type="button" aria-expanded="false">
+                  <span id="ucWordLabel" class="v10-sub-meta">全息密档 · 点击翻看我的秘密词语</span>
+                  <strong id="ucWordText" class="uc-holo-word">••••</strong>
+                  <span id="ucWordHint" class="v10-sub-meta">防偷窥模式已开启，再点一次即可隐藏</span>
+                </button>
+
+                <div id="ucRevealWords" class="uc-dual-reveal" hidden>
+                  <div class="uc-word-reveal-box">
+                    <small>平民词</small>
+                    <strong id="ucCivWord">---</strong>
+                  </div>
+                  <div class="uc-word-reveal-box is-spy">
+                    <small>卧底词</small>
+                    <strong id="ucUcWord">---</strong>
+                  </div>
+                  <div id="ucWinnerBanner" class="v10-winner-banner v10-opt-card is-wide"></div>
+                </div>
+              </div>
+
+              <div id="ucSuspectGrid" class="uc-suspect-grid"></div>
+
+              <div id="ucVoteCanvasWrap" class="uc-vote-canvas-wrap" hidden>
+                <canvas id="ucVoteCanvas" class="v10-canvas uc-vote-canvas" width="600" height="148" aria-label="谁是卧底投票分布图"></canvas>
+              </div>
+
+              <div id="ucActionBar" class="v10-action-card uc-action-bar">
+                <div class="v10-action-head">
+                  <strong id="ucActionTitle">线索与指认</strong>
+                  <span id="ucAiThinking" class="v10-ai-shimmer" hidden>AI 特工正在组织线索…</span>
+                </div>
+
+                <div id="ucSpeakPanel" hidden>
+                  <div class="ww-compose-row">
+                    <input id="ucClueInput" class="v10-input" type="text" maxlength="120" placeholder="用一句话隐晦描述你的词（不能包含词语本身）…" />
+                    <button id="ucSpeakBtn" class="v10-btn is-primary" type="button">发送线索</button>
+                  </div>
+                </div>
+
+                <div id="ucVotePanel" hidden>
+                  <span id="ucVoteTargetHint" class="v10-sub-meta">点击上方任意存活嫌疑人卡片，再确认投票</span>
+                  <div class="v10-btn-row">
+                    <button id="ucVoteBtn" class="v10-btn is-crimson is-grow" type="button">
+                      <i data-lucide="crosshair"></i><span>确认投票指认</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div id="ucWaitNote" class="v10-sub-meta" hidden></div>
+
+                <div id="ucFinishedActions" class="v10-btn-row" hidden>
+                  <button id="ucRematchBtn" class="v10-btn is-primary is-grow" type="button">
+                    <i data-lucide="rotate-ccw"></i><span>原班配置再开一局</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="ucHistory" class="v10-history-strip" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- ==================== Game 34: 霓虹 UNO (Neon UNO) ==================== -->
+          <section id="unoStage" class="v10-stage uno-stage" data-uno-color="blue" hidden aria-label="霓虹 UNO">
+            <header class="v10-header">
+              <div class="v10-header-copy">
+                <span class="label">多人派对 · 霓虹 UNO</span>
+                <h2 id="unoTitle">极速出牌 · 色彩风暴</h2>
+              </div>
+              <div class="v10-header-pills">
+                <span id="unoColorPill" class="v10-pill is-info">霓虹蓝</span>
+                <span id="unoDirPill" class="v10-pill is-gold">顺时针 ↻</span>
+                <span id="unoDeckPill" class="v10-pill">余牌 108</span>
+                <span id="unoStackPill" class="v10-pill is-danger" hidden>罚抽 +0</span>
+              </div>
+            </header>
+
+            <div id="unoLobby" class="v10-lobby">
+              <div class="v10-lobby-hero">
+                <div class="v10-lobby-hero-copy">
+                  <strong>霓虹 UNO 派对牌桌</strong>
+                  <span>2–6 人经典 108 张霓虹牌：反转光环风暴、+2/+4 叠牌核爆、忘喊 UNO 抓包举报！</span>
+                </div>
+                <button id="unoJoinBtn" class="v10-join-cta" type="button" hidden>
+                  <i data-lucide="user-plus"></i><span>加入玩家席</span>
+                </button>
+              </div>
+
+              <div class="v10-lobby-seats-box">
+                <div class="v10-lobby-seats-head">
+                  <strong>当前入座牌手</strong>
+                  <span id="unoLobbySeatCount" class="v10-sub-meta">0 位真人入座</span>
+                </div>
+                <div id="unoLobbySeats" class="v10-seat-chips"></div>
+              </div>
+
+              <div class="v10-lobby-options">
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 自动补位</span>
+                  <button id="unoOptFillAi" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>自动补足空缺牌手</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">目标总人数</span>
+                  <div id="unoOptCount" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill" data-uno-count="2">2人</button>
+                    <button type="button" class="v10-opt-pill" data-uno-count="3">3人</button>
+                    <button type="button" class="v10-opt-pill is-active" data-uno-count="4">4人</button>
+                    <button type="button" class="v10-opt-pill" data-uno-count="5">5人</button>
+                    <button type="button" class="v10-opt-pill" data-uno-count="6">6人</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">+2 / +4 叠牌规则</span>
+                  <button id="unoOptStack" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>允许叠加罚抽炸弹</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="v10-lobby-actions">
+                <button id="unoStartBtn" class="v10-start-cta" type="button">
+                  <i data-lucide="flame"></i><span>开始发牌 · 开启派对</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="unoArena" hidden>
+              <div id="unoSpotlight" class="v10-spotlight">
+                <span class="v10-spotlight-dot" aria-hidden="true"></span>
+                <span id="unoStatusText">霓虹能量流启动中…</span>
+              </div>
+
+              <div class="uno-canvas-frame">
+                <canvas id="unoCanvas" class="v10-canvas uno-canvas" width="620" height="340" aria-label="霓虹 UNO 能量环牌桌"></canvas>
+                <div id="unoFxBanner" class="uno-fx-banner" hidden aria-live="polite"></div>
+              </div>
+
+              <div id="unoWildBar" class="uno-wild-bar" hidden>
+                <strong>选择万用牌变色目标：</strong>
+                <div class="uno-wild-orbs">
+                  <button id="unoPickRed" class="uno-color-orb is-red" type="button">绯红</button>
+                  <button id="unoPickYellow" class="uno-color-orb is-yellow" type="button">琥珀</button>
+                  <button id="unoPickGreen" class="uno-color-orb is-green" type="button">翠绿</button>
+                  <button id="unoPickBlue" class="uno-color-orb is-blue" type="button">星蓝</button>
+                  <button id="unoPickCancel" class="v10-btn" type="button">取消</button>
+                </div>
+              </div>
+
+              <div class="uno-controls">
+                <button id="unoDrawBtn" class="v10-btn is-sapphire" type="button">
+                  <i data-lucide="layers"></i><span id="unoDrawLabel">摸牌</span>
+                </button>
+                <button id="unoPassBtn" class="v10-btn" type="button" hidden>跳过回合</button>
+                <button id="unoCallBtn" class="v10-btn is-gold uno-call-btn" type="button" hidden>
+                  <i data-lucide="flame"></i><span>喊 UNO!</span>
+                </button>
+                <div id="unoCatchRow" class="uno-catch-row"></div>
+                <button id="unoRematchBtn" class="v10-btn is-primary" type="button" hidden>
+                  <i data-lucide="rotate-ccw"></i><span>再开一局</span>
+                </button>
+              </div>
+
+              <div id="unoWinnerBanner" class="v10-winner-banner v10-spotlight" hidden></div>
+
+              <div class="uno-hand-wrap">
+                <div class="uno-hand-head">
+                  <strong>我的霓虹手牌</strong>
+                  <span id="unoHandMeta" class="v10-sub-meta">0 张手牌</span>
+                </div>
+                <div id="unoHandCards" class="uno-hand-cards"></div>
+              </div>
+
+              <div id="unoHistory" class="v10-history-strip" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- ==================== Game 35: 灵魂画手传声筒 (Draw Relay) ==================== -->
+          <section id="drawRelayStage" class="v10-stage dr-stage" data-dr-phase="lobby" hidden aria-label="灵魂画手传声筒">
+            <header class="v10-header">
+              <div class="v10-header-copy">
+                <span class="label">多人派对 · 灵魂画手传声筒</span>
+                <h2 id="drTitle">脑洞接力 · 魔性演变</h2>
+              </div>
+              <div class="v10-header-pills">
+                <span id="drStepPill" class="v10-pill is-violet">派对大厅</span>
+                <span id="drSubmitPill" class="v10-pill is-jade">3–8 人</span>
+              </div>
+            </header>
+
+            <div id="drLobby" class="v10-lobby">
+              <div class="v10-lobby-hero">
+                <div class="v10-lobby-hero-copy">
+                  <strong>灵魂画廊接力工坊</strong>
+                  <span>3–8 人同步脑洞接力：写词 → 灵魂作画 → 看图猜词 → 演变影院全员放映爆笑进化史！</span>
+                </div>
+                <button id="drJoinBtn" class="v10-join-cta" type="button" hidden>
+                  <i data-lucide="user-plus"></i><span>加入玩家席</span>
+                </button>
+              </div>
+
+              <div class="v10-lobby-seats-box">
+                <div class="v10-lobby-seats-head">
+                  <strong>当前入座画手</strong>
+                  <span id="drLobbySeatCount" class="v10-sub-meta">0 位真人入座</span>
+                </div>
+                <div id="drLobbySeats" class="v10-seat-chips"></div>
+              </div>
+
+              <div class="v10-lobby-options">
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 自动补位</span>
+                  <button id="drOptFillAi" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>AI 灵魂画手补位</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">目标总人数</span>
+                  <div id="drOptCount" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill" data-dr-count="3">3人</button>
+                    <button type="button" class="v10-opt-pill is-active" data-dr-count="4">4人</button>
+                    <button type="button" class="v10-opt-pill" data-dr-count="5">5人</button>
+                    <button type="button" class="v10-opt-pill" data-dr-count="6">6人</button>
+                    <button type="button" class="v10-opt-pill" data-dr-count="7">7人</button>
+                    <button type="button" class="v10-opt-pill" data-dr-count="8">8人</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">接龙步数</span>
+                  <div id="drOptSteps" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill is-active" data-dr-steps="0">自动</button>
+                    <button type="button" class="v10-opt-pill" data-dr-steps="3">3步极速</button>
+                    <button type="button" class="v10-opt-pill" data-dr-steps="5">5步深度</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="v10-lobby-actions">
+                <button id="drStartBtn" class="v10-start-cta" type="button">
+                  <i data-lucide="brush"></i><span>开始发牌 · 开启派对</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="drArena" hidden>
+              <div id="drSpotlight" class="v10-spotlight">
+                <span class="v10-spotlight-dot" aria-hidden="true"></span>
+                <span id="drStatusText">准备开启脑洞接力…</span>
+              </div>
+
+              <div id="drSeatsRail" class="dr-seats-rail"></div>
+
+              <div id="drTextPanel" class="dr-panel-body" hidden>
+                <div id="drViewCanvasWrap" class="dr-canvas-frame" hidden>
+                  <canvas id="drViewCanvas" class="v10-canvas dr-view-canvas" width="520" height="360" aria-label="上家画作展示"></canvas>
+                </div>
+                <div class="v10-action-card">
+                  <div class="v10-action-head">
+                    <strong id="drTextHeading">写下一句魔性脑洞题目</strong>
+                    <button id="drInspireBtn" class="v10-opt-pill" type="button">随机灵感</button>
+                  </div>
+                  <div class="ww-compose-row">
+                    <input id="drTextInput" class="v10-input" type="text" maxlength="40" placeholder="例如：戴墨镜骑滑板的橘猫…" />
+                    <button id="drTextSubmitBtn" class="v10-btn is-primary" type="button">锁定提交</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="drDrawPanel" class="dr-panel-body" hidden>
+                <div class="dr-prompt-banner">
+                  <small>请根据上家题目画出灵魂草图</small>
+                  <strong id="drDrawPromptBanner">等待题目…</strong>
+                </div>
+
+                <div class="dr-toolbar">
+                  <div id="drSwatches" class="dr-swatches" role="group" aria-label="画笔颜色">
+                    <button type="button" class="dr-swatch dr-swatch-c0 is-active" data-dr-color="#1e293b" aria-label="墨黑"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c1" data-dr-color="#e11d48" aria-label="绯红"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c2" data-dr-color="#f97316" aria-label="暖橙"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c3" data-dr-color="#eab308" aria-label="明黄"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c4" data-dr-color="#10b981" aria-label="翠绿"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c5" data-dr-color="#0ea5e9" aria-label="天蓝"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c6" data-dr-color="#8b5cf6" aria-label="紫晶"></button>
+                    <button type="button" class="dr-swatch dr-swatch-c7" data-dr-color="#ec4899" aria-label="樱粉"></button>
+                  </div>
+                  <div id="drWidths" class="dr-tool-group" role="group" aria-label="笔触粗细">
+                    <button type="button" class="v10-opt-pill" data-dr-width="3">细</button>
+                    <button type="button" class="v10-opt-pill is-active" data-dr-width="6">中</button>
+                    <button type="button" class="v10-opt-pill" data-dr-width="11">粗</button>
+                  </div>
+                  <div class="dr-tool-group">
+                    <span id="drStrokeCount" class="v10-sub-meta">0 笔</span>
+                    <button id="drUndoBtn" class="v10-btn" type="button">撤销</button>
+                    <button id="drClearBtn" class="v10-btn" type="button">清空</button>
+                  </div>
+                </div>
+
+                <div class="dr-canvas-frame">
+                  <canvas id="drDrawCanvas" class="v10-canvas dr-draw-canvas" width="520" height="360" aria-label="灵魂画手画板"></canvas>
+                </div>
+
+                <div class="v10-btn-row">
+                  <button id="drDrawSubmitBtn" class="v10-btn is-primary is-grow" type="button">
+                    <i data-lucide="send"></i><span>完成画作并传给下家</span>
+                  </button>
+                </div>
+              </div>
+
+              <div id="drWaitCard" class="dr-panel-body" hidden>
+                <div class="dr-wait-card">
+                  <strong>你已完成本步交卷！</strong>
+                  <span id="drWaitSub" class="v10-sub-meta">正在等待其余真人画手交卷，全员完成后自动传给下家…</span>
+                </div>
+              </div>
+
+              <div id="drCinemaPanel" class="dr-panel-body" hidden>
+                <div id="drChainTabs" class="dr-cinema-tabs"></div>
+
+                <div class="dr-cinema-stage">
+                  <div class="dr-cinema-head">
+                    <strong id="drCinemaHeader">演变影院 · 链 #1</strong>
+                    <span id="drCinemaAuthor" class="v10-pill is-gold"></span>
+                  </div>
+
+                  <div id="drCinemaTextCard" class="dr-cinema-text-card" hidden>
+                    <span id="drCinemaKindBadge" class="v10-pill is-violet">脑洞出题</span>
+                    <strong id="drCinemaTextBody"></strong>
+                  </div>
+
+                  <div id="drCinemaCanvasWrap" class="dr-canvas-frame" hidden>
+                    <canvas id="drCinemaCanvas" class="v10-canvas dr-cinema-canvas" width="520" height="360" aria-label="演变影院画作帧"></canvas>
+                  </div>
+
+                  <div id="drCinemaTimeline" class="dr-cinema-timeline"></div>
+
+                  <div class="dr-cinema-controls">
+                    <div class="v10-btn-row">
+                      <button id="drCinemaPrev" class="v10-btn" type="button">上一帧</button>
+                      <button id="drCinemaAuto" class="v10-btn is-gold" type="button">自动放映</button>
+                      <button id="drCinemaNext" class="v10-btn" type="button">下一帧</button>
+                    </div>
+                    <div class="v10-btn-row">
+                      <button id="drCinemaFinish" class="v10-btn is-primary" type="button">放映完毕 · 全员结算</button>
+                      <button id="drRematchBtn" class="v10-btn is-primary" type="button" hidden>
+                        <i data-lucide="rotate-ccw"></i><span>再开一局传声筒</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div id="drHistory" class="v10-history-strip" aria-live="polite"></div>
+            </div>
+          </section>
+
+          <!-- ==================== Game 36: 星曜德州扑克 (Texas Hold'em) ==================== -->
+          <section id="texasHoldemStage" class="v10-stage th-stage" data-th-phase="lobby" hidden aria-label="星曜德州扑克">
+            <header class="v10-header">
+              <div class="v10-header-copy">
+                <span class="label">多人派对 · 星曜德州扑克</span>
+                <h2 id="thTitle">星曜牌桌 · 筹码博弈</h2>
+              </div>
+              <div class="v10-header-pills">
+                <span id="thHandPill" class="v10-pill is-gold">派对大厅</span>
+                <span id="thStreetPill" class="v10-pill is-jade">2–8 人</span>
+                <span id="thBlindsPill" class="v10-pill">盲注 10/20</span>
+              </div>
+            </header>
+
+            <div id="thLobby" class="v10-lobby">
+              <div class="v10-lobby-hero">
+                <div class="v10-lobby-hero-copy">
+                  <strong>星曜皇家德扑锦标赛</strong>
+                  <span>2–8 人经典无限注德州：精准 5-of-7 牌型评估、多边池严密筹码守恒、ALL-IN 圣光摊牌！</span>
+                </div>
+                <button id="thJoinBtn" class="v10-join-cta" type="button" hidden>
+                  <i data-lucide="user-plus"></i><span>加入玩家席</span>
+                </button>
+              </div>
+
+              <div class="v10-lobby-seats-box">
+                <div class="v10-lobby-seats-head">
+                  <strong>当前入座牌手</strong>
+                  <span id="thLobbySeatCount" class="v10-sub-meta">0 位真人入座</span>
+                </div>
+                <div id="thLobbySeats" class="v10-seat-chips"></div>
+              </div>
+
+              <div class="v10-lobby-options">
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">AI 自动补位</span>
+                  <button id="thOptFillAi" class="v10-toggle-btn" type="button" data-on="true">
+                    <span>AI 牌手补足牌桌</span>
+                    <span class="v10-toggle-pill">已开启</span>
+                  </button>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">目标总人数</span>
+                  <div id="thOptCount" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill" data-th-count="2">2人</button>
+                    <button type="button" class="v10-opt-pill" data-th-count="3">3人</button>
+                    <button type="button" class="v10-opt-pill is-active" data-th-count="4">4人</button>
+                    <button type="button" class="v10-opt-pill" data-th-count="5">5人</button>
+                    <button type="button" class="v10-opt-pill" data-th-count="6">6人</button>
+                    <button type="button" class="v10-opt-pill" data-th-count="7">7人</button>
+                    <button type="button" class="v10-opt-pill" data-th-count="8">8人</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">初始筹码</span>
+                  <div id="thOptChips" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill" data-th-chips="500">500</button>
+                    <button type="button" class="v10-opt-pill is-active" data-th-chips="1000">1000</button>
+                    <button type="button" class="v10-opt-pill" data-th-chips="2000">2000</button>
+                  </div>
+                </div>
+
+                <div class="v10-opt-card">
+                  <span class="v10-opt-label">锦标赛局数</span>
+                  <div id="thOptHands" class="v10-pill-group">
+                    <button type="button" class="v10-opt-pill" data-th-hands="6">6局</button>
+                    <button type="button" class="v10-opt-pill is-active" data-th-hands="8">8局</button>
+                    <button type="button" class="v10-opt-pill" data-th-hands="12">12局</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="v10-lobby-actions">
+                <button id="thStartBtn" class="v10-start-cta" type="button">
+                  <i data-lucide="spade"></i><span>开始发牌 · 开启派对</span>
+                </button>
+              </div>
+            </div>
+
+            <div id="thArena" hidden>
+              <div id="thSpotlight" class="v10-spotlight">
+                <span class="v10-spotlight-dot" aria-hidden="true"></span>
+                <span id="thStatusText">荷官正在洗牌发底牌…</span>
+              </div>
+
+              <div class="th-canvas-frame">
+                <canvas id="thCanvas" class="v10-canvas th-canvas" width="660" height="420" aria-label="星曜德州扑克皇家牌桌"></canvas>
+                <div id="thFxBanner" class="th-fx-banner" hidden aria-live="polite"></div>
+              </div>
+
+              <div class="th-cockpit">
+                <div class="th-hand-tray">
+                  <span class="v10-sub-meta">我的底牌</span>
+                  <div id="thMyCards" class="th-cards-row"></div>
+                  <span id="thHandName" class="th-hand-rank">等待发牌</span>
+                  <span id="thMyStackMeta" class="v10-sub-meta">筹码 0</span>
+                </div>
+
+                <div class="th-action-deck">
+                  <div id="thBetControls">
+                    <div class="v10-btn-row">
+                      <button id="thFoldBtn" class="v10-btn is-crimson" type="button" disabled>弃牌</button>
+                      <button id="thCheckBtn" class="v10-btn is-sapphire" type="button" disabled>过牌</button>
+                      <button id="thCallBtn" class="v10-btn is-primary is-grow" type="button" disabled>跟注</button>
+                      <button id="thAllInBtn" class="v10-btn is-gold" type="button" disabled>ALL-IN</button>
+                    </div>
+
+                    <div id="thRaiseRow" class="th-raise-box" hidden>
+                      <div class="th-raise-slider-row">
+                        <input id="thRaiseSlider" class="th-raise-slider" type="range" min="40" max="1000" step="10" value="40" aria-label="调节加注额度" />
+                        <span id="thRaiseAmount" class="th-raise-readout">40</span>
+                        <button id="thRaiseBtn" class="v10-btn is-gold" type="button">加注</button>
+                      </div>
+                      <div class="th-preset-row">
+                        <button id="thPresetMin" class="th-preset-btn" type="button">最小加注</button>
+                        <button id="thPresetHalf" class="th-preset-btn" type="button">半池</button>
+                        <button id="thPresetPot" class="th-preset-btn" type="button">满池</button>
+                        <button id="thPreset2x" class="th-preset-btn" type="button">2倍池</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div id="thShowdownDeck" class="th-showdown-box" hidden>
+                    <div id="thShowdownSummary" class="th-showdown-summary"></div>
+                    <div class="v10-btn-row">
+                      <button id="thNextHandBtn" class="v10-btn is-primary is-grow" type="button">下一手牌</button>
+                      <button id="thEndMatchBtn" class="v10-btn" type="button">提前结算全场</button>
+                      <button id="thRematchBtn" class="v10-btn is-gold is-grow" type="button" hidden>
+                        <i data-lucide="rotate-ccw"></i><span>再开一场锦标赛</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <span id="thWaitNote" class="v10-sub-meta" hidden></span>
+                </div>
+              </div>
+
+              <div id="thHistory" class="v10-history-strip" aria-live="polite"></div>
+            </div>
+          </section>
+
           <aside class="game-panel">
             <section id="turnPanel" class="turn-panel">
               <div class="turn-stone" id="turnStone"></div>
@@ -2328,6 +3340,7 @@
   <script src="../../assets/games_v5.js"></script>
   <script src="../../assets/games_v7.js"></script>
   <script src="../../assets/games_v9.js"></script>
+  <script src="../../assets/games_v10.js"></script>
   <script src="../../assets/features_v4.js"></script>
   <script src="../../assets/app.js"></script>
 </body>

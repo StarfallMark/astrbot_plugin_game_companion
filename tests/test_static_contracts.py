@@ -83,8 +83,27 @@ def test_config_defaults_match_product_contract() -> None:
         "pig_dice",
         "draw_guess",
         "blackjack",
+        "werewolf",
+        "avalon",
+        "undercover",
+        "uno",
+        "draw_relay",
+        "texas_holdem",
     ):
         assert schema[game_type]["items"]["enabled"]["default"] is True
+    assert schema["werewolf"]["items"]["default_preset"]["default"] == "6p_fast"
+    assert schema["werewolf"]["items"]["default_preset"]["type"] == "string"
+    assert schema["werewolf"]["items"]["default_preset"]["options"] == [
+        "6p_fast",
+        "9p_std",
+    ]
+    assert schema["werewolf"]["items"]["ai_speech_mode"]["default"] == "llm"
+    assert schema["werewolf"]["items"]["ai_speech_mode"]["options"] == ["llm", "rule"]
+    assert schema["undercover"]["items"]["ai_speech_mode"]["default"] == "llm"
+    assert schema["undercover"]["items"]["ai_speech_mode"]["options"] == ["llm", "rule"]
+    assert schema["uno"]["items"]["stack_draw"]["default"] is True
+    assert schema["texas_holdem"]["items"]["starting_chips"]["default"] == 1000
+    assert schema["texas_holdem"]["items"]["max_hands"]["default"] == 8
     assert schema["pig_dice"]["items"]["target_score"]["default"] == 50
     assert schema["blackjack"]["items"]["max_players"]["default"] == 1
     assert schema["liars_dice"]["items"]["starting_dice"]["default"] == 5
@@ -137,7 +156,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.9.1"
+    assert metadata["version"] == "0.10.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

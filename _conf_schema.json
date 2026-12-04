@@ -820,5 +820,119 @@
         "hint": "由陪伴插件统一执行冷却；0 表示不增加该能力自己的额外冷却。"
       }
     }
+  },
+  "werewolf": {
+    "description": "月影狼人杀",
+    "type": "object",
+    "hint": "6–9 人多人社交推理狼人杀（支持 AI 补位），支持 6 人极速局与 9 人标准局。",
+    "items": {
+      "enabled": {
+        "description": "启用月影狼人杀",
+        "type": "bool",
+        "default": true
+      },
+      "default_preset": {
+        "description": "默认局型板子",
+        "type": "string",
+        "default": "6p_fast",
+        "options": ["6p_fast", "9p_std"],
+        "labels": ["6人极速局（2狼预女2民）", "9人标准局（3狼预女猎3民）"],
+        "hint": "派对大厅默认板子；玩家开局前仍可自由切换人数与板子。"
+      },
+      "ai_speech_mode": {
+        "description": "AI 白天发言模式",
+        "type": "string",
+        "default": "llm",
+        "options": ["llm", "rule"],
+        "labels": ["轻量 LLM 自然发言", "纯规则 0-Token 发言"],
+        "hint": "llm 模式每轮仅聚合调用 1 次模型并自动兜底；rule 模式全程 0 Token。"
+      }
+    }
+  },
+  "avalon": {
+    "description": "阿瓦隆",
+    "type": "object",
+    "hint": "5–8 人星辉圆桌阵营推理（支持 AI 补位），含梅林视野、五轮远征与终局刺杀，全程 0 Token。",
+    "items": {
+      "enabled": {
+        "description": "启用阿瓦隆",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "undercover": {
+    "description": "谁是卧底",
+    "type": "object",
+    "hint": "3–8 人词海迷局（支持 AI 补位），内置 128 组词库，支持白板角色与自定义词对。",
+    "items": {
+      "enabled": {
+        "description": "启用谁是卧底",
+        "type": "bool",
+        "default": true
+      },
+      "ai_speech_mode": {
+        "description": "AI 线索发言模式",
+        "type": "string",
+        "default": "llm",
+        "options": ["llm", "rule"],
+        "labels": ["轻量 LLM 自然发言", "纯规则 0-Token 发言"],
+        "hint": "llm 模式每轮仅聚合调用 1 次模型并自动兜底；rule 模式全程 0 Token。"
+      }
+    }
+  },
+  "uno": {
+    "description": "霓虹UNO",
+    "type": "object",
+    "hint": "2–6 人经典 108 张牌 UNO（支持 AI 补位），含反转跳过、+2/+4 叠牌与忘喊 UNO 抓包，全程 0 Token。",
+    "items": {
+      "enabled": {
+        "description": "启用霓虹UNO",
+        "type": "bool",
+        "default": true
+      },
+      "stack_draw": {
+        "description": "允许 +2 / +4 叠加罚抽",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后可用同级或更高级罚抽牌叠加传递给下家。"
+      }
+    }
+  },
+  "draw_relay": {
+    "description": "灵魂画手传声筒",
+    "type": "object",
+    "hint": "3–8 人你画我猜接力传声筒（支持 AI 涂鸦/猜词补位），最后进入全员演变影院，全程 0 Token。",
+    "items": {
+      "enabled": {
+        "description": "启用灵魂画手传声筒",
+        "type": "bool",
+        "default": true
+      }
+    }
+  },
+  "texas_holdem": {
+    "description": "星曜德州扑克",
+    "type": "object",
+    "hint": "2–8 人德州扑克锦标赛（支持 AI 补位），含精准 7 选 5 牌型评估与边池分池，全程 0 Token。",
+    "items": {
+      "enabled": {
+        "description": "启用星曜德州扑克",
+        "type": "bool",
+        "default": true
+      },
+      "starting_chips": {
+        "description": "默认初始筹码",
+        "type": "int",
+        "default": 1000,
+        "hint": "范围 200-10000；玩家开局前也可在派对大厅调整。"
+      },
+      "max_hands": {
+        "description": "默认锦标赛手牌局数",
+        "type": "int",
+        "default": 8,
+        "hint": "范围 2-30；打满局数或仅剩 1 人有筹码时结算冠军。"
+      }
+    }
   }
 }

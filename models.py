@@ -4,8 +4,9 @@ import asyncio
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
+from .avalon import AvalonGame
 from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
@@ -17,6 +18,7 @@ from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame
 from .draw_guess import DrawGuessGame
+from .draw_relay import DrawRelayGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import Difficulty, GomokuGame
 from .hanabi import HanabiGame
@@ -29,12 +31,16 @@ from .old_maid import OldMaidGame
 from .othello import OthelloGame
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
+from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import TicTacToeGame
 from .truth_or_dare import TruthOrDareGame
 from .tsuro import TsuroGame
 from .turtle_soup import TurtleSoupGame
 from .twenty_questions import TwentyQuestionsGame, TwentyQuestionsMode
+from .undercover import UndercoverGame
+from .uno import UnoGame
+from .werewolf import WerewolfGame
 from .xiangqi import XiangqiGame
 
 RoomSource = Literal["group", "private"]
@@ -69,6 +75,12 @@ GameType = Literal[
     "pig_dice",
     "draw_guess",
     "blackjack",
+    "werewolf",
+    "avalon",
+    "undercover",
+    "uno",
+    "draw_relay",
+    "texas_holdem",
 ]
 RoomStatus = Literal[
     "waiting", "setup", "active", "finished", "rematch_pending", "paused", "closed"
@@ -262,6 +274,12 @@ class GameRoom:
         | PigDiceGame
         | DrawGuessGame
         | BlackjackGame
+        | WerewolfGame
+        | AvalonGame
+        | UndercoverGame
+        | UnoGame
+        | DrawRelayGame
+        | TexasHoldemGame
         | None
     ) = None
     scores: dict[GameType, GameScore] = field(
@@ -296,8 +314,15 @@ class GameRoom:
             "pig_dice": GameScore(),
             "draw_guess": GameScore(),
             "blackjack": GameScore(),
+            "werewolf": GameScore(),
+            "avalon": GameScore(),
+            "undercover": GameScore(),
+            "uno": GameScore(),
+            "draw_relay": GameScore(),
+            "texas_holdem": GameScore(),
         }
     )
+    party_defaults: dict[str, Any] = field(default_factory=dict)
     turtle_soup_stats: TurtleSoupStats = field(default_factory=TurtleSoupStats)
     turtle_soup_recent_signatures: list[str] = field(default_factory=list)
     twenty_questions_recent_answers: list[str] = field(default_factory=list)
@@ -479,7 +504,11 @@ class GameRoom:
                 visitor.display_name if visitor and visitor.identity_confirmed else ""
             ),
             "is_player": bool(visitor and visitor.token in player_tokens),
+            "is_host": bool(
+                visitor and self.player_token and visitor.token == self.player_token
+            ),
             "is_current_player": bool(visitor and visitor.token == current_token),
+            "party_defaults": dict(self.party_defaults),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -543,6 +572,23 @@ class GameRoom:
             ],
             "game": (
                 self.game.snapshot(
+                    viewer_number=visitor.number if visitor else None,
+                    viewer_is_player=bool(
+                        visitor and visitor.token in player_tokens
+                    ),
+                )
+                if isinstance(
+                    self.game,
+                    (
+                        WerewolfGame,
+                        AvalonGame,
+                        UndercoverGame,
+                        UnoGame,
+                        DrawRelayGame,
+                        TexasHoldemGame,
+                    ),
+                )
+                else self.game.snapshot(
                     reveal_answer=bool(
                         visitor and visitor.token in player_tokens
                     )
@@ -661,6 +707,12 @@ class GameRoom:
             "chain_reaction_progress": self._chain_reaction_progress(),
             "tsuro_progress": self._tsuro_progress(),
             "peggle_progress": self._peggle_progress(),
+            "werewolf_progress": self._werewolf_progress(),
+            "avalon_progress": self._avalon_progress(),
+            "undercover_progress": self._undercover_progress(),
+            "uno_progress": self._uno_progress(),
+            "draw_relay_progress": self._draw_relay_progress(),
+            "texas_holdem_progress": self._texas_holdem_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -1058,4 +1110,94 @@ class GameRoom:
             "cores_remaining": self.game.cores_remaining,
             "total_cores": self.game.total_cores,
             "finished": self.game.finished,
+        }
+
+    def _werewolf_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, WerewolfGame):
+            return None
+        return {
+            "preset": self.game.preset,
+            "phase": self.game.phase,
+            "round": self.game.round,
+            "ai_speech_mode": self.game.ai_speech_mode,
+            "seat_count": len(self.game.seats),
+            "alive_count": sum(1 for seat in self.game.seats if seat.alive),
+            "finished": self.game.finished,
+            "winner": self.game.winner,
+            "winner_label": self.game.winner_label,
+        }
+
+    def _avalon_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, AvalonGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "round": self.game.round,
+            "good_wins": self.game.good_wins,
+            "evil_wins": self.game.evil_wins,
+            "reject_track": self.game.reject_track,
+            "seat_count": len(self.game.seats),
+            "finished": self.game.finished,
+            "winner": self.game.winner,
+            "winner_label": self.game.winner_label,
+        }
+
+    def _undercover_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, UndercoverGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "round": self.game.round,
+            "category": self.game.resolved_category,
+            "ai_speech_mode": self.game.ai_speech_mode,
+            "include_blank": self.game.include_blank,
+            "seat_count": len(self.game.seats),
+            "alive_count": sum(1 for seat in self.game.seats if seat.alive),
+            "finished": self.game.finished,
+            "winner": self.game.winner,
+            "winner_label": self.game.winner_label,
+        }
+
+    def _uno_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, UnoGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "round": self.game.round,
+            "active_color": self.game.active_color,
+            "direction": self.game.direction,
+            "pending_draw": self.game.pending_draw,
+            "stack_draw": self.game.stack_draw,
+            "draw_pile_count": len(self.game.draw_pile),
+            "seat_count": len(self.game.seats),
+            "finished": self.game.finished,
+            "winner_label": self.game.winner_label,
+        }
+
+    def _draw_relay_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, DrawRelayGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "step_index": self.game.step_index,
+            "total_steps": self.game.total_steps,
+            "step_kind": self.game.step_kind,
+            "seat_count": len(self.game.seats),
+            "finished": self.game.finished,
+            "winner_label": self.game.winner_label,
+        }
+
+    def _texas_holdem_progress(self) -> dict[str, object] | None:
+        if not isinstance(self.game, TexasHoldemGame):
+            return None
+        return {
+            "phase": self.game.phase,
+            "street": self.game.street,
+            "hand_number": self.game.hand_number,
+            "max_hands": self.game.max_hands,
+            "pot": self.game.pot,
+            "current_bet": self.game.current_bet,
+            "seat_count": len(self.game.seats),
+            "finished": self.game.finished,
+            "winner_label": self.game.winner_label,
         }

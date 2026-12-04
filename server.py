@@ -29,6 +29,8 @@ class GameRoomServer:
         "v7.css",
         "games_v9.js",
         "v9.css",
+        "games_v10.js",
+        "v10.css",
     }
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"
@@ -236,6 +238,30 @@ class GameRoomServer:
             "/api/room/{access_token}/peggle/action",
             self._peggle_action,
         )
+        app.router.add_post(
+            "/api/room/{access_token}/werewolf/action",
+            self._werewolf_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/avalon/action",
+            self._avalon_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/undercover/action",
+            self._undercover_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/uno/action",
+            self._uno_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/draw_relay/action",
+            self._draw_relay_action,
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/texas_holdem/action",
+            self._texas_holdem_action,
+        )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
             "/api/room/{access_token}/draw/strokes", self._draw_strokes
@@ -403,11 +429,14 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         await self.manager.require_visitor_identity(room, visitor_token)
+        raw_options = payload.get("options")
+        start_options = raw_options if isinstance(raw_options, dict) else payload
         await self.manager.start_game(
             room,
             visitor_token,
             str(payload.get("side") or "human_black"),
             board_id=str(payload.get("board_id") or ""),
+            options=start_options,
         )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
 
@@ -1050,6 +1079,96 @@ class GameRoomServer:
             visitor_token,
             str(payload.get("action") or ""),
             angle_deg=payload.get("angle_deg"),
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _werewolf_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.werewolf_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            payload,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _avalon_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.avalon_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            payload,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _undercover_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.undercover_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            payload,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _uno_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.uno_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            payload,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _draw_relay_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.draw_relay_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            payload,
+        )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _texas_holdem_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.texas_holdem_action(
+            room,
+            visitor_token,
+            str(payload.get("action") or ""),
+            payload,
         )
         return self._response(
             {**(result or {}), "room": self._room_snapshot(room, visitor_token)}

@@ -50,6 +50,12 @@ ALL_GAME_TYPES: tuple[str, ...] = (
     "chain_reaction",
     "tsuro",
     "peggle",
+    "werewolf",
+    "avalon",
+    "undercover",
+    "uno",
+    "draw_relay",
+    "texas_holdem",
 )
 
 SHOWSTOPPER_GAME_TYPES: tuple[str, ...] = (
@@ -58,6 +64,15 @@ SHOWSTOPPER_GAME_TYPES: tuple[str, ...] = (
     "chain_reaction",
     "tsuro",
     "peggle",
+)
+
+PARTY_V10_GAME_TYPES: tuple[str, ...] = (
+    "werewolf",
+    "avalon",
+    "undercover",
+    "uno",
+    "draw_relay",
+    "texas_holdem",
 )
 
 GAME_LABELS: dict[str, str] = {
@@ -91,6 +106,12 @@ GAME_LABELS: dict[str, str] = {
     "chain_reaction": "量子链爆",
     "tsuro": "星河航道",
     "peggle": "星辉弹珠",
+    "werewolf": "月影狼人杀",
+    "avalon": "阿瓦隆",
+    "undercover": "谁是卧底",
+    "uno": "霓虹UNO",
+    "draw_relay": "灵魂画手传声筒",
+    "texas_holdem": "星曜德州扑克",
 }
 
 _VALID_OUTCOMES = frozenset({"win", "loss", "draw"})
@@ -425,6 +446,65 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
         tier="mythic",
         check=lambda rec, _flags: all(
             _game_wins(rec, game_type) >= 1 for game_type in SHOWSTOPPER_GAME_TYPES
+        ),
+    ),
+    # v0.10.0 Multiplayer party badges (7)
+    BadgeDefinition(
+        id="werewolf_hunter",
+        name="月影猎手",
+        desc="在月影狼人杀中获得阵营胜利",
+        icon="moon",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "werewolf") >= 1,
+    ),
+    BadgeDefinition(
+        id="avalon_knight",
+        name="圆桌圣骑",
+        desc="在阿瓦隆中赢得圣杯或完成终局刺杀",
+        icon="shield",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "avalon") >= 1,
+    ),
+    BadgeDefinition(
+        id="undercover_ace",
+        name="千面卧底",
+        desc="在谁是卧底中赢得胜利",
+        icon="eye-off",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "undercover") >= 1,
+    ),
+    BadgeDefinition(
+        id="uno_champion",
+        name="霓虹牌王",
+        desc="在霓虹UNO中率先出完手牌获胜",
+        icon="flame",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "uno") >= 1,
+    ),
+    BadgeDefinition(
+        id="draw_relay_artist",
+        name="灵魂画师",
+        desc="完成一局灵魂画手传声筒演变影院",
+        icon="brush",
+        tier="bronze",
+        check=lambda rec, _flags: _game_wins(rec, "draw_relay") >= 1,
+    ),
+    BadgeDefinition(
+        id="texas_shark",
+        name="星曜牌神",
+        desc="在星曜德州扑克中赢下牌局",
+        icon="spade",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "texas_holdem") >= 1,
+    ),
+    BadgeDefinition(
+        id="party_host",
+        name="派对之星",
+        desc="体验全部 6 款多人派对游戏",
+        icon="users",
+        tier="mythic",
+        check=lambda rec, _flags: all(
+            _game_played(rec, g) >= 1 for g in PARTY_V10_GAME_TYPES
         ),
     ),
 )

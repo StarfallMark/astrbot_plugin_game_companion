@@ -321,6 +321,29 @@
           the_mind: won ? "百步同频 · 心灵相通！" : "心灵感应 · 再觅同频",
         };
         headline = titles[type] || (won ? "双人协作 · 完美通关！" : "协作惜败 · 下局再战");
+      } else if (["werewolf", "avalon", "undercover", "uno", "draw_relay", "texas_holdem"].includes(type)) {
+        const seatCount = Array.isArray(game.seats) ? game.seats.length : 0;
+        subline = `${host.gameLabel()} · 多人派对${seatCount ? ` (${seatCount}人局)` : ""}`;
+        const viewerSeatId = game.viewer_seat_id;
+        let viewerWon = false;
+        if (type === "draw_relay") {
+          viewerWon = true;
+        } else if (type === "werewolf" || type === "avalon") {
+          viewerWon = Boolean(viewerSeatId && game.my_intel?.faction && game.winner === game.my_intel.faction);
+        } else if (type === "undercover") {
+          const r = game.my_intel?.my_role;
+          viewerWon = Boolean(
+            (game.winner === "civilians" && r === "civilian")
+            || (game.winner === "undercover" && r === "undercover")
+            || (game.winner === "blank" && r === "blank")
+          );
+        } else if (type === "uno") {
+          viewerWon = Boolean(viewerSeatId && game.winner === viewerSeatId);
+        } else if (type === "texas_holdem") {
+          viewerWon = Boolean(viewerSeatId && String(game.winner || "").split(",").includes(viewerSeatId));
+        }
+        tier = viewerWon ? "victory" : "draw";
+        headline = game.winner_label || `${host.gameLabel()} · 派对圆满收官！`;
       }
       return { tier, headline, subline };
     }
@@ -338,8 +361,12 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo + 4 v9 Canvas flagships
-      if (["gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess", "ludo", "laser_chess", "chain_reaction", "tsuro", "peggle"].includes(type)) {
+      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo + 4 v9 Canvas flagships + 4 v10 party Canvas arenas
+      if ([
+        "gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess", "ludo",
+        "laser_chess", "chain_reaction", "tsuro", "peggle",
+        "werewolf", "avalon", "uno", "texas_holdem",
+      ].includes(type)) {
         const canvasMap = {
           draw_guess: "drawCanvas",
           ludo: "ludoCanvas",
@@ -347,6 +374,10 @@
           chain_reaction: "crCanvas",
           tsuro: "tsCanvas",
           peggle: "pgCanvas",
+          werewolf: "wwCanvas",
+          avalon: "avCanvas",
+          uno: "unoCanvas",
+          texas_holdem: "thCanvas",
         };
         const srcCanvas = document.getElementById(canvasMap[type] || "board");
         if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
@@ -776,6 +807,66 @@
         ctx.fillStyle = textMuted;
         ctx.font = '600 20px "PingFang SC", sans-serif';
         ctx.fillText(`剩余生命 ${game.lives ?? 0}/${game.max_lives ?? 3} · 飞镖 ${game.stars ?? 0}/${game.max_stars ?? 2} · 完美层数 ${game.perfect_levels ?? 0}`, cx, boxY + 372);
+      } else if (type === "undercover") {
+        ctx.fillStyle = "#a78bfa";
+        ctx.font = '800 24px "PingFang SC", "Microsoft YaHei", sans-serif';
+        ctx.fillText(`词库：${game.category_label || "词海迷局"} · 共 ${game.round || 1} 轮`, boxX + boxW / 2, boxY + 96);
+        const cardW = 260;
+        const cardH = 148;
+        const gap = 42;
+        const sx = boxX + (boxW - cardW * 2 - gap) / 2;
+        const sy = boxY + 146;
+        // Civilian word box
+        host.roundedRectPath(ctx, sx, sy, cardW, cardH, 16);
+        ctx.fillStyle = "rgba(34, 197, 139, 0.2)";
+        ctx.fill();
+        ctx.strokeStyle = "#22c58b";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 18px "PingFang SC", sans-serif';
+        ctx.fillText("平民词", sx + cardW / 2, sy + 42);
+        ctx.fillStyle = textMain;
+        ctx.font = '900 40px "Songti SC", "PingFang SC", serif';
+        ctx.fillText(String(game.civilian_word || "保密"), sx + cardW / 2, sy + 98);
+        // Undercover word box
+        host.roundedRectPath(ctx, sx + cardW + gap, sy, cardW, cardH, 16);
+        ctx.fillStyle = "rgba(244, 63, 94, 0.2)";
+        ctx.fill();
+        ctx.strokeStyle = "#f43f5e";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 18px "PingFang SC", sans-serif';
+        ctx.fillText("卧底词", sx + cardW + gap + cardW / 2, sy + 42);
+        ctx.fillStyle = textMain;
+        ctx.font = '900 40px "Songti SC", "PingFang SC", serif';
+        ctx.fillText(String(game.undercover_word || "保密"), sx + cardW + gap + cardW / 2, sy + 98);
+        ctx.fillStyle = textMuted;
+        ctx.font = '600 20px "PingFang SC", sans-serif';
+        ctx.fillText(`参战 ${(game.seats || []).length} 人 · ${game.winner_label || "真相大白"}`, boxX + boxW / 2, boxY + 356);
+      } else if (type === "draw_relay") {
+        const chains = Array.isArray(game.chains) ? game.chains : [];
+        const first = chains[0];
+        const entries = Array.isArray(first?.entries) ? first.entries : [];
+        const startText = entries[0]?.text || "灵魂脑洞开场";
+        const endText = entries[entries.length - 1]?.text || "魔性演变收官";
+        ctx.fillStyle = "#f0b95b";
+        ctx.font = '800 26px "PingFang SC", sans-serif';
+        ctx.fillText(`灵魂画廊 · 共 ${chains.length} 条魔性演变链`, boxX + boxW / 2, boxY + 96);
+        ctx.fillStyle = textMain;
+        ctx.font = '800 30px "Songti SC", "PingFang SC", serif';
+        wrapCanvasText(ctx, `起：「${startText}」`, boxW - 88, 2).forEach((ln, i) => {
+          ctx.fillText(ln, boxX + boxW / 2, boxY + 178 + i * 38);
+        });
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = '800 26px sans-serif';
+        ctx.fillText("↓  魔性演变  ↓", boxX + boxW / 2, boxY + 266);
+        ctx.fillStyle = "#22c58b";
+        ctx.font = '800 30px "Songti SC", "PingFang SC", serif';
+        wrapCanvasText(ctx, `终：「${endText}」`, boxW - 88, 2).forEach((ln, i) => {
+          ctx.fillText(ln, boxX + boxW / 2, boxY + 332 + i * 38);
+        });
       } else {
         // Turtle Soup / 20 Questions literary dossier centerpiece
         const title = type === "turtle_soup"
@@ -899,12 +990,19 @@
 
       const playerDisplay = room.visitor_display_name || (room.visitor_number ? `${room.visitor_number}号玩家` : "雅舍访客");
       const isCoopV7 = ["hanabi", "bomb_defusal", "boss_raid", "coop_minesweeper", "codenames_duet", "the_mind"].includes(room.game_type);
+      const isPartyV10 = ["werewolf", "avalon", "undercover", "uno", "draw_relay", "texas_holdem"].includes(room.game_type);
       const bName = host.botName ? host.botName() : (String(room?.bot_name || "").trim() || "Bot");
       const statsCols = isCoopV7
         ? [
           { k: "协作战绩", v: `${room.score?.human ?? 0} 胜 / ${room.score?.games ?? 1} 局` },
           { k: "搭档伴侣", v: bName.slice(0, 10) },
           { k: "协作玩家", v: playerDisplay.slice(0, 10) },
+        ]
+        : isPartyV10
+        ? [
+          { k: "派对阵容", v: `${(room.game?.seats || []).length || 0} 人同乐` },
+          { k: "对局轮次", v: `第 ${room.game?.hand_number || room.game?.round || 1} 轮` },
+          { k: "派对成员", v: playerDisplay.slice(0, 10) },
         ]
         : [
           { k: "房间总比分", v: `${room.score?.human ?? 0} : ${room.score?.bot ?? 0}` },
@@ -1044,7 +1142,7 @@
         const strong = document.createElement("strong");
         strong.textContent = "绑定 QQ 身份后解锁个人战绩墙";
         const p = document.createElement("p");
-        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 30 款游戏的胜率、最高连胜并解锁 34 枚专属成就徽章！";
+        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 36 款游戏的胜率、最高连胜并解锁 41 枚专属成就徽章！";
         empty.append(icon, strong, p);
         body.appendChild(empty);
         host.icons();
@@ -1061,7 +1159,7 @@
         { label: "累计对局", value: `${p.total_games ?? 0} 局`, cls: "" },
         { label: "综合胜率", value: `${Math.round(Number(p.win_rate || 0))}%`, cls: "accent" },
         { label: "最高连胜", value: `${p.best_win_streak ?? 0} 连胜`, cls: "gold" },
-        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 34}`, cls: "gold" },
+        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 41}`, cls: "gold" },
       ].forEach((item) => {
         const card = document.createElement("div");
         card.className = `profile-kpi ${item.cls}`;
@@ -1074,8 +1172,8 @@
       });
       body.appendChild(kpis);
 
-      // Per-Game Breakdown (all 30 games)
-      const totalCatalog = Object.keys(p.per_game || {}).length || 30;
+      // Per-Game Breakdown (all 36 games)
+      const totalCatalog = Object.keys(p.per_game || {}).length || 36;
       const gamesSec = document.createElement("section");
       gamesSec.className = "profile-section";
       const gamesHead = document.createElement("div");

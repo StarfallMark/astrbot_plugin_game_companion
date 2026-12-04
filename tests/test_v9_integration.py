@@ -151,9 +151,9 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
         "tsuro",
         "peggle",
     )
-    assert len(SUPPORTED_GAMES) == 30
-    assert len(GAME_CATALOG) == 30
-    assert len(BADGE_DEFINITIONS) == 34
+    assert len(SUPPORTED_GAMES) == 36
+    assert len(GAME_CATALOG) == 36
+    assert len(BADGE_DEFINITIONS) == 41
     assert set(SHOWSTOPPER_V9_GAMES).issubset(set(SUPPORTED_GAMES))
     assert set(SHOWSTOPPER_V9_GAMES).issubset(
         {item["game_type"] for item in GAME_CATALOG}
@@ -641,7 +641,7 @@ async def test_peggle_http_e2e_board_selector_bot_trailing_shots_and_collector_b
         assert room.game.winner == "human"
 
     profile = plugin.stats_store.get_profile("90005")
-    assert profile["total_badge_count"] == 34
+    assert profile["total_badge_count"] == 41
     assert profile["per_game"]["peggle"]["wins"] == 1
     assert "prism_fever" in _unlocked_badge_ids(profile)
 
@@ -669,7 +669,7 @@ async def test_v9_all_five_games_resign_rematch_and_admin_settings(
 
     # Admin settings round-trip for Peggle & toggling a v9 game
     snap = plugin._game_settings_snapshot()
-    assert len(snap["games"]) == 30
+    assert len(snap["games"]) == 36
     changes = plugin._validated_game_settings(
         {
             "games": {

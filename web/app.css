@@ -332,6 +332,14 @@ html.is-theme-transitioning .mobile-tabs {
   animation: milestone-leave 320ms var(--gc-ease) forwards;
 }
 
+@media (max-width: 768px) {
+  .milestone-banner {
+    top: 76px;
+    border-radius: 16px;
+    padding: 10px 14px;
+  }
+}
+
 .milestone-emblem {
   width: 38px;
   height: 38px;

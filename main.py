@@ -24,6 +24,7 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.api.web import request
 
+from .avalon import AvalonGame
 from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
@@ -51,6 +52,7 @@ from .decision_client import (
     ScoreQuestion,
 )
 from .draw_guess import DrawGuessGame
+from .draw_relay import DrawRelayGame
 from .fate_roulette import FateRouletteGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
@@ -65,17 +67,21 @@ from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
 from .othello import OthelloGame
+from .party_ai import generate_undercover_speeches, generate_werewolf_speeches
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
 from .room_manager import (
     COOP_V7_GAMES,
+    PARTY_V10_GAME_CLASSES,
+    PARTY_V10_GAMES,
     SHOWSTOPPER_V9_GAMES,
     SUPPORTED_GAMES,
     RoomManager,
 )
 from .server import GameRoomServer
 from .stats_store import PlayerStatsStore
+from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
 from .tictactoe import TicTacToeGame
@@ -128,12 +134,15 @@ from .twenty_questions_ai import (
     question_judge_prompt as twenty_questions_judge_prompt,
     reverse_turn_prompt as twenty_questions_reverse_prompt,
 )
+from .undercover import UndercoverGame
+from .uno import UnoGame
+from .werewolf import WerewolfGame
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.9.1"
+PLUGIN_VERSION = "0.10.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -146,6 +155,7 @@ COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     }
 )
 SHOWSTOPPER_V9_GAME_TYPES: frozenset[str] = frozenset(SHOWSTOPPER_V9_GAMES)
+PARTY_V10_GAME_TYPES: frozenset[str] = frozenset(PARTY_V10_GAMES)
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
     {
@@ -614,6 +624,112 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "werewolf",
+        "label": "月影狼人杀",
+        "description": "6–9 人多人社交推理狼人杀，支持真人好友同桌与 AI 智能补位，严格按视角隔离夜晚身份与狼队密聊。",
+        "fields": (
+            {
+                "key": "default_preset",
+                "config_key": "werewolf.default_preset",
+                "label": "默认版型预设",
+                "type": "select",
+                "default": "6p_fast",
+                "options": (
+                    {"value": "6p_fast", "label": "6人极速局（2狼预女2民）"},
+                    {"value": "9p_std", "label": "9人标准局（3狼预女猎3民）"},
+                ),
+                "hint": "开局大厅默认选中的狼人杀人数与角色版型。",
+            },
+            {
+                "key": "ai_speech_mode",
+                "config_key": "werewolf.ai_speech_mode",
+                "label": "AI 发言模式",
+                "type": "select",
+                "default": "llm",
+                "options": (
+                    {"value": "llm", "label": "轻量 LLM 自然发言"},
+                    {"value": "rule", "label": "纯规则 0-Token 发言"},
+                ),
+                "hint": "LLM 模式每轮仅聚合 1 次批量发言请求；规则模式完全 0 Token 秒出。",
+            },
+        ),
+    },
+    {
+        "game_type": "avalon",
+        "label": "阿瓦隆",
+        "description": "5–8 人经典抵抗组织阵营推理：梅林/派西维尔/莫甘娜/刺客暗流涌动，五轮圣杯出征与终局刺杀逆转。",
+        "fields": (),
+    },
+    {
+        "game_type": "undercover",
+        "label": "谁是卧底",
+        "description": "3–8 人趣味词语推理派对：内置精选词库与自定义词对，可选白板局，隐晦描述揪出卧底。",
+        "fields": (
+            {
+                "key": "ai_speech_mode",
+                "config_key": "undercover.ai_speech_mode",
+                "label": "AI 发言模式",
+                "type": "select",
+                "default": "llm",
+                "options": (
+                    {"value": "llm", "label": "轻量 LLM 自然发言"},
+                    {"value": "rule", "label": "纯规则 0-Token 发言"},
+                ),
+                "hint": "决定补位 AI 描述词语时使用轻量批量 LLM 或纯规则生成。",
+            },
+        ),
+    },
+    {
+        "game_type": "uno",
+        "label": "霓虹UNO",
+        "description": "2–6 人正统 108 张霓虹 UNO 派对牌局：跳过/反转/+2/变色/+4，支持喊 UNO 与抓漏喊罚牌。",
+        "fields": (
+            {
+                "key": "stack_draw",
+                "config_key": "uno.stack_draw",
+                "label": "允许叠加 +2 / +4 罚牌",
+                "type": "bool",
+                "default": True,
+                "hint": "开启后下家可用同类罚牌继续累加罚抽张数。",
+            },
+        ),
+    },
+    {
+        "game_type": "draw_relay",
+        "label": "灵魂画手传声筒",
+        "description": "3–8 人画画接龙传声筒（Gartic Phone 风）：同步出题→作画→猜词多步传递，终局开启爆笑演变影院！",
+        "fields": (),
+    },
+    {
+        "game_type": "texas_holdem",
+        "label": "星曜德州扑克",
+        "description": "2–8 人无限注德州扑克锦标赛：精确 5-of-7 牌力评估、全下边池拆分与私密底牌隔离。",
+        "fields": (
+            {
+                "key": "starting_chips",
+                "config_key": "texas_holdem.starting_chips",
+                "label": "每位玩家起始筹码",
+                "type": "int",
+                "default": 1000,
+                "minimum": 200,
+                "maximum": 10000,
+                "unit": "筹码",
+                "hint": "新牌局开始时每位玩家的初始记分筹码。",
+            },
+            {
+                "key": "max_hands",
+                "config_key": "texas_holdem.max_hands",
+                "label": "每场最大手数",
+                "type": "int",
+                "default": 8,
+                "minimum": 1,
+                "maximum": 30,
+                "unit": "手",
+                "hint": "打满指定手数或仅剩 1 人持有筹码时结算最终排名。",
+            },
+        ),
+    },
 )
 
 
@@ -813,6 +929,25 @@ class GameCompanionPlugin(Star):
         self.peggle_shots_per_side = self._cfg_int(
             "peggle.shots_per_side", 10, minimum=6, maximum=15
         )
+        ww_preset = self._cfg_str("werewolf.default_preset", "6p_fast").lower()
+        self.werewolf_default_preset = (
+            ww_preset if ww_preset in {"6p_fast", "9p_std"} else "6p_fast"
+        )
+        ww_speech = self._cfg_str("werewolf.ai_speech_mode", "llm").lower()
+        self.werewolf_ai_speech_mode = (
+            ww_speech if ww_speech in {"llm", "rule"} else "llm"
+        )
+        uc_speech = self._cfg_str("undercover.ai_speech_mode", "llm").lower()
+        self.undercover_ai_speech_mode = (
+            uc_speech if uc_speech in {"llm", "rule"} else "llm"
+        )
+        self.uno_stack_draw = self._cfg_bool("uno.stack_draw", True)
+        self.texas_holdem_starting_chips = self._cfg_int(
+            "texas_holdem.starting_chips", 1000, minimum=200, maximum=10000
+        )
+        self.texas_holdem_max_hands = self._cfg_int(
+            "texas_holdem.max_hands", 8, minimum=1, maximum=30
+        )
         self.multiplayer_turn_timeout = self._cfg_non_negative(
             "multiplayer.turn_timeout_seconds", 60
         )
@@ -860,6 +995,12 @@ class GameCompanionPlugin(Star):
             the_mind_max_level=self.the_mind_max_level,
             peggle_default_board=self.peggle_default_board,
             peggle_shots_per_side=self.peggle_shots_per_side,
+            werewolf_default_preset=self.werewolf_default_preset,
+            werewolf_ai_speech_mode=self.werewolf_ai_speech_mode,
+            undercover_ai_speech_mode=self.undercover_ai_speech_mode,
+            uno_stack_draw=self.uno_stack_draw,
+            texas_holdem_starting_chips=self.texas_holdem_starting_chips,
+            texas_holdem_max_hands=self.texas_holdem_max_hands,
             enabled_games=self.enabled_games,
             xiangqi_engine=self.xiangqi_engine,
             event_callback=self._on_room_event,
@@ -886,6 +1027,7 @@ class GameCompanionPlugin(Star):
         self._tunnel_recovery_task: asyncio.Task | None = None
         self._next_tunnel_retry_at = 0.0
         self._background_tasks: set[asyncio.Task] = set()
+        self._party_speech_inflight: set[tuple[str, str, int]] = set()
         self._companion_round_event_tasks: dict[str, asyncio.Task] = {}
         self._recent_private_game_results: dict[str, _RecentPrivateGameResult] = {}
         self._companion_invite_api: Any | None = None
@@ -1108,7 +1250,7 @@ class GameCompanionPlugin(Star):
         按人格定难度。已有房间传新 game_type 可切换游戏；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack/werewolf/avalon/undercover/uno/draw_relay/texas_holdem。
             difficulty(string): easy/normal/hard。
             turtle_soup_mode(string): 海龟汤/20问 bot_host/player_host，其余忽略。
             admin_room(boolean): 仅群管理员要管理员房间时 true，其余 false。
@@ -1264,6 +1406,12 @@ class GameCompanionPlugin(Star):
             "pig_dice": f"继续掷或收手，先到 {self.manager.pig_dice_target_score} 分获胜",
             "draw_guess": "用户在网页作画，Bot 通过视觉模型猜词",
             "blackjack": "玩家对 Bot 庄家比点数，可 1-6 人各自对庄",
+            "werewolf": "6–9 人多人社交推理狼人杀（支持真人好友+AI 补位），视角隔离夜晚身份与狼队密聊",
+            "avalon": "5–8 人阿瓦隆圆桌骑士阵营推理，五轮圣杯出征与终局刺杀逆转",
+            "undercover": "3–8 人谁是卧底词语推理派对，内置词库/自定义词对与可选白板局",
+            "uno": "2–6 人正统 108 张霓虹UNO派对牌局，支持喊 UNO、抓漏喊与罚牌叠加",
+            "draw_relay": "3–8 人灵魂画手传声筒（出题→作画→猜词接龙），终局开启爆笑演变影院",
+            "texas_holdem": f"2–8 人星曜德州扑克锦标赛（起始 {self.manager.texas_holdem_starting_chips} 筹码 · {self.manager.texas_holdem_max_hands} 手），私密底牌与边池拆分",
         }
         enabled = [
             game_type
@@ -1689,6 +1837,40 @@ class GameCompanionPlugin(Star):
                 f"Bot{game.bot_score}分(余{game.bot_shots}发)，剩余星核{game.cores_remaining}/{game.total_cores}"
                 + ("。" if game.finished else f"，当前轮到{turn}。")
             )
+        elif isinstance(game, WerewolfGame):
+            alive = sum(1 for seat in game.seats if seat.alive)
+            detail = (
+                f"月影狼人杀（{game.preset}）：第{game.round}天，阶段={game.phase}，"
+                f"存活 {alive}/{len(game.seats)} 人。"
+            )
+        elif isinstance(game, AvalonGame):
+            detail = (
+                f"阿瓦隆：第{game.round}轮任务，阶段={game.phase}，"
+                f"好人{game.good_wins}胜/坏人{game.evil_wins}胜，组队否决{game.reject_track}/5。"
+            )
+        elif isinstance(game, UndercoverGame):
+            alive = sum(1 for seat in game.seats if seat.alive)
+            detail = (
+                f"谁是卧底：第{game.round}轮，阶段={game.phase}，"
+                f"存活 {alive}/{len(game.seats)} 人。"
+            )
+        elif isinstance(game, UnoGame):
+            detail = (
+                f"霓虹UNO：第{game.round}回合，当前颜色={game.active_color}，"
+                f"牌库余{len(game.draw_pile)}张"
+                + (f"，待叠加罚抽+{game.pending_draw}。" if game.pending_draw else "。")
+            )
+        elif isinstance(game, DrawRelayGame):
+            detail = (
+                f"灵魂画手传声筒：阶段={game.phase}，"
+                f"进度 {min(game.step_index + 1, game.total_steps)}/{game.total_steps} 步，"
+                f"共 {len(game.seats)} 位画师。"
+            )
+        elif isinstance(game, TexasHoldemGame):
+            detail = (
+                f"星曜德州扑克：第 {game.hand_number}/{game.max_hands} 手（{game.street}），"
+                f"底池 {game.pot}，当前注额 {game.current_bet}。"
+            )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -2091,6 +2273,54 @@ class GameCompanionPlugin(Star):
             lines.append(
                 f"星辉弹珠「{game.board_name}」：玩家{game.human_score}分(余{game.human_shots}发)/"
                 f"Bot{game.bot_score}分(余{game.bot_shots}发)，剩余星核{game.cores_remaining}/{game.total_cores}，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, WerewolfGame):
+            alive = sum(1 for seat in game.seats if seat.alive)
+            lines.append(
+                f"月影狼人杀（{game.preset}）：第{game.round}天，阶段={game.phase}，"
+                f"存活 {alive}/{len(game.seats)} 人。严禁透露任何玩家的隐藏身份、狼队密聊、预言家查验或女巫药水！"
+            )
+            return lines
+
+        if isinstance(game, AvalonGame):
+            lines.append(
+                f"阿瓦隆：第{game.round}轮任务，阶段={game.phase}，"
+                f"好人{game.good_wins}胜/坏人{game.evil_wins}胜，组队否决{game.reject_track}/5。"
+                "严禁透露任何玩家的隐藏身份、阵营或暗票内容！"
+            )
+            return lines
+
+        if isinstance(game, UndercoverGame):
+            alive = sum(1 for seat in game.seats if seat.alive)
+            lines.append(
+                f"谁是卧底：第{game.round}轮，阶段={game.phase}，存活 {alive}/{len(game.seats)} 人。"
+                "严禁透露平民词、卧底词或任何玩家身份！"
+            )
+            return lines
+
+        if isinstance(game, UnoGame):
+            lines.append(
+                f"霓虹UNO：第{game.round}回合，当前颜色={game.active_color}，"
+                f"牌库余{len(game.draw_pile)}张，待罚抽={game.pending_draw}。"
+                "严禁透露任何玩家未打出的隐藏手牌！"
+            )
+            return lines
+
+        if isinstance(game, DrawRelayGame):
+            lines.append(
+                f"灵魂画手传声筒：阶段={game.phase}，"
+                f"第 {min(game.step_index + 1, game.total_steps)}/{game.total_steps} 步，共 {len(game.seats)} 位玩家。"
+                "演变影院开启前严禁透露他人未公开的题目、画作或猜测！"
+            )
+            return lines
+
+        if isinstance(game, TexasHoldemGame):
+            board = " ".join(c.label for c in game.community_cards) if game.community_cards else "尚未翻牌"
+            lines.append(
+                f"星曜德州扑克：第 {game.hand_number}/{game.max_hands} 手（{game.street}），"
+                f"底池 {game.pot}，公共牌：{board}。严禁透露任何玩家未摊牌的私密底牌！"
             )
             return lines
 
@@ -2846,7 +3076,13 @@ class GameCompanionPlugin(Star):
                     )
                 )
             return
+        if event_name == "party_ai_speeches_needed":
+            target_type = str(payload.get("game_type") or room.game_type)
+            target_round = int(payload.get("round") or 1)
+            self._spawn(self._run_party_ai_speeches(room, target_type, target_round))
+            return
         if event_name in {
+            "party_changed",
             "drawing_changed",
             "draw_guess_completed",
             "mastermind_changed",
@@ -2896,6 +3132,76 @@ class GameCompanionPlugin(Star):
             self._notify_companion_activity(room, "ended")
             self._finalize_private_game_result(room)
             await self._record_room_memory(room)
+
+    async def _run_party_ai_speeches(
+        self, room: GameRoom, game_type: str, round_num: int
+    ) -> None:
+        """Generate batch AI speeches for Werewolf/Undercover with 5.5s timeout + rule fallback."""
+        key = (room.room_id, str(game_type), int(round_num))
+        if key in self._party_speech_inflight:
+            return
+        self._party_speech_inflight.add(key)
+        try:
+            async with room.lock:
+                if (
+                    room.status != "active"
+                    or room.game_type != game_type
+                    or not isinstance(room.game, (WerewolfGame, UndercoverGame))
+                    or room.game.finished
+                    or room.game.round != int(round_num)
+                ):
+                    return
+                game = room.game
+                speech_mode = game.ai_speech_mode
+            provider = (
+                self.context.get_using_provider(room.session_id)
+                if getattr(self, "context", None) is not None
+                and callable(getattr(self.context, "get_using_provider", None))
+                else None
+            )
+            llm_call = None
+            if (
+                speech_mode != "rule"
+                and provider is not None
+                and callable(getattr(provider, "text_chat", None))
+            ):
+                async def _call_llm(system_prompt: str, user_prompt: str) -> str:
+                    resp = await provider.text_chat(
+                        prompt=user_prompt, system_prompt=system_prompt
+                    )
+                    return str(getattr(resp, "completion_text", "") or "").strip()
+
+                llm_call = _call_llm
+            try:
+                if isinstance(game, WerewolfGame):
+                    speeches = await generate_werewolf_speeches(
+                        game,
+                        mode=speech_mode,
+                        decision_client=self._active_decision_client(),
+                        llm_call=llm_call,
+                        timeout=5.5,
+                    )
+                else:
+                    speeches = await generate_undercover_speeches(
+                        game,
+                        mode=speech_mode,
+                        decision_client=self._active_decision_client(),
+                        llm_call=llm_call,
+                        timeout=5.5,
+                    )
+            except Exception as exc:
+                logger.debug(
+                    "[GameCompanion] 派对 AI 批量发言生成异常，回退规则模式: %s", exc
+                )
+                if isinstance(game, WerewolfGame):
+                    speeches = await generate_werewolf_speeches(game, mode="rule")
+                else:
+                    speeches = await generate_undercover_speeches(game, mode="rule")
+            await self.manager.apply_party_ai_speeches(
+                room, game_type, round_num, speeches
+            )
+        finally:
+            self._party_speech_inflight.discard(key)
 
     @classmethod
     def _opening_commentary_prompt(cls, room: GameRoom) -> str:
@@ -2988,6 +3294,36 @@ class GameCompanionPlugin(Star):
             facts = "6×6 星河航道开始，玩家先铺设手牌星轨引导飞船航行，禁透露隐藏手牌。"
         elif isinstance(game, PeggleGame):
             facts = f"星辉弹珠「{game.board_name}」开始，双方各 {game.human_shots} 发弹珠，由玩家先瞄准发射。"
+        elif isinstance(game, WerewolfGame):
+            facts = (
+                f"月影狼人杀（{game.preset}，共 {len(game.seats)} 人）开局，"
+                "各方身份已私密派发，严禁泄露任何玩家身份或狼队信息。"
+            )
+        elif isinstance(game, AvalonGame):
+            facts = (
+                f"阿瓦隆（共 {len(game.seats)} 人）圆桌集结开局，"
+                "阵营与视野已私密派发，严禁泄露任何玩家身份或暗票内容。"
+            )
+        elif isinstance(game, UndercoverGame):
+            facts = (
+                f"谁是卧底（共 {len(game.seats)} 人）开局，"
+                "词语已私密派发，严禁泄露平民词、卧底词或任何玩家身份。"
+            )
+        elif isinstance(game, UnoGame):
+            facts = (
+                f"霓虹UNO（共 {len(game.seats)} 人）开局，"
+                "手牌已发齐，率先出完手牌获胜，严禁透露任何玩家隐藏手牌。"
+            )
+        elif isinstance(game, DrawRelayGame):
+            facts = (
+                f"灵魂画手传声筒（共 {len(game.seats)} 人，共 {game.total_steps} 步接龙）开局，"
+                "请先自由出题，严禁提前剧透他人接龙内容。"
+            )
+        elif isinstance(game, TexasHoldemGame):
+            facts = (
+                f"星曜德州扑克（共 {len(game.seats)} 人，起始筹码 {game.starting_chips}，共 {game.max_hands} 手）开局，"
+                "底牌已私密派发，严禁透露任何玩家未摊牌底牌。"
+            )
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -3031,6 +3367,14 @@ class GameCompanionPlugin(Star):
                     flags.add("natural_blackjack")
             elif isinstance(room.game, DrawGuessGame):
                 outcome = "win" if room.game.solved else "loss"
+            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
+                participated = any(
+                    not seat.is_ai and seat.visitor_number == visitor.number
+                    for seat in room.game.seats
+                )
+                if not participated:
+                    continue
+                outcome = "win" if room.game.human_won(visitor.number) else "loss"
             elif isinstance(room.game, COOP_V7_GAMES):
                 outcome = (
                     "win"
@@ -3184,6 +3528,26 @@ class GameCompanionPlugin(Star):
                 if game.winner == "human"
                 else f"Bot 赢得星辉弹珠「{game.board_name}」（{score_txt}）"
             )
+        if isinstance(game, WerewolfGame):
+            return game.summary or f"月影狼人杀结束：{game.winner_label or '本局已结算'}"
+        if isinstance(game, AvalonGame):
+            return (
+                game.summary
+                or f"阿瓦隆结束（好人 {game.good_wins} : 坏人 {game.evil_wins}）：{game.winner_label or '本局已结算'}"
+            )
+        if isinstance(game, UndercoverGame):
+            word_note = (
+                f"（平民词「{game.civilian_word}」 / 卧底词「{game.undercover_word}」）"
+                if reveal_answer and game.civilian_word and game.undercover_word
+                else ""
+            )
+            return f"谁是卧底结束：{game.winner_label or '本局已结算'}{word_note}"
+        if isinstance(game, UnoGame):
+            return game.summary or f"霓虹UNO结束：{game.winner_label or '本局已结算'}率先出完手牌获胜"
+        if isinstance(game, DrawRelayGame):
+            return game.summary or f"灵魂画手传声筒演变影院圆满落幕（共 {len(game.seats)} 条画卷）"
+        if isinstance(game, TexasHoldemGame):
+            return game.summary or f"星曜德州扑克结束（共 {game.hand_number} 手）：{game.winner_label or '最终筹码已结算'}"
         return {
             "human_win": "玩家获胜",
             "bot_win": "Bot 获胜",
@@ -4283,6 +4647,73 @@ class GameCompanionPlugin(Star):
                 "peggle",
             ),
         ),
+        (
+            "werewolf",
+            (
+                "月影狼人杀",
+                "狼人杀",
+                "天黑请闭眼",
+                "狼杀",
+                "werewolf",
+            ),
+        ),
+        (
+            "avalon",
+            (
+                "阿瓦隆",
+                "圆桌骑士",
+                "抵抗组织阿瓦隆",
+                "抵抗组织",
+                "avalon",
+            ),
+        ),
+        (
+            "undercover",
+            (
+                "谁是卧底",
+                "抓卧底",
+                "卧底",
+                "undercover",
+                "who_is_undercover",
+            ),
+        ),
+        (
+            "uno",
+            (
+                "霓虹uno",
+                "霓虹 uno",
+                "乌诺",
+                "优诺",
+                "uno",
+            ),
+        ),
+        (
+            "draw_relay",
+            (
+                "灵魂画手传声筒",
+                "画画传声筒",
+                "你画我猜传声筒",
+                "灵魂画手",
+                "传声筒",
+                "draw_relay",
+                "draw-relay",
+                "gartic_phone",
+                "gartic phone",
+            ),
+        ),
+        (
+            "texas_holdem",
+            (
+                "星曜德州扑克",
+                "德州扑克",
+                "德州",
+                "德扑",
+                "texas_holdem",
+                "texas-holdem",
+                "texas holdem",
+                "holdem",
+            ),
+        ),
         ("ludo", ("飞行棋", "飞机棋", "飞棋", "ludo")),
         (
             "connect4",
@@ -4877,6 +5308,18 @@ class GameCompanionPlugin(Star):
             return "心灵感应：严禁在聊天中说出或暗示双方手里任何具体数字，只能依靠左侧默契信号与直觉节奏同步出牌。"
         if game_type == "tsuro":
             return "星河航道：严禁在聊天中透露双方未打出的隐藏手牌星轨板块。"
+        if game_type == "werewolf":
+            return "月影狼人杀：严禁在聊天中透露任何玩家的秘密身份、狼人同伴、狼队密聊、预言家查验或女巫药水信息。"
+        if game_type == "avalon":
+            return "阿瓦隆：严禁在聊天中透露任何玩家的隐藏阵营、角色视野或任务暗票结果。"
+        if game_type == "undercover":
+            return "谁是卧底：严禁在聊天中直接说出平民词、卧底词或任何玩家的身份。"
+        if game_type == "uno":
+            return "霓虹UNO：严禁在聊天中透露任何玩家尚未打出的手牌内容。"
+        if game_type == "draw_relay":
+            return "灵魂画手传声筒：在演变影院正式揭晓前，严禁透露其他玩家未公开的题目、画作或猜测。"
+        if game_type == "texas_holdem":
+            return "星曜德州扑克：严禁在聊天中透露任何玩家未摊牌的私密底牌。"
         if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
             return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         return ""
@@ -5715,6 +6158,8 @@ class GameCompanionPlugin(Star):
             role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         elif room.game_type == "tsuro":
             role_constraint = self._chat_game_rules("tsuro", game=room.game)
+        elif room.game_type in PARTY_V10_GAME_TYPES:
+            role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         event_rule = (
             f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
             f"只回应当前事件，勿输出规则说明或格式标签。{role_constraint}"
@@ -6716,6 +7161,18 @@ class GameCompanionPlugin(Star):
             parts.append("入席即发牌开启星河航道星轨对战")
         elif room.game_type == "peggle":
             parts.append("入席即选定星座星图开启星辉弹珠")
+        elif room.game_type == "werewolf":
+            parts.append("入席进入多人大厅，可邀好友同桌或开启 AI 补位开局月影狼人杀")
+        elif room.game_type == "avalon":
+            parts.append("入席进入多人大厅，可邀好友同桌或开启 AI 补位开局阿瓦隆")
+        elif room.game_type == "undercover":
+            parts.append("入席进入多人大厅，选好词库并开启 AI 补位或好友同桌开局谁是卧底")
+        elif room.game_type == "uno":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位立刻开启霓虹UNO")
+        elif room.game_type == "draw_relay":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启灵魂画手传声筒")
+        elif room.game_type == "texas_holdem":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星曜德州扑克")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -7089,6 +7546,25 @@ class GameCompanionPlugin(Star):
         self.peggle_shots_per_side = self._cfg_int(
             "peggle.shots_per_side", 10, minimum=6, maximum=15
         )
+        ww_preset = self._cfg_str("werewolf.default_preset", "6p_fast").lower()
+        self.werewolf_default_preset = (
+            ww_preset if ww_preset in {"6p_fast", "9p_std"} else "6p_fast"
+        )
+        ww_speech = self._cfg_str("werewolf.ai_speech_mode", "llm").lower()
+        self.werewolf_ai_speech_mode = (
+            ww_speech if ww_speech in {"llm", "rule"} else "llm"
+        )
+        uc_speech = self._cfg_str("undercover.ai_speech_mode", "llm").lower()
+        self.undercover_ai_speech_mode = (
+            uc_speech if uc_speech in {"llm", "rule"} else "llm"
+        )
+        self.uno_stack_draw = self._cfg_bool("uno.stack_draw", True)
+        self.texas_holdem_starting_chips = self._cfg_int(
+            "texas_holdem.starting_chips", 1000, minimum=200, maximum=10000
+        )
+        self.texas_holdem_max_hands = self._cfg_int(
+            "texas_holdem.max_hands", 8, minimum=1, maximum=30
+        )
         self.manager.turtle_soup_max_hints = self.turtle_soup_max_hints
         self.manager.turtle_soup_content_level = self.turtle_soup_content_level
         self.manager.turtle_soup_max_players = self.turtle_soup_max_players
@@ -7117,6 +7593,13 @@ class GameCompanionPlugin(Star):
             self.peggle_default_board, fallback=""
         )
         self.manager.peggle_shots_per_side = self.peggle_shots_per_side
+        self.manager.werewolf_default_preset = self.werewolf_default_preset
+        self.manager.werewolf_ai_speech_mode = self.werewolf_ai_speech_mode
+        self.manager.undercover_ai_speech_mode = self.undercover_ai_speech_mode
+        self.manager.uno_stack_draw = self.uno_stack_draw
+        self.manager.texas_holdem_starting_chips = self.texas_holdem_starting_chips
+        self.manager.texas_holdem_max_hands = self.texas_holdem_max_hands
+        self.manager.refresh_party_defaults()
         self.xiangqi_engine.allow_download = self._cfg_bool(
             "xiangqi.allow_engine_download", True
         )
@@ -7385,6 +7868,28 @@ class GameCompanionPlugin(Star):
             "blackjack": "blackjack",
             "21点": "blackjack",
             "二十一点": "blackjack",
+            "werewolf": "werewolf",
+            "月影狼人杀": "werewolf",
+            "狼人杀": "werewolf",
+            "avalon": "avalon",
+            "阿瓦隆": "avalon",
+            "圆桌骑士": "avalon",
+            "undercover": "undercover",
+            "谁是卧底": "undercover",
+            "卧底": "undercover",
+            "uno": "uno",
+            "霓虹uno": "uno",
+            "乌诺": "uno",
+            "draw_relay": "draw_relay",
+            "灵魂画手传声筒": "draw_relay",
+            "画画传声筒": "draw_relay",
+            "灵魂画手": "draw_relay",
+            "传声筒": "draw_relay",
+            "texas_holdem": "texas_holdem",
+            "星曜德州扑克": "texas_holdem",
+            "德州扑克": "texas_holdem",
+            "德州": "texas_holdem",
+            "德扑": "texas_holdem",
         }
         for game_type, names in cls._ROOM_CHAT_GAME_ALIASES:
             aliases.setdefault(game_type, game_type)
@@ -7398,7 +7903,7 @@ class GameCompanionPlugin(Star):
         resolved = aliases.get(normalized) or aliases.get(re.sub(r"\s+", "", normalized))
         if resolved is None:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜和二十一点"
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜、二十一点、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒和星曜德州扑克"
             )
         return resolved
 
@@ -7435,6 +7940,12 @@ class GameCompanionPlugin(Star):
             "pig_dice": "贪心骰子",
             "draw_guess": "你画我猜",
             "blackjack": "二十一点",
+            "werewolf": "月影狼人杀",
+            "avalon": "阿瓦隆",
+            "undercover": "谁是卧底",
+            "uno": "霓虹UNO",
+            "draw_relay": "灵魂画手传声筒",
+            "texas_holdem": "星曜德州扑克",
         }[game_type]
 
     @staticmethod
