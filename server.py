@@ -31,6 +31,8 @@ class GameRoomServer:
         "v9.css",
         "games_v10.js",
         "v10.css",
+        "starlight_sky.js",
+        "starlight.css",
     }
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"

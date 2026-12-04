@@ -239,13 +239,13 @@
     document.documentElement.dataset.theme = normalized;
     const themeMeta = document.querySelector('meta[name="theme-color"]');
     if (themeMeta) {
-      themeMeta.setAttribute("content", normalized === "light" ? "#eef3ef" : "#0b1116");
+      themeMeta.setAttribute("content", normalized === "light" ? "#f1eadb" : "#050916");
     }
     const toggle = document.getElementById("themeToggle");
     if (toggle) {
       const isLight = normalized === "light";
       toggle.setAttribute("aria-pressed", String(isLight));
-      toggle.title = isLight ? "切换星夜琉璃深色主题" : "切换晴岚玉瓷浅色主题";
+      toggle.title = isLight ? "切换星光观星深色主题" : "切换古星图手卷浅色主题";
       toggle.innerHTML = `<i data-lucide="${isLight ? "moon" : "sun"}"></i>`;
       icons();
     }

@@ -144,7 +144,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.10.2"
+PLUGIN_VERSION = "0.11.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -1493,7 +1493,7 @@ class GameCompanionPlugin(Star):
             for index, game_type in enumerate(enabled, start=1)
         ] or ["当前没有已开放的游戏。"]
         lines = [
-            "游戏伴侣 · 游戏菜单",
+            "星光游戏伴侣 · 游戏菜单",
             "",
             *game_lines,
             *(
@@ -1621,7 +1621,7 @@ class GameCompanionPlugin(Star):
             "rematch_pending": "申请再战中",
             "paused": "已暂停",
         }
-        lines = [f"游戏伴侣 · 运行房间实况（{scope_label}）", ""]
+        lines = [f"星光游戏伴侣 · 运行房间实况（{scope_label}）", ""]
         if not rooms_data:
             lines.append("当前暂无运行中的游戏房间。直接告诉 Bot 想玩什么即可开房！")
         else:

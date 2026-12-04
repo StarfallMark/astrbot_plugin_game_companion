@@ -908,66 +908,87 @@
       const ctx = canvas.getContext("2d");
       const isLight = host.getTheme() === "light";
 
-      // Atmospheric backdrop
+      // Starlight Observatory / Antique Star Atlas backdrop
       const bg = ctx.createLinearGradient(0, 0, W, H);
       if (isLight) {
-        bg.addColorStop(0, "#f5faf7");
-        bg.addColorStop(0.55, "#e6f1eb");
-        bg.addColorStop(1, "#f3eee2");
+        bg.addColorStop(0, "#f6efe0");
+        bg.addColorStop(0.55, "#efe6d4");
+        bg.addColorStop(1, "#e8dcc4");
       } else {
-        bg.addColorStop(0, "#0b141a");
-        bg.addColorStop(0.5, "#101e26");
-        bg.addColorStop(1, "#0b1318");
+        bg.addColorStop(0, "#050916");
+        bg.addColorStop(0.5, "#0a1228");
+        bg.addColorStop(1, "#060b1c");
       }
       ctx.fillStyle = bg;
       ctx.fillRect(0, 0, W, H);
 
-      // Subtle aurora orbs
-      const orb1 = ctx.createRadialGradient(140, 120, 20, 140, 120, 420);
-      orb1.addColorStop(0, isLight ? "rgba(20, 133, 93, 0.14)" : "rgba(34, 197, 139, 0.22)");
-      orb1.addColorStop(1, "rgba(34, 197, 139, 0)");
+      // Subtle cosmic indigo & champagne-brass radial depth glows
+      const orb1 = ctx.createRadialGradient(160, 140, 20, 160, 140, 440);
+      orb1.addColorStop(0, isLight ? "rgba(156, 113, 36, 0.12)" : "rgba(56, 88, 178, 0.20)");
+      orb1.addColorStop(1, "rgba(56, 88, 178, 0)");
       ctx.fillStyle = orb1;
       ctx.fillRect(0, 0, W, H);
 
-      const orb2 = ctx.createRadialGradient(780, 180, 20, 780, 180, 380);
-      orb2.addColorStop(0, isLight ? "rgba(217, 148, 36, 0.14)" : "rgba(240, 185, 91, 0.18)");
-      orb2.addColorStop(1, "rgba(240, 185, 91, 0)");
+      const orb2 = ctx.createRadialGradient(760, 190, 20, 760, 190, 380);
+      orb2.addColorStop(0, isLight ? "rgba(42, 60, 102, 0.08)" : "rgba(207, 169, 98, 0.14)");
+      orb2.addColorStop(1, "rgba(207, 169, 98, 0)");
       ctx.fillStyle = orb2;
       ctx.fillRect(0, 0, W, H);
 
-      // Ornate gilded double border
-      host.roundedRectPath(ctx, 32, 32, W - 64, H - 64, 34);
-      ctx.strokeStyle = isLight ? "rgba(154, 98, 8, 0.34)" : "rgba(240, 185, 91, 0.42)";
-      ctx.lineWidth = 2.5;
+      // Delicate deterministic starlight dust on dark card
+      if (!isLight) {
+        ctx.save();
+        for (let si = 0; si < 42; si++) {
+          const sx = ((si * 173 + 67) % (W - 96)) + 48;
+          const sy = ((si * 293 + 91) % (H - 96)) + 48;
+          const sr = si % 7 === 0 ? 1.6 : 0.9;
+          ctx.fillStyle = si % 5 === 0 ? "rgba(247, 223, 166, 0.48)" : "rgba(218, 232, 255, 0.34)";
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // Architectural brass double atlas frame
+      host.roundedRectPath(ctx, 32, 32, W - 64, H - 64, 6);
+      ctx.strokeStyle = isLight ? "rgba(140, 108, 52, 0.48)" : "rgba(207, 169, 98, 0.56)";
+      ctx.lineWidth = 2.0;
       ctx.stroke();
 
-      host.roundedRectPath(ctx, 44, 44, W - 88, H - 88, 26);
-      ctx.strokeStyle = isLight ? "rgba(25, 72, 55, 0.16)" : "rgba(148, 198, 178, 0.18)";
-      ctx.lineWidth = 1.2;
+      host.roundedRectPath(ctx, 42, 42, W - 84, H - 84, 4);
+      ctx.strokeStyle = isLight ? "rgba(140, 108, 52, 0.22)" : "rgba(207, 169, 98, 0.24)";
+      ctx.lineWidth = 1.0;
       ctx.stroke();
 
-      const textMain = isLight ? "#16231d" : "#eef5f1";
-      const textMuted = isLight ? "#5b6e64" : "#8ba399";
-      const gold = isLight ? "#9a6208" : "#f0b95b";
-      const jade = isLight ? "#14855d" : "#22c58b";
+      const textMain = isLight ? "#1a233b" : "#f1eadb";
+      const textMuted = isLight ? "#6e778f" : "#8e99b8";
+      const gold = isLight ? "#9c7124" : "#f5d896";
+      const accent = isLight ? "#8c6218" : "#d4ae64";
 
-      // Brand header
+      // Brand header + game constellation
+      const cMeta = window.StarlightSky && window.StarlightSky.constellations
+        ? window.StarlightSky.constellations[room.game_type]
+        : null;
+      const headerLabel = cMeta && cMeta.zh
+        ? `STARLIGHT OBSERVATORY · 星光游戏台 · ${cMeta.zh}`
+        : "STARLIGHT OBSERVATORY · 星光游戏台";
       ctx.textAlign = "left";
       ctx.textBaseline = "middle";
-      ctx.fillStyle = jade;
-      ctx.font = '800 18px "PingFang SC", "Microsoft YaHei", sans-serif';
-      ctx.fillText("GAME COMPANION · 星夜琉璃雅舍", 80, 96);
+      ctx.fillStyle = accent;
+      ctx.font = '800 17px "PingFang SC", "Microsoft YaHei", sans-serif';
+      ctx.fillText(headerLabel, 76, 94);
 
       ctx.textAlign = "right";
       ctx.fillStyle = textMuted;
-      ctx.font = '600 17px "JetBrains Mono", monospace';
+      ctx.font = '600 16px "JetBrains Mono", monospace';
       const dateStr = new Date().toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" });
-      ctx.fillText(`ROOM ${room.room_id || ""} · ${dateStr}`, W - 80, 96);
+      ctx.fillText(`ROOM ${room.room_id || ""} · ${dateStr}`, W - 76, 94);
 
       // Outcome crest
       const outcome = resolveOutcomeSummary(room);
       ctx.textAlign = "center";
-      ctx.fillStyle = outcome.tier === "victory" ? gold : outcome.tier === "defeat" ? "#e06055" : textMain;
+      ctx.fillStyle = outcome.tier === "victory" ? gold : outcome.tier === "defeat" ? "#e46b58" : textMain;
       ctx.font = '900 54px "Songti SC", "STSong", "Microsoft YaHei", serif';
       ctx.fillText(outcome.headline, W / 2, 178);
 
@@ -981,14 +1002,14 @@
       // 3-Column Match Stats strip
       const statY = 780;
       const statH = 114;
-      host.roundedRectPath(ctx, 76, statY, W - 152, statH, 20);
-      ctx.fillStyle = isLight ? "rgba(255, 255, 255, 0.85)" : "rgba(22, 34, 44, 0.88)";
+      host.roundedRectPath(ctx, 76, statY, W - 152, statH, 6);
+      ctx.fillStyle = isLight ? "rgba(255, 252, 245, 0.92)" : "rgba(12, 19, 38, 0.92)";
       ctx.fill();
-      ctx.strokeStyle = isLight ? "rgba(25, 72, 55, 0.14)" : "rgba(148, 198, 178, 0.2)";
+      ctx.strokeStyle = isLight ? "rgba(140, 108, 52, 0.30)" : "rgba(207, 169, 98, 0.32)";
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
-      const playerDisplay = room.visitor_display_name || (room.visitor_number ? `${room.visitor_number}号玩家` : "雅舍访客");
+      const playerDisplay = room.visitor_display_name || (room.visitor_number ? `${room.visitor_number}号玩家` : "星穹访客");
       const isCoopV7 = ["hanabi", "bomb_defusal", "boss_raid", "coop_minesweeper", "codenames_duet", "the_mind"].includes(room.game_type);
       const isPartyV10 = ["werewolf", "avalon", "undercover", "uno", "draw_relay", "texas_holdem"].includes(room.game_type);
       const bName = host.botName ? host.botName() : (String(room?.bot_name || "").trim() || "Bot");
@@ -1014,7 +1035,7 @@
         ctx.fillStyle = textMuted;
         ctx.font = '600 17px "PingFang SC", "Microsoft YaHei", sans-serif';
         ctx.fillText(col.k, cx, statY + 36);
-        ctx.fillStyle = i === 0 ? jade : textMain;
+        ctx.fillStyle = i === 0 ? gold : textMain;
         ctx.font = '800 28px "PingFang SC", "JetBrains Mono", sans-serif';
         ctx.fillText(col.v, cx, statY + 76);
       });
@@ -1027,10 +1048,10 @@
 
       const quoteY = 924;
       const quoteH = 166;
-      host.roundedRectPath(ctx, 76, quoteY, W - 152, quoteH, 20);
-      ctx.fillStyle = isLight ? "rgba(217, 148, 36, 0.09)" : "rgba(240, 185, 91, 0.09)";
+      host.roundedRectPath(ctx, 76, quoteY, W - 152, quoteH, 6);
+      ctx.fillStyle = isLight ? "rgba(156, 113, 36, 0.08)" : "rgba(207, 169, 98, 0.08)";
       ctx.fill();
-      ctx.strokeStyle = isLight ? "rgba(154, 98, 8, 0.24)" : "rgba(240, 185, 91, 0.28)";
+      ctx.strokeStyle = isLight ? "rgba(140, 108, 52, 0.30)" : "rgba(207, 169, 98, 0.34)";
       ctx.lineWidth = 1.4;
       ctx.stroke();
 
@@ -1050,7 +1071,7 @@
       ctx.textAlign = "center";
       ctx.fillStyle = textMuted;
       ctx.font = '600 15px "JetBrains Mono", monospace';
-      ctx.fillText("AstrBot Game Companion · v0.9.0", W / 2, H - 62);
+      ctx.fillText("星光游戏伴侣 · Starlight Game Companion", W / 2, H - 62);
 
       // Restore replay scrub position if needed
       if (wasScrubbed) {

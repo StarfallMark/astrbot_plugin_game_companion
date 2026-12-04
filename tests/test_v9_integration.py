@@ -220,8 +220,8 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
     admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(
         encoding="utf-8"
     )
-    assert "已开放 30 / 30" in admin_html
-    assert "30/30" in admin_html
+    assert "已开放 36 / 36" in admin_html
+    assert "36/36" in admin_html
     assert "https://" not in admin_html
     assert "<script>" not in admin_html
     for key, label, icon in (

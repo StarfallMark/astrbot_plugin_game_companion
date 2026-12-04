@@ -3,17 +3,19 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1116" />
-  <title>游戏伴侣</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b1116'/%3E%3Cpath d='M16 5l3 8 8 3-8 3-3 8-3-8-8-3 8-3z' fill='%2322c58b'/%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#050916" />
+  <title>星光游戏台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23070d1f'/%3E%3Cpath d='M16 4l2.4 9.6L28 16l-9.6 2.4L16 28l-2.4-9.6L4 16l9.6-2.4z' fill='%23e7c478'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="../../assets/app.css" />
   <link rel="stylesheet" href="../../assets/v4.css" />
   <link rel="stylesheet" href="../../assets/v5.css" />
   <link rel="stylesheet" href="../../assets/v7.css" />
   <link rel="stylesheet" href="../../assets/v9.css" />
   <link rel="stylesheet" href="../../assets/v10.css" />
+  <link rel="stylesheet" href="../../assets/starlight.css" />
 </head>
-<body>
+<body data-sky-act="3">
+  <canvas id="starlightSkyCanvas" aria-hidden="true"></canvas>
   <div class="ambient-backdrop" aria-hidden="true">
     <span class="aurora-orb orb-jade"></span>
     <span class="aurora-orb orb-gold"></span>
@@ -21,6 +23,145 @@
     <span class="ambient-grid"></span>
   </div>
   <canvas id="fxCanvas" class="fx-canvas" aria-hidden="true"></canvas>
+
+  <!-- Starlight Observatory 3-Act Opening (Act I: Terrace, Act II-A: Plunge, Act II-B: Game Constellation Title) -->
+  <section id="slActObservatory" class="sl-cinematic-layer" aria-label="观星台开屏">
+    <div class="sl-top-meta">
+      <span class="sl-meta-coord">RA 14H 21M · DEC +36° · 36 STARS</span>
+      <button id="slSkipIntroBtn" class="sl-ghost-btn" type="button">跳过观星 →</button>
+    </div>
+    <div class="sl-obs-brand">
+      <div class="sl-obs-crest" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="44" height="44">
+          <circle cx="32" cy="32" r="26" fill="none" stroke="#d4b26a" stroke-width="0.9" stroke-opacity="0.55" />
+          <circle cx="32" cy="32" r="20" fill="none" stroke="#d4b26a" stroke-width="0.7" stroke-dasharray="2 3" stroke-opacity="0.55" />
+          <path d="M32 4 L35.5 28.5 L60 32 L35.5 35.5 L32 60 L28.5 35.5 L4 32 L28.5 28.5 Z" fill="#f5e7c2" />
+          <path d="M32 14 L34 30 L50 32 L34 34 L32 50 L30 34 L14 32 L30 30 Z" fill="#d4b26a" opacity="0.65" transform="rotate(45 32 32)" />
+        </svg>
+      </div>
+      <div class="sl-obs-kicker">STARLIGHT OBSERVATORY · 星穹观星台</div>
+      <h1 class="sl-obs-title">星光游戏台</h1>
+      <div id="slTargetHint" class="sl-obs-target">今日星位：正在锁定星辰…</div>
+    </div>
+    <div class="sl-obs-foreground" aria-hidden="true">
+      <svg viewBox="0 0 1440 360" preserveAspectRatio="xMidYMax slice">
+        <defs>
+          <linearGradient id="slStoneGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#172038" />
+            <stop offset="35%" stop-color="#0d1324" />
+            <stop offset="100%" stop-color="#050811" />
+          </linearGradient>
+          <linearGradient id="slBrassRim" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#ffe7ad" />
+            <stop offset="45%" stop-color="#d2aa5e" />
+            <stop offset="100%" stop-color="#694d22" />
+          </linearGradient>
+          <linearGradient id="slDomeGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#1d2742" />
+            <stop offset="55%" stop-color="#0e1425" />
+            <stop offset="100%" stop-color="#060913" />
+          </linearGradient>
+          <linearGradient id="slTubeGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#f6da9b" />
+            <stop offset="28%" stop-color="#b98e45" />
+            <stop offset="72%" stop-color="#4e3819" />
+            <stop offset="100%" stop-color="#2a1d0d" />
+          </linearGradient>
+        </defs>
+        <g transform="translate(1150, 58)">
+          <path d="M 30 225 C 35 72, 160 8, 310 12 L 310 225 Z" fill="url(#slDomeGrad)" stroke="#d2aa5e" stroke-opacity="0.45" stroke-width="1.5" />
+          <path d="M 105 225 C 110 105, 195 36, 305 28" fill="none" stroke="#d2aa5e" stroke-opacity="0.25" stroke-width="1.2" />
+          <path d="M 30 225 C 35 72, 160 8, 310 12" fill="none" stroke="#ffe5a3" stroke-opacity="0.65" stroke-width="2" />
+        </g>
+        <g transform="translate(230, 152)">
+          <path d="M -42 150 L 42 150 L 28 134 L 11 112 L 11 86 L -11 86 L -11 112 L -28 134 Z" fill="#0d1323" stroke="url(#slBrassRim)" stroke-width="1.4" />
+          <circle cx="0" cy="0" r="78" fill="none" stroke="url(#slBrassRim)" stroke-width="4.5" />
+          <ellipse cx="0" cy="0" rx="88" ry="18" fill="none" stroke="url(#slBrassRim)" stroke-width="4" />
+          <g class="sl-armillary-spin">
+            <ellipse cx="0" cy="0" rx="64" ry="26" transform="rotate(-28)" fill="none" stroke="#f0d08a" stroke-width="2.4" stroke-opacity="0.88" />
+            <ellipse cx="0" cy="0" rx="60" ry="22" transform="rotate(34)" fill="none" stroke="#b99047" stroke-width="1.8" stroke-opacity="0.82" />
+            <line x1="-58" y1="-44" x2="58" y2="44" stroke="#f3d696" stroke-width="1.6" stroke-opacity="0.75" />
+            <circle cx="0" cy="0" r="9.5" fill="url(#slBrassRim)" />
+            <circle cx="0" cy="0" r="4" fill="#fff3cf" />
+          </g>
+        </g>
+        <g>
+          <polygon points="0,248 168,214 168,360 0,360" fill="url(#slStoneGrad)" stroke="#d2aa5e" stroke-opacity="0.22" stroke-width="1" />
+          <polygon points="1440,248 1272,214 1272,360 1440,360" fill="url(#slStoneGrad)" stroke="#d2aa5e" stroke-opacity="0.22" stroke-width="1" />
+          <rect x="165" y="212" width="1110" height="16" fill="#141d34" stroke="#e4c27a" stroke-opacity="0.48" stroke-width="1" />
+          <line x1="165" y1="212" x2="1275" y2="212" stroke="#ffe6ad" stroke-opacity="0.7" stroke-width="1.5" />
+          <rect x="165" y="294" width="1110" height="66" fill="#090d19" />
+          <g fill="#0f1628" stroke="#c8a258" stroke-opacity="0.26" stroke-width="1">
+            <rect x="165" y="206" width="54" height="106" />
+            <rect x="405" y="206" width="46" height="106" />
+            <rect x="989" y="206" width="46" height="106" />
+            <rect x="1221" y="206" width="54" height="106" />
+            <rect x="252" y="228" width="18" height="66" />
+            <rect x="304" y="228" width="18" height="66" />
+            <rect x="356" y="228" width="18" height="66" />
+            <rect x="498" y="228" width="18" height="66" />
+            <rect x="572" y="228" width="18" height="66" />
+            <rect x="646" y="228" width="18" height="66" />
+            <rect x="720" y="228" width="18" height="66" />
+            <rect x="794" y="228" width="18" height="66" />
+            <rect x="868" y="228" width="18" height="66" />
+            <rect x="938" y="228" width="18" height="66" />
+            <rect x="1066" y="228" width="18" height="66" />
+            <rect x="1118" y="228" width="18" height="66" />
+            <rect x="1170" y="228" width="18" height="66" />
+          </g>
+        </g>
+        <g transform="translate(1158, 224)">
+          <path d="M -8 45 L 8 45 L 14 140 L -14 140 Z" fill="#101729" stroke="url(#slBrassRim)" stroke-width="1.3" />
+          <path d="M -64 -10 A 64 64 0 0 0 64 -10" fill="none" stroke="url(#slBrassRim)" stroke-width="5" />
+          <line x1="-46" y1="24" x2="0" y2="-10" stroke="#c8a258" stroke-width="2" />
+          <line x1="46" y1="24" x2="0" y2="-10" stroke="#c8a258" stroke-width="2" />
+          <g transform="rotate(37)">
+            <rect x="-152" y="-21" width="214" height="32" rx="3" fill="url(#slTubeGrad)" stroke="#fae0a0" stroke-opacity="0.55" stroke-width="1" />
+            <rect x="-166" y="-24" width="22" height="38" rx="2" fill="url(#slTubeGrad)" stroke="#ffebb8" stroke-width="1.2" />
+            <rect x="-62" y="-23" width="10" height="36" fill="#e9c87f" />
+            <rect x="14" y="-23" width="10" height="36" fill="#e9c87f" />
+            <rect x="62" y="-13" width="66" height="16" rx="2" fill="url(#slTubeGrad)" stroke="#d9b468" stroke-width="1" />
+            <rect x="128" y="-16" width="14" height="22" rx="2" fill="#d4aa5a" />
+            <rect x="-56" y="-38" width="98" height="10" rx="2" fill="url(#slTubeGrad)" stroke="#f6da9b" stroke-opacity="0.6" stroke-width="0.8" />
+          </g>
+          <circle cx="0" cy="-10" r="8" fill="url(#slBrassRim)" />
+        </g>
+      </svg>
+    </div>
+    <div class="sl-whisper">
+      <span class="sl-whisper-dot">✦</span>
+      <span>点击屏幕任意处 · 启程观星</span>
+      <span class="sl-whisper-dot">✦</span>
+    </div>
+  </section>
+
+  <section id="slActPlunge" class="sl-cinematic-layer" aria-hidden="true">
+    <div class="sl-top-meta">
+      <span class="sl-meta-coord">FOCUSING · 正在穿越星海锁定星座</span>
+      <button id="slSkipPlungeBtn" class="sl-ghost-btn" type="button">跳过 →</button>
+    </div>
+  </section>
+
+  <section id="slActTitleCard" class="sl-cinematic-layer" aria-label="专属星座标题幕">
+    <div class="sl-atlas-frame" aria-hidden="true">
+      <span class="sl-atlas-corner tl"></span>
+      <span class="sl-atlas-corner tr"></span>
+      <span class="sl-atlas-corner bl"></span>
+      <span class="sl-atlas-corner br"></span>
+    </div>
+    <div class="sl-title-content">
+      <div id="slConstellationCatalog" class="sl-constellation-catalog">CONSTELLATION I · QUINQUE STELLAE</div>
+      <h2 id="slGameHeroTitle" class="sl-game-hero-title">星光游戏台</h2>
+      <div class="sl-brass-divider"><span></span><span class="sl-div-star">✦</span><span></span></div>
+      <div id="slGameHeroSub" class="sl-game-hero-sub">星穹观星 · 伴侣手谈</div>
+    </div>
+    <div class="sl-whisper">
+      <span class="sl-whisper-dot">✦</span>
+      <span>再次点击任意处 · 步入星穹对局</span>
+      <span class="sl-whisper-dot">✦</span>
+    </div>
+  </section>
 
   <div id="milestoneBanner" class="milestone-banner" hidden aria-live="polite">
     <span id="milestoneEmblem" class="milestone-emblem" aria-hidden="true"><i data-lucide="trophy"></i></span>
@@ -45,7 +186,8 @@
         <span class="brand-mark"><i id="brandIcon" data-lucide="grid-3x3"></i></span>
         <div class="brand-copy">
           <div class="brand-eyebrow-row">
-            <span class="eyebrow">游戏伴侣</span>
+            <span class="eyebrow">星光游戏台</span>
+            <span id="slHeaderConstellation" class="sl-constellation-tag">星穹观星</span>
             <span id="gameModePill" class="game-mode-pill" hidden></span>
           </div>
           <div class="brand-title-row">
@@ -69,6 +211,9 @@
           </button>
         </div>
         <div class="topbar-tools">
+          <button id="replaySkyBtn" class="tool-pill-btn" type="button" title="重播观星台开屏与当前游戏星座" aria-label="重播观星台开屏">
+            <i data-lucide="telescope"></i><span>观星</span>
+          </button>
           <button id="profileButton" class="tool-pill-btn" type="button" title="查看个人战绩与成就徽章墙" aria-label="个人战绩与成就">
             <i data-lucide="trophy"></i><span>战绩</span>
           </button>
@@ -3345,6 +3490,7 @@
   <script src="../../assets/games_v9.js"></script>
   <script src="../../assets/games_v10.js"></script>
   <script src="../../assets/features_v4.js"></script>
+  <script src="../../assets/starlight_sky.js"></script>
   <script src="../../assets/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,825 @@
+/* ==========================================================================
+   星光游戏台 · STARLIGHT OBSERVATORY DESIGN SYSTEM
+   Unified Deep Cosmic Indigo × Engraved Champagne Brass × Cinnabar Lacquer
+   Zero glassmorphism blur · Zero cyan neon SaaS pills · Pure 60fps cosmos
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+  --gc-bg: #050916;
+  --gc-bg-elevated: #0a1022;
+  --gc-surface: rgba(11, 17, 35, 0.84);
+  --gc-surface-strong: rgba(15, 23, 46, 0.92);
+  --gc-surface-soft: rgba(207, 169, 98, 0.055);
+  --gc-surface-hover: rgba(207, 169, 98, 0.11);
+  --gc-border: rgba(207, 169, 98, 0.28);
+  --gc-border-strong: rgba(244, 217, 156, 0.52);
+
+  --gc-text: #f1eadb;
+  --gc-text-secondary: #bcc3d8;
+  --gc-muted: #7f89a6;
+
+  /* Antique Champagne Brass replaces generic AI emerald-cyan */
+  --gc-accent: #d4ae64;
+  --gc-accent-strong: #b68a3d;
+  --gc-accent-glow: rgba(212, 174, 100, 0.24);
+  --gc-accent-soft: rgba(212, 174, 100, 0.13);
+  --gc-accent-text: #f7dfa6;
+
+  --gc-gold: #f5d896;
+  --gc-gold-soft: rgba(245, 216, 150, 0.14);
+  --gc-gold-border: rgba(212, 174, 100, 0.42);
+
+  --gc-danger: #e46b58;
+  --gc-danger-soft: rgba(212, 85, 61, 0.16);
+  --gc-danger-border: rgba(228, 107, 88, 0.42);
+
+  --gc-info: #8bb4f8;
+  --gc-info-soft: rgba(139, 180, 248, 0.14);
+
+  --gc-violet: #bfa8f6;
+  --gc-violet-soft: rgba(191, 168, 246, 0.14);
+
+  --gc-btn-gradient: linear-gradient(180deg, #b8442f 0%, #8e301f 100%);
+  --gc-btn-gradient-hover: linear-gradient(180deg, #cc4e37 0%, #a23825 100%);
+  --gc-brand-gradient: linear-gradient(145deg, #273b72 0%, #111a36 58%, #8f6b2d 100%);
+
+  --gc-shadow-card: 0 18px 44px rgba(2, 5, 14, 0.62), inset 0 1px 0 rgba(247, 223, 166, 0.08);
+  --gc-shadow-stage: 0 24px 60px rgba(2, 5, 14, 0.72), 0 0 0 1px rgba(207, 169, 98, 0.24);
+  --gc-shadow-btn: 0 3px 0 #050812, inset 0 1px 0 rgba(255, 232, 188, 0.22);
+
+  /* Architectural crisp corners instead of generic bubbly SaaS pills */
+  --gc-radius-xl: 4px;
+  --gc-radius-lg: 3px;
+  --gc-radius-md: 2px;
+  --gc-radius-sm: 2px;
+  --gc-radius-pill: 3px;
+
+  --sl-brass: #cfa962;
+  --sl-brass-bright: #f7dfa6;
+  --sl-cinnabar: #b8422d;
+  --sl-well: #070b18;
+}
+
+/* Daylight Antique Star Atlas Parchment Theme (古星图手卷 · 昼) */
+[data-theme="light"] {
+  color-scheme: light;
+  --gc-bg: #f1eadb;
+  --gc-bg-elevated: #e8dfd0;
+  --gc-surface: rgba(250, 246, 237, 0.94);
+  --gc-surface-strong: rgba(255, 252, 245, 0.98);
+  --gc-surface-soft: rgba(42, 60, 102, 0.045);
+  --gc-surface-hover: rgba(156, 113, 36, 0.09);
+  --gc-border: rgba(140, 108, 52, 0.30);
+  --gc-border-strong: rgba(140, 108, 52, 0.54);
+
+  --gc-text: #1a233b;
+  --gc-text-secondary: #3f4b68;
+  --gc-muted: #6e778f;
+
+  --gc-accent: #9c7124;
+  --gc-accent-strong: #7e5918;
+  --gc-accent-glow: rgba(156, 113, 36, 0.20);
+  --gc-accent-soft: rgba(156, 113, 36, 0.10);
+  --gc-accent-text: #7e5918;
+
+  --gc-gold: #8c6218;
+  --gc-gold-soft: rgba(180, 134, 48, 0.14);
+  --gc-gold-border: rgba(140, 98, 24, 0.34);
+
+  --gc-danger: #b53d2a;
+  --gc-danger-soft: rgba(181, 61, 42, 0.10);
+  --gc-danger-border: rgba(181, 61, 42, 0.32);
+
+  --gc-btn-gradient: linear-gradient(180deg, #b8442f 0%, #943220 100%);
+  --gc-btn-gradient-hover: linear-gradient(180deg, #ca4f38 0%, #a53a26 100%);
+  --gc-brand-gradient: linear-gradient(145deg, #273b72 0%, #1a284e 62%, #9c7124 100%);
+
+  --gc-shadow-card: 0 12px 28px rgba(26, 35, 59, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --gc-shadow-stage: 0 18px 40px rgba(26, 35, 59, 0.12), 0 0 0 1px rgba(140, 108, 52, 0.22);
+  --gc-shadow-btn: 0 2px 0 rgba(26, 35, 59, 0.25);
+
+  --sl-brass: #9c7124;
+  --sl-brass-bright: #7a5514;
+  --sl-well: #efe8d8;
+}
+
+/* Replace legacy blurred aurora backdrop with live 60fps Starlight Sky Canvas */
+.ambient-backdrop {
+  display: none !important;
+}
+
+#starlightSkyCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 0;
+  pointer-events: none;
+}
+
+/* ==========================================================================
+   3-ACT OBSERVATORY CINEMATIC INTRO OVERLAYS
+   ========================================================================== */
+
+body[data-sky-act="1"],
+body[data-sky-act="2a"],
+body[data-sky-act="2b"] {
+  overflow: hidden;
+}
+
+body[data-sky-act="1"] .game-shell,
+body[data-sky-act="2a"] .game-shell,
+body[data-sky-act="2b"] .game-shell {
+  opacity: 0;
+  pointer-events: none;
+  transform: scale(0.985);
+}
+
+.game-shell {
+  position: relative;
+  z-index: 2;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sl-cinematic-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.6s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.6s;
+}
+
+.sl-cinematic-layer.is-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.sl-top-meta {
+  position: absolute;
+  top: 22px;
+  left: 32px;
+  right: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 4;
+}
+
+.sl-meta-coord {
+  font-family: var(--gc-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: rgba(226, 196, 134, 0.78);
+  text-transform: uppercase;
+}
+
+.sl-ghost-btn {
+  background: rgba(8, 12, 26, 0.62);
+  border: 1px solid rgba(207, 169, 98, 0.44);
+  color: #f7dfa6;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  padding: 6px 14px;
+  border-radius: 2px;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.sl-ghost-btn:hover {
+  border-color: #ffe8b2;
+  background: rgba(207, 169, 98, 0.16);
+}
+
+/* Act I: Observatory Terrace & Brand */
+.sl-obs-brand {
+  position: absolute;
+  left: 50%;
+  bottom: 242px;
+  transform: translateX(-50%);
+  text-align: center;
+  z-index: 3;
+  pointer-events: none;
+  width: min(720px, 92vw);
+}
+
+.sl-obs-crest {
+  margin-bottom: 10px;
+  filter: drop-shadow(0 0 12px rgba(247, 214, 138, 0.42));
+}
+
+.sl-obs-kicker {
+  font-family: var(--gc-font-mono);
+  font-size: 12px;
+  letter-spacing: 0.26em;
+  color: #cfa962;
+  margin-bottom: 10px;
+}
+
+.sl-obs-title {
+  margin: 0;
+  font-family: var(--gc-font-serif);
+  font-size: clamp(34px, 4.3vw, 54px);
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  padding-left: 0.24em;
+  color: #fbf5e6;
+  text-shadow: 0 4px 28px rgba(4, 7, 18, 0.92), 0 0 24px rgba(242, 198, 114, 0.26);
+}
+
+.sl-obs-target {
+  margin-top: 12px;
+  font-size: 13.5px;
+  letter-spacing: 0.16em;
+  color: #c5cde2;
+}
+
+.sl-obs-foreground {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 348px;
+  max-height: 40vh;
+  z-index: 2;
+  pointer-events: none;
+  transition: transform 0.9s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.7s ease;
+}
+
+body[data-sky-act="2a"] .sl-obs-foreground,
+body[data-sky-act="2b"] .sl-obs-foreground,
+body[data-sky-act="3"] .sl-obs-foreground {
+  transform: translateY(110px) scale(1.07);
+  opacity: 0;
+}
+
+.sl-obs-foreground svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.sl-armillary-spin {
+  transform-origin: 0px 0px;
+  animation: slSlowSpin 38s linear infinite;
+}
+
+@keyframes slSlowSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.sl-whisper {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-family: var(--gc-font-serif);
+  font-size: 14px;
+  letter-spacing: 0.22em;
+  color: #f3e4be;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95);
+  animation: slGentleBreathe 2.8s ease-in-out infinite;
+  white-space: nowrap;
+}
+
+.sl-whisper-dot {
+  color: #f7dfa6;
+  font-size: 12px;
+}
+
+@keyframes slGentleBreathe {
+  0%, 100% { opacity: 0.62; }
+  50% { opacity: 1; }
+}
+
+/* Act II-B: Game Constellation Title Card */
+.sl-atlas-frame {
+  position: absolute;
+  inset: 22px;
+  border: 1px solid rgba(207, 169, 98, 0.44);
+  pointer-events: none;
+}
+
+.sl-atlas-frame::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 1px solid rgba(207, 169, 98, 0.18);
+}
+
+.sl-atlas-corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-color: #f7dfa6;
+  border-style: solid;
+}
+.sl-atlas-corner.tl { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+.sl-atlas-corner.tr { top: -1px; right: -1px; border-width: 2px 2px 0 0; }
+.sl-atlas-corner.bl { bottom: -1px; left: -1px; border-width: 0 0 2px 2px; }
+.sl-atlas-corner.br { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+.sl-title-content {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  transform: translateX(-50%);
+  text-align: center;
+  width: min(760px, 90vw);
+  z-index: 4;
+}
+
+.sl-constellation-catalog {
+  font-family: var(--gc-font-mono);
+  font-size: 12.5px;
+  letter-spacing: 0.22em;
+  color: #f7dfa6;
+  margin-bottom: 12px;
+  text-shadow: 0 2px 12px rgba(4, 7, 18, 0.92);
+}
+
+.sl-game-hero-title {
+  margin: 0;
+  font-family: var(--gc-font-serif);
+  font-size: clamp(38px, 5.2vw, 66px);
+  font-weight: 700;
+  letter-spacing: 0.28em;
+  padding-left: 0.28em;
+  color: #fdf8ec;
+  text-shadow: 0 6px 32px rgba(4, 7, 18, 0.95), 0 0 26px rgba(246, 193, 98, 0.26);
+}
+
+.sl-brass-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 16px auto 14px;
+  width: min(420px, 76%);
+}
+
+.sl-brass-divider span:first-child,
+.sl-brass-divider span:last-child {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #cfa962, transparent);
+}
+
+.sl-brass-divider .sl-div-star {
+  color: #f7dfa6;
+  font-size: 13px;
+}
+
+.sl-game-hero-sub {
+  font-family: var(--gc-font-serif);
+  font-size: 15px;
+  letter-spacing: 0.18em;
+  color: #d8cdb4;
+}
+
+/* ==========================================================================
+   ACT III: ZERO-AI-SLOP OBSERVATORY SHELL OVERRIDES
+   ========================================================================== */
+
+/* Strip ALL glassmorphism blur across ALL 36 game stages, panels & dialogs */
+.topbar,
+.panel,
+.turn-panel,
+.seat-panel,
+.score-panel,
+.people-panel,
+.chat-panel,
+.board-hud,
+.board-overlay-card,
+.replay-bar,
+.gc-modal-box,
+.gc-modal-card,
+.toast,
+.milestone-banner,
+.achievement-banner,
+.mobile-tabs,
+.soup-stage,
+.dice-stage,
+.blackjack-stage,
+.draw-stage,
+.liars-stage,
+.battleship-stage,
+.mastermind-stage,
+.tq-stage,
+.v4-stage,
+.v5-stage,
+.v7-stage,
+.v9-stage,
+.v10-stage {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+/* Engraved Brass Meridian Topbar with subtle ruler ticks along bottom edge */
+.topbar {
+  position: relative;
+  border-radius: 3px;
+  border: 1px solid var(--sl-brass);
+  background: linear-gradient(180deg, rgba(10, 15, 31, 0.96) 0%, rgba(12, 19, 38, 0.94) 100%);
+  box-shadow: 0 12px 32px rgba(2, 5, 14, 0.62);
+  padding-bottom: 14px;
+}
+
+[data-theme="light"] .topbar {
+  background: linear-gradient(180deg, #faf5e9 0%, #f3ecdc 100%);
+  box-shadow: 0 8px 22px rgba(26, 35, 59, 0.08);
+}
+
+.topbar::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(207, 169, 98, 0.48) 0 1px, transparent 1px 12px),
+    repeating-linear-gradient(90deg, rgba(247, 223, 166, 0.72) 0 1px, transparent 1px 60px);
+  background-size: 100% 3px, 100% 6px;
+  background-position: bottom, bottom;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.brand-mark {
+  border-radius: 3px;
+  border: 1px solid var(--sl-brass);
+  background: var(--gc-brand-gradient);
+  box-shadow: 0 4px 14px rgba(2, 5, 14, 0.55);
+}
+
+.eyebrow {
+  font-family: var(--gc-font-mono);
+  letter-spacing: 0.14em;
+  color: var(--gc-accent-text);
+}
+
+.sl-constellation-tag {
+  font-family: var(--gc-font-serif);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--gc-gold);
+  padding: 1px 7px;
+  border: 1px solid var(--gc-gold-border);
+  background: rgba(207, 169, 98, 0.10);
+  border-radius: 2px;
+}
+
+.brand h1 {
+  font-family: var(--gc-font-serif);
+  letter-spacing: 0.06em;
+}
+
+/* Crisp Architectural Brass Controls (Replaces Bubbly Glow Pills) */
+.conn-pill,
+.room-code-btn,
+.tool-pill-btn,
+.tool-icon-btn,
+.hud-pill,
+.game-mode-pill,
+.chat-identity {
+  border-radius: 2px !important;
+  border: 1px solid var(--gc-border);
+  background: rgba(11, 17, 35, 0.90);
+}
+
+[data-theme="light"] .conn-pill,
+[data-theme="light"] .room-code-btn,
+[data-theme="light"] .tool-pill-btn,
+[data-theme="light"] .tool-icon-btn,
+[data-theme="light"] .hud-pill,
+[data-theme="light"] .game-mode-pill,
+[data-theme="light"] .chat-identity {
+  background: rgba(255, 252, 245, 0.94);
+}
+
+.tool-pill-btn:hover,
+.tool-icon-btn:hover,
+.conn-pill:hover:not(:disabled),
+.room-code-btn:hover {
+  border-color: var(--sl-brass-bright);
+  background: var(--gc-surface-hover);
+  color: var(--gc-accent-text);
+}
+
+.tool-icon-btn[aria-pressed="true"] {
+  border-color: var(--sl-brass-bright);
+  background: var(--gc-accent-soft);
+  color: var(--gc-accent-text);
+}
+
+/* Board HUD & Stage Framing */
+.board-hud {
+  border-radius: 2px;
+  border: 1px solid var(--gc-border);
+  background: rgba(10, 16, 32, 0.88);
+}
+
+[data-theme="light"] .board-hud {
+  background: rgba(252, 248, 240, 0.94);
+}
+
+.board-stage {
+  border-radius: 3px;
+  border: 1px solid rgba(207, 169, 98, 0.42);
+  box-shadow: 0 24px 60px rgba(2, 5, 14, 0.72), 0 0 0 1px rgba(247, 223, 166, 0.12);
+}
+
+/* Panels & Tactile Notched Buttons */
+.panel {
+  border-radius: 3px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface);
+  box-shadow: var(--gc-shadow-card);
+}
+
+.primary-action {
+  border-radius: 2px;
+  border: 1px solid #e6be78;
+  background: var(--gc-btn-gradient);
+  color: #fff8eb;
+  font-family: var(--gc-font-serif);
+  letter-spacing: 0.08em;
+  box-shadow: var(--gc-shadow-btn);
+}
+
+.primary-action:not(:disabled):hover {
+  background: var(--gc-btn-gradient-hover);
+  border-color: #ffebb8;
+  box-shadow: 0 4px 16px rgba(184, 66, 45, 0.38);
+}
+
+.secondary-action {
+  border-radius: 2px;
+  border: 1px solid var(--gc-border-strong);
+  background: rgba(13, 21, 43, 0.92);
+  color: var(--gc-text);
+  box-shadow: 0 2px 0 rgba(4, 7, 16, 0.72);
+}
+
+[data-theme="light"] .secondary-action {
+  background: #faf6ec;
+  box-shadow: 0 2px 0 rgba(26, 35, 59, 0.14);
+}
+
+.secondary-action:not(:disabled):hover {
+  border-color: var(--sl-brass-bright);
+  background: var(--gc-surface-hover);
+  color: var(--gc-accent-text);
+}
+
+/* Unified Dark Starlight Codex (Right Companion Chat Column) */
+.chat-panel {
+  border-radius: 3px;
+  border: 1px solid var(--sl-brass);
+  background: linear-gradient(180deg, rgba(12, 19, 38, 0.96) 0%, rgba(9, 14, 29, 0.98) 100%);
+  box-shadow: inset 3px 0 0 #070b18, inset 4px 0 0 rgba(207, 169, 98, 0.30), var(--gc-shadow-stage);
+}
+
+[data-theme="light"] .chat-panel {
+  background: linear-gradient(180deg, #faf5e9 0%, #f3ecdc 100%);
+  box-shadow: inset 3px 0 0 #e6dcc8, inset 4px 0 0 rgba(156, 113, 36, 0.28), var(--gc-shadow-stage);
+}
+
+.chat-header {
+  background: rgba(7, 11, 24, 0.56);
+  border-bottom: 1px solid var(--gc-border);
+}
+
+[data-theme="light"] .chat-header {
+  background: rgba(156, 113, 36, 0.06);
+}
+
+.chat-bot-avatar {
+  border-radius: 3px;
+  border: 1.5px solid var(--sl-brass);
+  background: var(--gc-brand-gradient);
+  box-shadow: 0 4px 12px rgba(2, 5, 14, 0.45);
+}
+
+.chat-header h2 {
+  font-family: var(--gc-font-serif);
+  letter-spacing: 0.06em;
+}
+
+.message-content {
+  border-radius: 2px;
+}
+
+.message.bot .message-content {
+  position: relative;
+  border: 1px solid rgba(207, 169, 98, 0.32);
+  border-radius: 2px;
+  background: #111a33;
+  color: var(--gc-text);
+  box-shadow: inset 0 0 0 1px rgba(255, 240, 200, 0.03);
+}
+
+.message.bot .message-content::before {
+  content: "✦";
+  position: absolute;
+  top: 3px;
+  right: 5px;
+  font-size: 8px;
+  color: rgba(232, 198, 128, 0.48);
+  pointer-events: none;
+}
+
+[data-theme="light"] .message.bot .message-content {
+  background: #fffcf5;
+  border-color: rgba(140, 108, 52, 0.32);
+}
+
+.message.user .message-content {
+  border: 1px solid rgba(207, 169, 98, 0.48);
+  border-left: 3px solid var(--sl-brass);
+  border-radius: 2px;
+  background: #182342;
+  color: #f7f1e3;
+  box-shadow: none;
+}
+
+[data-theme="light"] .message.user .message-content {
+  background: #efe6d3;
+  color: #1a233b;
+  border-color: rgba(140, 108, 52, 0.46);
+  border-left: 3px solid #9c7124;
+}
+
+.message.system .message-content {
+  border-radius: 2px;
+  border: 1px solid rgba(207, 169, 98, 0.22);
+  background: rgba(9, 14, 29, 0.72);
+  color: var(--gc-muted);
+}
+
+[data-theme="light"] .message.system .message-content {
+  background: rgba(156, 113, 36, 0.07);
+}
+
+.chat-composer {
+  border-top: 1px solid var(--gc-border);
+  background: rgba(7, 11, 24, 0.80);
+}
+
+[data-theme="light"] .chat-composer {
+  background: rgba(238, 230, 213, 0.85);
+}
+
+.chat-composer textarea,
+.chat-composer input {
+  border-radius: 2px;
+  background: var(--sl-well);
+  border-color: var(--gc-border);
+}
+
+.chat-composer button[type="submit"] {
+  border-radius: 2px;
+  border: 1px solid #e7c079;
+  background: radial-gradient(circle at 32% 28%, #d4553d 0%, #9b3220 72%, #722114 100%);
+  color: #fff6e0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.mobile-tabs {
+  border-radius: 2px;
+  border: 1px solid var(--gc-border);
+  background: rgba(10, 16, 32, 0.94);
+}
+
+[data-theme="light"] .mobile-tabs {
+  background: rgba(250, 245, 233, 0.96);
+}
+
+.mobile-tabs button {
+  border-radius: 2px;
+}
+
+.mobile-tabs button.is-active {
+  background: var(--gc-accent-soft);
+  color: var(--gc-accent-text);
+  border: 1px solid var(--gc-border-strong);
+}
+
+/* Lite mode disables idle CSS animations cleanly */
+[data-perf="lite"] .sl-armillary-spin,
+[data-perf="lite"] .sl-whisper {
+  animation: none !important;
+}
+
+@media (max-width: 900px) {
+  .sl-obs-brand {
+    bottom: 210px;
+  }
+  .sl-obs-foreground {
+    height: 224px;
+  }
+  .sl-top-meta {
+    top: 14px;
+    left: 16px;
+    right: 16px;
+  }
+  .sl-meta-coord {
+    font-size: 10.5px;
+    letter-spacing: 0.1em;
+  }
+  .sl-atlas-frame {
+    inset: 12px;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar-tools {
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .tool-pill-btn {
+    width: 32px;
+    height: 32px;
+    min-width: 32px;
+    padding: 0 !important;
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .tool-pill-btn span {
+    display: none;
+  }
+  .room-code-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
+    padding: 3px 7px !important;
+  }
+}
+
+/* Unify ALL 36 game stages, side panels & modals with Starlight Brass palette */
+.soup-stage,
+.dice-stage,
+.blackjack-stage,
+.draw-stage,
+.liars-stage,
+.battleship-stage,
+.mastermind-stage,
+.tq-stage,
+.v10-stage,
+.v10-panel,
+.v10-lobby-card,
+.v9-stage,
+.v7-stage,
+.v5-stage,
+.v4-stage {
+  border-radius: 3px !important;
+  border-color: var(--gc-border) !important;
+  background: var(--gc-surface) !important;
+}
+
+.gc-modal-box {
+  border-radius: 3px !important;
+  border: 1px solid var(--sl-brass) !important;
+  background: var(--gc-surface-strong) !important;
+  box-shadow: var(--gc-shadow-stage) !important;
+}
+
+.milestone-banner,
+.achievement-banner {
+  border-radius: 3px !important;
+  border-color: var(--sl-brass) !important;
+  box-shadow: var(--gc-shadow-card) !important;
+}
+
+.conn-pill.ok,
+.conn-pill.is-good {
+  border-color: var(--gc-border-strong) !important;
+}
+
+.v10-stage-head {
+  background: linear-gradient(90deg, rgba(207, 169, 98, 0.10) 0%, rgba(12, 19, 38, 0.88) 70%) !important;
+  border-bottom: 1px solid var(--gc-border) !important;
+}
+
+[data-theme="light"] .v10-stage-head {
+  background: linear-gradient(90deg, rgba(156, 113, 36, 0.10) 0%, rgba(250, 246, 237, 0.94) 70%) !important;
+}
+
+.v10-badge,
+.v10-pill,
+.v10-tag {
+  border-radius: 2px !important;
+  border-color: var(--gc-gold-border) !important;
+  background: rgba(207, 169, 98, 0.14) !important;
+  color: var(--gc-gold) !important;
+}

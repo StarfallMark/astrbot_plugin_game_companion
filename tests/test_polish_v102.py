@@ -645,3 +645,34 @@ def test_runtime_settings_update_propagates_group_safety_controls() -> None:
     plugin._apply_game_settings_runtime()
     assert plugin.manager.truth_or_dare_group_max_tier == "chill"
     assert plugin.manager.custom_board_allow_group_custom_edit is True
+
+
+def test_starlight_observatory_ui_assets_and_36_constellations() -> None:
+    sky_js = (ROOT / "web" / "starlight_sky.js").read_text(encoding="utf-8")
+    sl_css = (ROOT / "web" / "starlight.css").read_text(encoding="utf-8")
+    index_html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+
+    assert "starlight_sky.js" in GameRoomServer.ASSETS
+    assert "starlight.css" in GameRoomServer.ASSETS
+    assert "<title>星光游戏台</title>" in index_html
+    assert 'href="../../assets/starlight.css"' in index_html
+    assert 'src="../../assets/starlight_sky.js"' in index_html
+    assert 'id="starlightSkyCanvas"' in index_html
+    assert 'id="slActObservatory"' in index_html
+    assert 'id="replaySkyBtn"' in index_html
+    assert "backdrop-filter: none !important;" in sl_css
+
+    # Every single one of the 36 supported games has its own constellation entry
+    for game_type in SUPPORTED_GAMES:
+        assert f"{game_type}: C(" in sky_js, f"Missing constellation for {game_type}"
+
+    # All 6 living celestial body renderers exist
+    for body_fn in (
+        "drawGoldenStar",
+        "drawBlackHole",
+        "drawBinaryStars",
+        "drawCrimsonEclipse",
+        "drawRingedGiant",
+        "drawPulsarNebula",
+    ):
+        assert f"function {body_fn}(" in sky_js

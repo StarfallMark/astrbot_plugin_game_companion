@@ -3505,3 +3505,154 @@ html[data-perf="lite"] .latency-pill:hover {
     display: none !important;
   }
 }
+
+
+/* ==========================================================================
+   星光游戏台 · STARLIGHT OBSERVATORY ADMIN CONSOLE SKIN
+   Unified Midnight Lapis Indigo × Antique Champagne Brass · Zero AI Slop
+   ========================================================================== */
+
+:root {
+  --gc-bg: #050916;
+  --gc-bg-elevated: #0a1022;
+  --gc-surface: #0c1326;
+  --gc-surface-strong: #111a33;
+  --gc-surface-soft: rgba(207, 169, 98, 0.055);
+  --gc-surface-hover: rgba(207, 169, 98, 0.11);
+  --gc-border: rgba(207, 169, 98, 0.28);
+  --gc-border-strong: rgba(244, 217, 156, 0.52);
+
+  --gc-text: #f1eadb;
+  --gc-text-secondary: #bcc3d8;
+  --gc-muted: #7f89a6;
+
+  --gc-accent: #d4ae64;
+  --gc-accent-strong: #b68a3d;
+  --gc-accent-glow: rgba(212, 174, 100, 0.22);
+  --gc-accent-soft: rgba(212, 174, 100, 0.13);
+
+  --gc-gold: #f5d896;
+  --gc-gold-soft: rgba(245, 216, 150, 0.14);
+  --gc-danger: #e46b58;
+  --gc-danger-soft: rgba(212, 85, 61, 0.16);
+
+  --gc-primary-grad: linear-gradient(180deg, #b8442f 0%, #8e301f 100%);
+  --gc-primary-shadow: 0 3px 0 #050812, inset 0 1px 0 rgba(255, 232, 188, 0.22);
+  --gc-brand-grad: linear-gradient(145deg, #273b72 0%, #111a36 58%, #8f6b2d 100%);
+
+  --gc-radius-xl: 4px;
+  --gc-radius-lg: 3px;
+  --gc-radius-md: 2px;
+  --gc-radius-sm: 2px;
+  --gc-radius-pill: 3px;
+
+  --gc-aurora-jade: rgba(58, 96, 198, 0.16);
+  --gc-aurora-gold: rgba(214, 150, 68, 0.12);
+  --gc-aurora-teal: rgba(112, 74, 186, 0.12);
+  --gc-grid-dot: rgba(207, 169, 98, 0.10);
+  --gc-input-bg: #070b18;
+  --gc-backdrop: rgba(3, 6, 16, 0.78);
+  --gc-switch-off: rgba(207, 169, 98, 0.24);
+}
+
+[data-theme="light"] {
+  --gc-bg: #f1eadb;
+  --gc-bg-elevated: #e8dfd0;
+  --gc-surface: #faf6ed;
+  --gc-surface-strong: #fffcf5;
+  --gc-surface-soft: rgba(42, 60, 102, 0.045);
+  --gc-surface-hover: rgba(156, 113, 36, 0.09);
+  --gc-border: rgba(140, 108, 52, 0.30);
+  --gc-border-strong: rgba(140, 108, 52, 0.54);
+
+  --gc-text: #1a233b;
+  --gc-text-secondary: #3f4b68;
+  --gc-muted: #6e778f;
+
+  --gc-accent: #9c7124;
+  --gc-accent-strong: #7e5918;
+  --gc-accent-glow: rgba(156, 113, 36, 0.18);
+  --gc-accent-soft: rgba(156, 113, 36, 0.10);
+
+  --gc-primary-grad: linear-gradient(180deg, #b8442f 0%, #943220 100%);
+  --gc-brand-grad: linear-gradient(145deg, #273b72 0%, #1a284e 62%, #9c7124 100%);
+  --gc-input-bg: #efe8d8;
+}
+
+.aurora {
+  display: none !important;
+}
+
+.manager-header,
+.metric-card,
+.room-card,
+.panel-card,
+.settings-card,
+.settings-header,
+.empty-state,
+.engine-card,
+.toolbar,
+.search-wrap,
+.game-config-card,
+.category-tabs,
+.confirm-dialog,
+.modal-box,
+.toast {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.manager-header {
+  position: relative;
+  border: 1px solid #cfa962;
+  padding-bottom: 16px;
+}
+
+.manager-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 6px;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(207, 169, 98, 0.45) 0 1px, transparent 1px 12px),
+    repeating-linear-gradient(90deg, rgba(247, 223, 166, 0.72) 0 1px, transparent 1px 60px);
+  background-size: 100% 3px, 100% 6px;
+  background-position: bottom, bottom;
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+
+.manager-header h1 {
+  font-family: var(--gc-font-serif);
+  letter-spacing: 0.06em;
+}
+
+.manager-tab.active,
+.filter-chip.active {
+  border-color: #cfa962 !important;
+  background: rgba(207, 169, 98, 0.14) !important;
+  color: #f7dfa6 !important;
+}
+
+[data-theme="light"] .manager-tab.active,
+[data-theme="light"] .filter-chip.active {
+  border-color: #9c7124 !important;
+  background: rgba(156, 113, 36, 0.12) !important;
+  color: #7e5918 !important;
+}
+
+.manager-tabs,
+.filter-bar,
+.metric-card,
+.room-card,
+.panel-card,
+.settings-card,
+.settings-header,
+.game-config-card,
+.service-badge,
+.latency-pill,
+.sync-pill {
+  border-radius: 3px !important;
+}

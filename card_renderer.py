@@ -17,7 +17,7 @@ except ImportError:  # pragma: no cover - optional runtime fallback
     _PIL_AVAILABLE = False
 
 # ---------------------------------------------------------------------------
-# Visual Palette — Nocturne Jade Salon (Pure RGB pre-composited for Pillow)
+# Visual Palette — Starlight Observatory (Pure RGB pre-composited for Pillow)
 # ---------------------------------------------------------------------------
 RGB = tuple[int, int, int]
 
@@ -33,27 +33,27 @@ def _mix(base: RGB, overlay: RGB, alpha: float) -> RGB:
     )
 
 
-BG_TOP: RGB = (10, 17, 22)
-BG_BOTTOM: RGB = (13, 24, 29)
-CARD_BG: RGB = (17, 29, 36)
-CARD_ALT_BG: RGB = (22, 37, 45)
-ROW_ALT_BG: RGB = _mix(CARD_BG, (255, 255, 255), 0.038)
-CARD_BORDER: RGB = _mix(CARD_BG, (92, 148, 160), 0.42)
-GRID_LINE: RGB = _mix(BG_TOP, (148, 198, 178), 0.055)
-GOLD: RGB = (240, 185, 91)
+BG_TOP: RGB = (5, 9, 22)
+BG_BOTTOM: RGB = (10, 17, 38)
+CARD_BG: RGB = (12, 19, 38)
+CARD_ALT_BG: RGB = (17, 26, 51)
+ROW_ALT_BG: RGB = _mix(CARD_BG, (255, 240, 200), 0.032)
+CARD_BORDER: RGB = _mix(CARD_BG, (207, 169, 98), 0.38)
+GRID_LINE: RGB = _mix(BG_TOP, (207, 169, 98), 0.06)
+GOLD: RGB = (232, 194, 118)
 GOLD_SOFT: RGB = _mix(CARD_BG, GOLD, 0.16)
-JADE: RGB = (34, 197, 139)
+JADE: RGB = (116, 174, 242)
 JADE_SOFT: RGB = _mix(CARD_BG, JADE, 0.16)
-CYAN: RGB = (56, 189, 248)
-ROSE: RGB = (244, 63, 94)
-VIOLET: RGB = (167, 139, 250)
-AMBER: RGB = (251, 146, 60)
-TEXT_PRIMARY: RGB = (238, 247, 243)
-TEXT_SECONDARY: RGB = (168, 196, 191)
-TEXT_MUTED: RGB = (114, 142, 140)
-DANGER: RGB = (248, 113, 113)
+CYAN: RGB = (138, 194, 252)
+ROSE: RGB = (224, 102, 86)
+VIOLET: RGB = (188, 162, 248)
+AMBER: RGB = (242, 166, 86)
+TEXT_PRIMARY: RGB = (242, 235, 220)
+TEXT_SECONDARY: RGB = (184, 192, 214)
+TEXT_MUTED: RGB = (122, 132, 162)
+DANGER: RGB = (238, 118, 102)
 DANGER_SOFT: RGB = _mix(CARD_BG, ROSE, 0.18)
-NEUTRAL_PILL_BG: RGB = _mix(CARD_BG, (255, 255, 255), 0.07)
+NEUTRAL_PILL_BG: RGB = _mix(CARD_BG, (255, 242, 210), 0.065)
 
 # Exact 18 (left) + 18 (right) balanced bento layout across all 36 games
 MENU_SECTIONS: tuple[dict[str, Any], ...] = (
@@ -276,7 +276,7 @@ def _truncate(draw: Any, text: str, font: Any, max_width: float) -> str:
 
 
 def _build_backdrop(width: int, height: int) -> Any:
-    """Create a Nocturne Jade vertical gradient RGB canvas with soft radial glows."""
+    """Create a Starlight Observatory vertical gradient RGB canvas with soft radial glows."""
     base = Image.new("RGBA", (width, height), BG_TOP + (255,))
     draw = ImageDraw.Draw(base)
     # Vertical gradient via coarse horizontal bands (very fast in Pillow)
@@ -462,7 +462,7 @@ def render_game_menu_card(
     total_games = sum(len(sec["games"]) for sec in MENU_SECTIONS)
 
     title_x = pad_x + 102
-    draw.text((title_x, 38), "游戏伴侣 · 全景游戏菜单", font=f_title, fill=TEXT_PRIMARY)
+    draw.text((title_x, 38), "星光游戏伴侣 · 全景游戏菜单", font=f_title, fill=TEXT_PRIMARY)
     ver_tag = f"v{version}  ·  " if version else ""
     draw.text(
         (title_x, 76),
@@ -741,7 +741,7 @@ def render_rooms_status_card(
     )
     _paste_logo(img, logo_path, pad_x + 16, 33, 62)
 
-    draw.text((pad_x + 94, 34), "游戏伴侣 · 运行房间实况", font=f_title, fill=TEXT_PRIMARY)
+    draw.text((pad_x + 94, 34), "星光游戏伴侣 · 运行房间实况", font=f_title, fill=TEXT_PRIMARY)
     ver_str = f"v{version}  ·  " if version else ""
     draw.text(
         (pad_x + 94, 69),

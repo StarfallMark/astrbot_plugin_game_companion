@@ -311,14 +311,15 @@
       delete document.documentElement.dataset.theme;
     }
     const meta = document.querySelector('meta[name="theme-color"]');
-    if (meta) meta.setAttribute("content", currentTheme === "light" ? "#edf3ef" : "#0b1116");
+    if (meta) meta.setAttribute("content", currentTheme === "light" ? "#f1eadb" : "#050916");
     const btn = document.getElementById("themeToggle");
     if (btn) {
       btn.setAttribute("aria-pressed", currentTheme === "light" ? "true" : "false");
-      btn.setAttribute("title", currentTheme === "light" ? "切换到星夜琉璃深色" : "切换到晴岚玉瓷浅色");
+      btn.setAttribute("title", currentTheme === "light" ? "切换到星穹深靛暗色" : "切换到古星图手卷浅色");
       setButtonIcon(btn, currentTheme === "light" ? "moon" : "sun", "themeToggleIcon");
     }
     window.localStorage.setItem(themeStorageKey, currentTheme);
+    window.StarlightSky?.setTheme(currentTheme);
     if (room) {
       drawBoard();
       if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
@@ -349,15 +350,19 @@
     }
     if (currentPerf === "lite") {
       stopAllEffects();
+      window.StarlightSky?.setLite(true);
       if (room) {
         drawBoard();
         if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
         if (V10_GAMES.includes(room.game_type)) v10Games?.redrawActiveCanvas?.();
       }
-    } else if (room && V9_GAMES.includes(room.game_type)) {
-      v9Games?.redrawActiveCanvas?.();
-    } else if (room && V10_GAMES.includes(room.game_type)) {
-      v10Games?.redrawActiveCanvas?.();
+    } else {
+      window.StarlightSky?.setLite(false);
+      if (room && V9_GAMES.includes(room.game_type)) {
+        v9Games?.redrawActiveCanvas?.();
+      } else if (room && V10_GAMES.includes(room.game_type)) {
+        v10Games?.redrawActiveCanvas?.();
+      }
     }
   }
 
@@ -1986,7 +1991,7 @@
       || werewolf || avalon || undercover || uno || drawRelay || texasHoldem
     );
 
-    document.title = `游戏伴侣 · ${gameLabel()}`;
+    document.title = `星光游戏台 · ${gameLabel()}`;
     document.getElementById("gameTitle").textContent = gameLabel();
     const tagline = document.getElementById("gameTagline");
     if (tagline) tagline.textContent = gameTagline();
@@ -2222,6 +2227,7 @@
 
   function render() {
     if (!room) return;
+    window.StarlightSky?.syncRoom(room);
     document.getElementById("roomId").textContent = room.room_id || "";
     document.getElementById("roomStatus").textContent = statusLabel(room.status);
 
