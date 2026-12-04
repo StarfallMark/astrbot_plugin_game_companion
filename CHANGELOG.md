@@ -2,6 +2,18 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.12.0 - 2026-12-05
+
+### 配置自由升级：全 36 款游戏独立模型路由 + 全版本通用的决策模型直连控制面板
+
+- **全部 36 款游戏支持单独指定模型 Provider（`_conf_schema.json`, `main.py`, `pages/游戏管理台/`）**：
+  - AstrBot 插件配置面板全部 36 款游戏新增 `provider_id`（`_special: select_provider`），星光游戏管理台「游戏配置」同步自动枚举 AstrBot 已配置的全部 LLM Provider 并提供独立下拉选择；默认选「无」回退当前会话对话主模型。
+  - 新增统一 `_resolve_room_provider(room)` 覆盖房间聊天、游戏裁判、人格化评语、狼人杀/卧底 AI 发言与你画我猜全链路（你画我猜优先级：专用视觉模型 → 本游戏专属模型 → 对话主模型）；若所选 Provider 被删除或不可用，自动记录告警并无感回退对话主模型。
+- **决策模型全版本直连配置面板与 Laya 支持（`decision_client.py`, `_conf_schema.json`, `main.py`, `pages/游戏管理台/`）**：
+  - 默认决策模型类型改为 **`none`（无，默认回退对话主模型）**，新增 **`laya`（支持 `https://api.laya.studio/v1/systemone` 云端与本地无鉴权自托管，默认模型 `multilingual`）** 与 **`jev`** 直连模式，并保留 `gemini_decision`（`gemini-decision-1`）、`astrbot`（4.29+ 原生）与 `auto` 兼容。
+  - 无需升级至支持原生决策服务的高版本 AstrBot：星光游戏管理台「游戏配置」顶部新增「决策模型加速」专属控制卡，支持直接填写 API 地址、API Key、模型名、超时与代理并实时热更新；接口与界面对 API Key 严格脱敏（绝不回传明文），支持显隐切换、留空保持原密钥与一键清除密钥。
+- **回归测试（`tests/test_model_and_decision_config.py`, `tests/test_static_contracts.py`）**：新增 5 项全覆盖单元与集成测试，全量 **567 passed / 0 failed**，`ruff` 与全前端 `node --check` 零告警通过。
+
 ## 0.11.1 - 2026-12-05
 
 ### 开屏星座动画无缝衔接与全 36 款游戏「玩法介绍」手卷弹窗

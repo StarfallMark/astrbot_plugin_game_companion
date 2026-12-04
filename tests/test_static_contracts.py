@@ -138,13 +138,15 @@ def test_config_defaults_match_product_contract() -> None:
     assert schema["peggle"]["items"]["shots_per_side"]["default"] == 10
     decision = schema["decision"]["items"]
     assert decision["enabled"]["default"] is True
-    assert decision["adapter"]["default"] == "auto"
+    assert decision["adapter"]["default"] == "none"
     assert decision["adapter"]["type"] == "string"
     assert decision["adapter"]["options"] == [
-        "auto",
-        "astrbot",
+        "none",
+        "laya",
+        "jev",
         "gemini_decision",
-        "system_one",
+        "astrbot",
+        "auto",
     ]
     assert decision["provider_id"]["default"] == ""
     assert decision["api_base"]["default"] == ""
@@ -167,7 +169,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.11.1"
+    assert metadata["version"] == "0.12.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

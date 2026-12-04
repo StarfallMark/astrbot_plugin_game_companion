@@ -3573,6 +3573,9 @@ html[data-perf="lite"] .latency-pill:hover {
   --gc-accent-strong: #7e5918;
   --gc-accent-glow: rgba(156, 113, 36, 0.18);
   --gc-accent-soft: rgba(156, 113, 36, 0.10);
+  --gc-gold: #8c6218;
+  --gc-gold-soft: rgba(156, 113, 36, 0.11);
+  --gc-gold-border: rgba(140, 98, 24, 0.36);
 
   --gc-primary-grad: linear-gradient(180deg, #b8442f 0%, #943220 100%);
   --gc-brand-grad: linear-gradient(145deg, #273b72 0%, #1a284e 62%, #9c7124 100%);
@@ -3655,4 +3658,229 @@ html[data-perf="lite"] .latency-pill:hover {
 .latency-pill,
 .sync-pill {
   border-radius: 3px !important;
+}
+
+/* ==========================================================================
+   DECISION MODEL DIRECT CONFIG CARD & PER-GAME MODEL SELECTORS
+   ========================================================================== */
+
+.decision-settings-card {
+  padding: 18px 20px;
+  border: 1px solid var(--gc-border-strong);
+  background: var(--gc-surface);
+  display: grid;
+  gap: 14px;
+  box-shadow: var(--gc-shadow-card);
+}
+
+.decision-settings-card.is-dirty {
+  border-color: var(--gc-gold);
+}
+
+.decision-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.decision-head-copy {
+  display: grid;
+  gap: 4px;
+}
+
+.decision-eyebrow-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.decision-card-head h3 {
+  margin: 2px 0 0;
+  font-family: var(--gc-font-serif);
+  font-size: 16.5px;
+  letter-spacing: 0.04em;
+  color: var(--gc-text);
+}
+
+.decision-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--gc-muted);
+}
+
+.decision-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--gc-border);
+  border-radius: 2px;
+  background: var(--gc-surface-soft);
+  color: var(--gc-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.decision-status-pill.is-active {
+  border-color: var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+}
+
+.decision-status-pill.is-warn {
+  border-color: var(--gc-danger-border);
+  background: var(--gc-danger-soft);
+  color: var(--gc-danger);
+}
+
+.decision-compat-banner {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--gc-gold-border);
+  border-left: 3px solid var(--gc-accent);
+  border-radius: 2px;
+  background: var(--gc-gold-soft);
+  color: var(--gc-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.decision-primary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 14px;
+  align-items: start;
+}
+
+.decision-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--gc-border);
+}
+
+.decision-detail-grid .setting-field,
+.decision-primary-row .setting-field {
+  grid-column: auto !important;
+}
+
+.decision-settings-card input[type="text"],
+.decision-settings-card input[type="url"],
+.decision-settings-card input[type="number"],
+.decision-settings-card select {
+  border-radius: 2px !important;
+}
+
+.decision-detail-grid[hidden],
+.decision-timeout-field[hidden] {
+  display: none !important;
+}
+
+.decision-key-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.decision-key-status {
+  font-family: var(--gc-font-mono);
+  font-size: 11px;
+  color: var(--gc-muted);
+}
+
+.decision-key-status.is-ok {
+  color: var(--gc-gold);
+}
+
+.decision-key-status.is-warn {
+  color: var(--gc-danger);
+}
+
+.decision-key-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.decision-key-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--gc-border);
+  border-radius: 2px;
+  background: var(--gc-input-bg);
+  color: var(--gc-text);
+  font-size: 13px;
+}
+
+.decision-key-row input:focus {
+  outline: none;
+  border-color: var(--gc-accent);
+}
+
+.decision-icon-btn {
+  width: 36px;
+  height: 36px;
+  padding: 0 !important;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.decision-clear-btn {
+  height: 36px;
+  padding: 0 10px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.decision-clear-btn.is-armed {
+  border-color: var(--gc-danger) !important;
+  color: var(--gc-danger) !important;
+  background: var(--gc-danger-soft) !important;
+}
+
+.setting-provider select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--gc-border);
+  border-radius: 2px;
+  background: var(--gc-input-bg);
+  color: var(--gc-text);
+  font-size: 13px;
+}
+
+.setting-provider select:focus {
+  outline: none;
+  border-color: var(--gc-accent);
+}
+
+.game-model-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border: 1px solid var(--gc-gold-border);
+  border-radius: 2px;
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+  font-family: var(--gc-font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 780px) {
+  .decision-primary-row,
+  .decision-detail-grid {
+    grid-template-columns: 1fr;
+  }
 }

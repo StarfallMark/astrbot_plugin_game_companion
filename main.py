@@ -47,12 +47,19 @@ from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame, CustomBoardStore
 from .decision_client import (
+    DEFAULT_GEMINI_DECISION_MODEL,
+    DEFAULT_GEMINI_DECISIONS_URL,
+    DEFAULT_LAYA_MODEL,
+    DEFAULT_LAYA_URL,
+    DEFAULT_SYSTEM_ONE_MODEL,
+    DEFAULT_SYSTEM_ONE_URL,
     ChoiceQuestion,
     DecisionClient,
     DecisionUnavailableError,
     NoulQuestion,
     ScoreQuestion,
 )
+from .decision_client import VALID_ADAPTERS as DECISION_VALID_ADAPTERS
 from .draw_guess import DrawGuessGame
 from .draw_relay import DrawRelayGame
 from .fate_roulette import FateRouletteGame
@@ -144,7 +151,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.11.1"
+PLUGIN_VERSION = "0.12.0"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -302,11 +309,11 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             {
                 "key": "vision_provider_id",
                 "config_key": "draw_guess.vision_provider_id",
-                "label": "视觉模型 Provider ID",
-                "type": "string",
+                "label": "专用视觉模型",
+                "type": "provider",
                 "default": "",
                 "maximum_length": 200,
-                "hint": "留空时使用当前会话模型。",
+                "hint": "选「无」时优先使用本游戏专属模型，再回退当前会话对话主模型。",
             },
             {
                 "key": "duration_seconds",
@@ -833,7 +840,7 @@ class GameCompanionPlugin(Star):
         self.decision_client = DecisionClient(
             context,
             enabled=self._cfg_bool("decision.enabled", True),
-            adapter=self._cfg_str("decision.adapter", "auto") or "auto",
+            adapter=self._cfg_str("decision.adapter", "none") or "none",
             provider_id=self._cfg_str("decision.provider_id", ""),
             api_base=self._cfg_str("decision.api_base", ""),
             api_key=self._cfg_str("decision.api_key", ""),
@@ -891,6 +898,10 @@ class GameCompanionPlugin(Star):
         )
         self.enabled_games: dict[GameType, bool] = {
             game_type: self._cfg_bool(f"{game_type}.enabled", True)
+            for game_type in SUPPORTED_GAMES
+        }
+        self.game_provider_ids: dict[GameType, str] = {
+            game_type: self._cfg_str(f"{game_type}.provider_id", "")
             for game_type in SUPPORTED_GAMES
         }
         self.turtle_soup_max_hints = self._cfg_int(
@@ -3356,12 +3367,7 @@ class GameCompanionPlugin(Star):
                     return
                 game = room.game
                 speech_mode = game.ai_speech_mode
-            provider = (
-                self.context.get_using_provider(room.session_id)
-                if getattr(self, "context", None) is not None
-                and callable(getattr(self.context, "get_using_provider", None))
-                else None
-            )
+            provider = self._resolve_room_provider(room)
             llm_call = None
             if (
                 speech_mode != "rule"
@@ -4464,7 +4470,7 @@ class GameCompanionPlugin(Star):
             if provider is None:
                 raise RuntimeError("你画我猜配置的视觉模型 Provider 不存在")
         else:
-            provider = self.context.get_using_provider(room.session_id)
+            provider = self._resolve_room_provider(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             raise RuntimeError("当前会话没有可用的视觉模型")
         previous = "、".join(item["guess"] for item in game.guesses)
@@ -6317,6 +6323,37 @@ class GameCompanionPlugin(Star):
                 raise
             raise RuntimeError("Bot 暂时无法继续推理，请稍后重试") from exc
 
+    def _resolve_room_provider(self, room: GameRoom) -> Any:
+        ctx = getattr(self, "context", None)
+        if ctx is None:
+            return None
+        provider_map = getattr(self, "game_provider_ids", None)
+        override_id = (
+            str(provider_map.get(room.game_type, "") or "").strip()
+            if isinstance(provider_map, dict)
+            else ""
+        )
+        if override_id:
+            getter = getattr(ctx, "get_provider_by_id", None)
+            if callable(getter):
+                try:
+                    override = getter(override_id)
+                except Exception:
+                    override = None
+                if override is not None and callable(
+                    getattr(override, "text_chat", None)
+                ):
+                    return override
+            logger.warning(
+                "[GameCompanion] 游戏 %s 配置的专属模型 Provider '%s' 不可用，已自动回退对话主模型",
+                room.game_type,
+                override_id,
+            )
+        using = getattr(ctx, "get_using_provider", None)
+        if callable(using):
+            return using(room.session_id)
+        return None
+
     async def _call_room_model(
         self,
         room: GameRoom,
@@ -6325,7 +6362,7 @@ class GameCompanionPlugin(Star):
         prompt: str,
         timeout: int,
     ) -> str:
-        provider = self.context.get_using_provider(room.session_id)
+        provider = self._resolve_room_provider(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             raise RuntimeError("当前会话没有可用的大语言模型")
         try:
@@ -6360,7 +6397,7 @@ class GameCompanionPlugin(Star):
     async def _generate_persona_text(
         self, room: GameRoom, prompt: str, *, include_memory: bool = True
     ) -> str:
-        provider = self.context.get_using_provider(room.session_id)
+        provider = self._resolve_room_provider(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             return ""
         persona = await self._persona_prompt(room)
@@ -7561,12 +7598,164 @@ class GameCompanionPlugin(Star):
             "data": self._game_settings_snapshot(),
         }
 
+    @staticmethod
+    def _mask_secret(value: str) -> str:
+        raw = str(value or "").strip()
+        if not raw:
+            return ""
+        if len(raw) <= 6:
+            return "****"
+        return f"{raw[:3]}****{raw[-4:]}"
+
+    def _available_chat_providers(self) -> list[dict[str, str]]:
+        ctx = getattr(self, "context", None)
+        getter = getattr(ctx, "get_all_providers", None) if ctx is not None else None
+        if not callable(getter):
+            return []
+        try:
+            raw_providers = getter() or []
+        except Exception:
+            return []
+        items: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for inst in raw_providers:
+            pid = ""
+            model = ""
+            ptype = ""
+            meta_fn = getattr(inst, "meta", None)
+            if callable(meta_fn):
+                try:
+                    meta = meta_fn()
+                    pid = str(getattr(meta, "id", "") or "").strip()
+                    model = str(getattr(meta, "model", "") or "").strip()
+                    ptype = str(getattr(meta, "type", "") or "").strip()
+                except Exception:
+                    pass
+            if not pid:
+                cfg = getattr(inst, "provider_config", None)
+                if isinstance(cfg, dict):
+                    pid = str(cfg.get("id", "") or "").strip()
+                    ptype = ptype or str(cfg.get("type", "") or "").strip()
+            if not model:
+                get_model = getattr(inst, "get_model", None)
+                if callable(get_model):
+                    try:
+                        model = str(get_model() or "").strip()
+                    except Exception:
+                        pass
+            if not pid or pid in seen:
+                continue
+            seen.add(pid)
+            label = f"{pid}（{model}）" if model and model != pid else pid
+            items.append({"id": pid, "model": model, "type": ptype, "label": label})
+        return items
+
+    def _decision_settings_snapshot(self) -> dict[str, Any]:
+        adapter = self._cfg_str("decision.adapter", "none").lower() or "none"
+        if adapter not in DECISION_VALID_ADAPTERS:
+            adapter = "none"
+        api_key = self._cfg_str("decision.api_key", "")
+        ctx = getattr(self, "context", None)
+        dc = getattr(self, "decision_client", None)
+        if dc is not None and callable(getattr(dc, "has_astrbot_native_service", None)):
+            astrbot_native_supported = bool(dc.has_astrbot_native_service())
+        else:
+            service = getattr(ctx, "decision", None) if ctx is not None else None
+            astrbot_native_supported = service is not None and callable(
+                getattr(service, "ask", None)
+            )
+        active_adapter = (
+            str(dc.active_adapter() or "")
+            if dc is not None and callable(getattr(dc, "active_adapter", None))
+            else ""
+        )
+        return {
+            "adapter": adapter,
+            "api_base": self._cfg_str("decision.api_base", ""),
+            "api_key_configured": bool(api_key),
+            "api_key_masked": self._mask_secret(api_key),
+            "model": self._cfg_str("decision.model", ""),
+            "provider_id": self._cfg_str("decision.provider_id", ""),
+            "timeout_seconds": self._cfg_int(
+                "decision.timeout_seconds", 6, minimum=2, maximum=30
+            ),
+            "proxy": self._cfg_str("decision.proxy", ""),
+            "astrbot_native_supported": astrbot_native_supported,
+            "active_adapter": active_adapter,
+            "presets": [
+                {
+                    "value": "none",
+                    "label": "无（默认，回退对话主模型）",
+                    "default_url": "",
+                    "default_model": "",
+                    "direct": False,
+                    "astrbot": False,
+                },
+                {
+                    "value": "laya",
+                    "label": "Laya 直连（laya.studio / 本地自托管）",
+                    "default_url": DEFAULT_LAYA_URL,
+                    "default_model": DEFAULT_LAYA_MODEL,
+                    "direct": True,
+                    "astrbot": False,
+                },
+                {
+                    "value": "jev",
+                    "label": "Jev 直连（System One / jev-latest）",
+                    "default_url": DEFAULT_SYSTEM_ONE_URL,
+                    "default_model": DEFAULT_SYSTEM_ONE_MODEL,
+                    "direct": True,
+                    "astrbot": False,
+                },
+                {
+                    "value": "gemini_decision",
+                    "label": "Gemini Decisions 直连（gemini-decision-1）",
+                    "default_url": DEFAULT_GEMINI_DECISIONS_URL,
+                    "default_model": DEFAULT_GEMINI_DECISION_MODEL,
+                    "direct": True,
+                    "astrbot": False,
+                },
+                {
+                    "value": "astrbot",
+                    "label": "AstrBot 4.29+ 原生决策提供商",
+                    "default_url": "",
+                    "default_model": "",
+                    "direct": False,
+                    "astrbot": True,
+                },
+                {
+                    "value": "auto",
+                    "label": "自动兼容（优先 AstrBot 原生，其次直连密钥）",
+                    "default_url": DEFAULT_LAYA_URL,
+                    "default_model": DEFAULT_LAYA_MODEL,
+                    "direct": True,
+                    "astrbot": True,
+                },
+            ],
+        }
+
+    @staticmethod
+    def _game_provider_field_spec(game_type: str) -> dict[str, Any]:
+        return {
+            "key": "provider_id",
+            "config_key": f"{game_type}.provider_id",
+            "label": "专属模型",
+            "type": "provider",
+            "default": "",
+            "maximum_length": 200,
+            "hint": "选「无」默认回退当前会话对话主模型；支持为本游戏单独指定 AstrBot 模型 Provider。",
+        }
+
     def _game_settings_snapshot(self) -> dict[str, Any]:
         games: list[dict[str, Any]] = []
         for definition in GAME_CATALOG:
             game_type = str(definition["game_type"])
+            all_fields = (
+                self._game_provider_field_spec(game_type),
+                *definition["fields"],
+            )
             fields: list[dict[str, Any]] = []
-            for field in definition["fields"]:
+            for field in all_fields:
                 item = {
                     key: value
                     for key, value in field.items()
@@ -7588,44 +7777,147 @@ class GameCompanionPlugin(Star):
         return {
             "version": PLUGIN_VERSION,
             "games": games,
-            "notice": "设置立即用于新房间和新一局；正在进行的对局保持原参数。",
+            "available_providers": self._available_chat_providers(),
+            "decision": self._decision_settings_snapshot(),
+            "notice": "支持为每款游戏单独指定模型（选无则回退对话主模型）与直连决策模型 API；保存后立即热生效。",
         }
 
-    @staticmethod
-    def _setting_field_map() -> dict[str, dict[str, dict[str, Any]]]:
+    @classmethod
+    def _setting_field_map(cls) -> dict[str, dict[str, dict[str, Any]]]:
         return {
             str(definition["game_type"]): {
-                str(field["key"]): field for field in definition["fields"]
+                str(field["key"]): field
+                for field in (
+                    cls._game_provider_field_spec(str(definition["game_type"])),
+                    *definition["fields"],
+                )
             }
             for definition in GAME_CATALOG
         }
 
-    def _validated_game_settings(self, payload: Any) -> dict[str, Any]:
-        if not isinstance(payload, dict) or not isinstance(payload.get("games"), dict):
-            raise TypeError("游戏配置格式无效")
-        submitted_games = payload["games"]
-        field_map = self._setting_field_map()
-        unknown_games = set(submitted_games) - set(field_map)
-        if unknown_games:
-            raise ValueError("包含不支持的游戏配置")
+    def _validated_decision_settings(self, submitted: Any) -> dict[str, Any]:
+        if not isinstance(submitted, dict):
+            raise TypeError("决策模型配置格式无效")
+        allowed = {
+            "adapter",
+            "api_base",
+            "api_key",
+            "clear_api_key",
+            "model",
+            "provider_id",
+            "timeout_seconds",
+            "proxy",
+        }
+        if set(submitted) - allowed:
+            raise ValueError("决策模型包含未知配置项")
+
         changes: dict[str, Any] = {}
-        for game_type, submitted in submitted_games.items():
-            if not isinstance(submitted, dict):
-                raise TypeError(f"{self._game_label(game_type)}配置格式无效")
-            allowed = {"enabled", *field_map[game_type]}
-            if set(submitted) - allowed:
-                raise ValueError(f"{self._game_label(game_type)}包含未知配置项")
-            if "enabled" in submitted:
-                if not isinstance(submitted["enabled"], bool):
-                    raise ValueError(f"{self._game_label(game_type)}开关必须是布尔值")
-                changes[f"{game_type}.enabled"] = submitted["enabled"]
-            for key, value in submitted.items():
-                if key == "enabled":
-                    continue
-                field = field_map[game_type][key]
-                changes[str(field["config_key"])] = self._validated_setting_value(
-                    field, value
-                )
+        if "adapter" in submitted:
+            adapter = str(submitted["adapter"] or "").strip().lower()
+            if adapter not in DECISION_VALID_ADAPTERS:
+                raise ValueError("决策模型类型无效")
+            changes["decision.adapter"] = adapter
+            if adapter != "none":
+                changes["decision.enabled"] = True
+
+        if "api_base" in submitted:
+            api_base = str(submitted["api_base"] or "").strip()
+            if len(api_base) > 500:
+                raise ValueError("决策模型 API 地址不能超过 500 个字符")
+            if api_base:
+                parsed = urlsplit(api_base)
+                if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                    raise ValueError("决策模型 API 地址必须是有效的 http/https 地址")
+            changes["decision.api_base"] = api_base
+
+        clear_key = bool(submitted.get("clear_api_key", False))
+        if clear_key:
+            changes["decision.api_key"] = ""
+        elif "api_key" in submitted:
+            api_key = str(submitted["api_key"] or "").strip()
+            if len(api_key) > 500:
+                raise ValueError("决策模型 API Key 不能超过 500 个字符")
+            if api_key:
+                changes["decision.api_key"] = api_key
+
+        if "model" in submitted:
+            model = str(submitted["model"] or "").strip()
+            if len(model) > 200:
+                raise ValueError("决策模型名称不能超过 200 个字符")
+            changes["decision.model"] = model
+
+        if "provider_id" in submitted:
+            provider_id = str(submitted["provider_id"] or "").strip()
+            if len(provider_id) > 200:
+                raise ValueError("AstrBot 决策提供商 ID 不能超过 200 个字符")
+            changes["decision.provider_id"] = provider_id
+
+        if "timeout_seconds" in submitted:
+            raw_timeout = submitted["timeout_seconds"]
+            if isinstance(raw_timeout, bool):
+                raise ValueError("决策模型超时时间必须是整数")
+            try:
+                timeout_val = int(raw_timeout)
+            except (TypeError, ValueError):
+                raise ValueError("决策模型超时时间必须是整数") from None
+            if str(raw_timeout).strip() != str(timeout_val):
+                raise ValueError("决策模型超时时间必须是整数")
+            if not 2 <= timeout_val <= 30:
+                raise ValueError("决策模型超时时间必须在 2-30 秒之间")
+            changes["decision.timeout_seconds"] = timeout_val
+
+        if "proxy" in submitted:
+            proxy = str(submitted["proxy"] or "").strip()
+            if len(proxy) > 500:
+                raise ValueError("直连代理地址不能超过 500 个字符")
+            if proxy:
+                parsed_proxy = urlsplit(proxy)
+                if (
+                    parsed_proxy.scheme not in {"http", "https", "socks5", "socks5h"}
+                    or not parsed_proxy.netloc
+                ):
+                    raise ValueError("直连代理地址格式无效")
+            changes["decision.proxy"] = proxy
+
+        return changes
+
+    def _validated_game_settings(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise TypeError("游戏配置格式无效")
+        has_games = "games" in payload
+        has_decision = "decision" in payload
+        if not has_games and not has_decision:
+            raise TypeError("游戏配置格式无效")
+        changes: dict[str, Any] = {}
+        if has_games:
+            submitted_games = payload.get("games")
+            if not isinstance(submitted_games, dict):
+                raise TypeError("游戏配置格式无效")
+            field_map = self._setting_field_map()
+            unknown_games = set(submitted_games) - set(field_map)
+            if unknown_games:
+                raise ValueError("包含不支持的游戏配置")
+            for game_type, submitted in submitted_games.items():
+                if not isinstance(submitted, dict):
+                    raise TypeError(f"{self._game_label(game_type)}配置格式无效")
+                allowed = {"enabled", *field_map[game_type]}
+                if set(submitted) - allowed:
+                    raise ValueError(f"{self._game_label(game_type)}包含未知配置项")
+                if "enabled" in submitted:
+                    if not isinstance(submitted["enabled"], bool):
+                        raise ValueError(
+                            f"{self._game_label(game_type)}开关必须是布尔值"
+                        )
+                    changes[f"{game_type}.enabled"] = submitted["enabled"]
+                for key, value in submitted.items():
+                    if key == "enabled":
+                        continue
+                    field = field_map[game_type][key]
+                    changes[str(field["config_key"])] = self._validated_setting_value(
+                        field, value
+                    )
+        if has_decision:
+            changes.update(self._validated_decision_settings(payload.get("decision")))
         if not changes:
             raise ValueError("没有需要保存的游戏配置")
         return changes
@@ -7658,7 +7950,7 @@ class GameCompanionPlugin(Star):
             if normalized not in allowed:
                 raise ValueError(f"{label}选项无效")
             return normalized
-        if field_type == "string":
+        if field_type in {"string", "provider"}:
             maximum_length = int(field.get("maximum_length", 500))
             if len(normalized) > maximum_length:
                 raise ValueError(f"{label}不能超过 {maximum_length} 个字符")
@@ -7700,7 +7992,25 @@ class GameCompanionPlugin(Star):
             game_type: self._cfg_bool(f"{game_type}.enabled", True)
             for game_type in SUPPORTED_GAMES
         }
+        self.game_provider_ids = {
+            game_type: self._cfg_str(f"{game_type}.provider_id", "")
+            for game_type in SUPPORTED_GAMES
+        }
         self.manager.enabled_games.update(self.enabled_games)
+        dc = getattr(self, "decision_client", None)
+        if dc is not None and callable(getattr(dc, "configure", None)):
+            dc.configure(
+                enabled=self._cfg_bool("decision.enabled", True),
+                adapter=self._cfg_str("decision.adapter", "none") or "none",
+                provider_id=self._cfg_str("decision.provider_id", ""),
+                api_base=self._cfg_str("decision.api_base", ""),
+                api_key=self._cfg_str("decision.api_key", ""),
+                model=self._cfg_str("decision.model", ""),
+                timeout_seconds=float(
+                    self._cfg_int("decision.timeout_seconds", 6, minimum=2, maximum=30)
+                ),
+                proxy=self._cfg_str("decision.proxy", ""),
+            )
         self.turtle_soup_max_hints = self._cfg_int(
             "turtle_soup.max_hints", 3, minimum=0, maximum=8
         )

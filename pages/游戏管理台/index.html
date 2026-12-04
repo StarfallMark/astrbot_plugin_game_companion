@@ -306,10 +306,93 @@
         </div>
       </header>
 
+      <section id="decisionSettingsCard" class="panel-card decision-settings-card" aria-label="决策模型直连配置">
+        <div class="decision-card-head">
+          <div class="decision-head-copy">
+            <div class="decision-eyebrow-row">
+              <span class="eyebrow">模型自由配置 · 兼容全版本 AstrBot</span>
+              <span id="decisionStatusBadge" class="decision-status-pill">当前：无（回退对话主模型）</span>
+            </div>
+            <h3>决策模型加速（Laya / Jev / gemini-decision-1）</h3>
+            <p class="decision-desc">默认选择「无」并回退当前游戏模型或对话主模型；老版本 AstrBot 无需升级即可直接填入 Laya、Jev 或 Gemini Decisions 的 API 地址与密钥。</p>
+          </div>
+          <span id="decisionDirtyNote" class="card-dirty-note"></span>
+        </div>
+
+        <p id="decisionCompatNote" class="decision-compat-banner" hidden></p>
+
+        <div class="decision-primary-row">
+          <label class="setting-field setting-select decision-adapter-field">
+            <span class="setting-label">决策模型类型</span>
+            <select id="decisionAdapter" data-decision="adapter"></select>
+            <small class="setting-hint">选「无」则完全不调用决策接口；选直连模式后在下方填写 API 与 Key 保存即热生效。</small>
+          </label>
+          <label class="setting-field setting-int decision-timeout-field" id="decisionTimeoutField">
+            <span class="setting-label">请求超时</span>
+            <div class="setting-control">
+              <input id="decisionTimeout" type="number" min="2" max="30" step="1" value="6" data-decision="timeout_seconds" />
+              <span class="setting-unit">秒</span>
+            </div>
+            <small class="setting-hint">范围 2–30 秒；超时自动无感回退主模型。</small>
+          </label>
+        </div>
+
+        <div id="decisionDetailGrid" class="decision-detail-grid" hidden>
+          <label class="setting-field setting-string" id="decisionApiBaseField">
+            <span class="setting-label">决策模型 API 地址</span>
+            <div class="setting-control no-unit">
+              <input id="decisionApiBase" type="text" inputmode="url" maxlength="500" autocomplete="off" data-decision="api_base" placeholder="留空使用默认官方接口地址" />
+            </div>
+            <small id="decisionApiBaseHint" class="setting-hint">留空将使用对应模型的官方默认地址；本地自托管 Laya 可填 http://127.0.0.1:8000/v1/systemone。</small>
+          </label>
+
+          <label class="setting-field setting-string" id="decisionModelField">
+            <span class="setting-label">决策模型名称</span>
+            <div class="setting-control no-unit">
+              <input id="decisionModel" type="text" maxlength="200" autocomplete="off" data-decision="model" placeholder="留空使用默认模型名" />
+            </div>
+            <small id="decisionModelHint" class="setting-hint">留空使用默认模型名（Laya: multilingual，Jev: jev-latest，Gemini: gemini-decision-1）。</small>
+          </label>
+
+          <div class="setting-field setting-string decision-key-field" id="decisionApiKeyField">
+            <div class="decision-key-label-row">
+              <span class="setting-label">决策模型 API Key</span>
+              <span id="decisionKeyStatus" class="decision-key-status">未配置</span>
+            </div>
+            <div class="decision-key-row">
+              <input id="decisionApiKey" type="password" maxlength="500" autocomplete="new-password" data-decision="api_key" placeholder="输入新 API Key（已保存时留空保持不变）" />
+              <button id="decisionKeyReveal" class="secondary-button decision-icon-btn" type="button" title="显示或隐藏输入" aria-label="显示或隐藏 API Key">
+                <i data-lucide="eye"></i>
+              </button>
+              <button id="decisionKeyClear" class="secondary-button decision-clear-btn" type="button" hidden>
+                <i data-lucide="trash-2"></i><span>清除密钥</span>
+              </button>
+            </div>
+            <small class="setting-hint">密钥仅存于 AstrBot 本地配置并脱敏展示，绝不回传明文或写入日志；本地无鉴权 Laya 可留空。</small>
+          </div>
+
+          <label class="setting-field setting-string" id="decisionProxyField">
+            <span class="setting-label">直连 HTTP 代理（可选）</span>
+            <div class="setting-control no-unit">
+              <input id="decisionProxy" type="text" maxlength="500" autocomplete="off" data-decision="proxy" placeholder="留空继承系统代理，如 http://127.0.0.1:7890" />
+            </div>
+            <small class="setting-hint">仅影响决策模型直连请求，留空时自动继承 HTTPS_PROXY / HTTP_PROXY。</small>
+          </label>
+
+          <label class="setting-field setting-string" id="decisionProviderIdField" hidden>
+            <span class="setting-label">AstrBot 决策提供商 ID（仅 4.29+ 原生模式）</span>
+            <div class="setting-control no-unit">
+              <input id="decisionProviderId" type="text" maxlength="200" autocomplete="off" data-decision="provider_id" placeholder="留空使用 AstrBot 默认决策提供商" />
+            </div>
+            <small class="setting-hint">仅在 AstrBot 4.29+ 原生模式或自动兼容模式下使用。</small>
+          </label>
+        </div>
+      </section>
+
       <div class="settings-toolbar">
         <div class="filter-pills settings-filter-pills" role="group" aria-label="按分类筛选游戏配置">
           <button type="button" class="filter-pill settings-filter-pill active" data-settings-filter="all">
-            <span>全部</span><em data-settings-count="all">30</em>
+            <span>全部</span><em data-settings-count="all">36</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="board">
             <span>棋类对战</span><em data-settings-count="board">8</em>
@@ -330,7 +413,7 @@
 
         <label class="search-box settings-search-box">
           <i data-lucide="search"></i>
-          <input id="settingsSearch" type="search" placeholder="筛选 30 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
+          <input id="settingsSearch" type="search" placeholder="筛选 36 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
           <button id="clearSettingsSearch" class="search-clear" type="button" title="清除搜索" aria-label="清除搜索" hidden>
             <i data-lucide="x"></i>
           </button>

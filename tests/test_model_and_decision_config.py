@@ -1,0 +1,331 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+
+from astrbot_plugin_game_companion.decision_client import (
+    DEFAULT_LAYA_MODEL,
+    DEFAULT_LAYA_URL,
+    DecisionClient,
+    DecisionUnavailableError,
+    _resolve_laya_url,
+)
+from astrbot_plugin_game_companion.main import GameCompanionPlugin
+from astrbot_plugin_game_companion.room_manager import SUPPORTED_GAMES, RoomManager
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class _StubProvider:
+    def __init__(self, pid: str, model: str, reply: str = "ok") -> None:
+        self._pid = pid
+        self._model = model
+        self.reply = reply
+        self.calls: list[dict[str, object]] = []
+
+    def meta(self) -> SimpleNamespace:
+        return SimpleNamespace(id=self._pid, model=self._model, type="openai_chat_completion")
+
+    async def text_chat(
+        self,
+        *,
+        prompt: str = "",
+        system_prompt: str = "",
+        image_urls: list[str] | None = None,
+    ) -> SimpleNamespace:
+        self.calls.append(
+            {"prompt": prompt, "system_prompt": system_prompt, "image_urls": image_urls}
+        )
+        return SimpleNamespace(completion_text=self.reply)
+
+
+def _make_plugin_with_providers(
+    providers: dict[str, _StubProvider],
+    default_provider: _StubProvider,
+    *,
+    config: dict | None = None,
+    has_native_decision: bool = False,
+) -> GameCompanionPlugin:
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.config = config if config is not None else {}
+    plugin.manager = RoomManager()
+    plugin.blackjack_max_players = 1
+    plugin.draw_guess_vision_provider_id = ""
+    plugin.game_provider_ids = {g: "" for g in SUPPORTED_GAMES}
+    plugin.xiangqi_engine = SimpleNamespace(allow_download=True, auto_download=False)
+    plugin._settings_lock = asyncio.Lock()
+
+    ctx_kwargs: dict[str, object] = {
+        "get_all_providers": lambda: list(providers.values()),
+        "get_provider_by_id": lambda pid: providers.get(pid),
+        "get_using_provider": lambda _sid: default_provider,
+    }
+    if has_native_decision:
+        ctx_kwargs["decision"] = SimpleNamespace(ask=AsyncMock())
+    plugin.context = SimpleNamespace(**ctx_kwargs)
+    plugin.decision_client = DecisionClient(
+        plugin.context,
+        enabled=True,
+        adapter="none",
+    )
+    plugin._apply_game_settings_runtime()
+    return plugin
+
+
+def test_schema_has_per_game_provider_id_and_decision_defaults_to_none() -> None:
+    schema_text = (ROOT / "_conf_schema.json").read_text(encoding="utf-8")
+    assert '"type": "select"' not in schema_text
+    schema = json.loads(schema_text)
+
+    for game_type in SUPPORTED_GAMES:
+        items = schema[game_type]["items"]
+        assert "provider_id" in items, f"{game_type} missing provider_id in schema"
+        assert items["provider_id"]["type"] == "string"
+        assert items["provider_id"]["default"] == ""
+        assert items["provider_id"]["_special"] == "select_provider"
+
+    dec = schema["decision"]["items"]
+    assert dec["adapter"]["default"] == "none"
+    assert dec["adapter"]["type"] == "string"
+    for opt in ("none", "laya", "jev", "gemini_decision", "astrbot", "auto"):
+        assert opt in dec["adapter"]["options"]
+    assert dec["api_base"]["default"] == ""
+    assert dec["api_key"]["default"] == ""
+    assert dec["model"]["default"] == ""
+
+
+def test_decision_client_none_laya_and_jev_url_and_detection() -> None:
+    older_ctx = SimpleNamespace()
+
+    # Default 'none' is strictly disabled even if keys/urls exist
+    dc_none = DecisionClient(
+        older_ctx,
+        adapter="none",
+        api_key="lsk_live_secret_123456",
+        api_base="https://api.laya.studio/v1/systemone",
+    )
+    assert dc_none.is_configured() is False
+    assert dc_none.active_adapter() == ""
+
+    # Explicit laya & jev direct modes work on AstrBot <4.29 without context.decision
+    dc_laya = DecisionClient(older_ctx, adapter="laya", api_key="lsk_live_test_9999")
+    assert dc_laya.is_configured() is True
+    assert dc_laya.active_adapter() == "laya"
+    assert dc_laya.has_astrbot_native_service() is False
+
+    # Keyless self-hosted Laya via local api_base
+    dc_laya_local = DecisionClient(
+        older_ctx, adapter="laya", api_base="http://127.0.0.1:8000/v1/systemone"
+    )
+    assert dc_laya_local.is_configured() is True
+    assert dc_laya_local.active_adapter() == "laya"
+
+    # Explicit jev mode
+    dc_jev = DecisionClient(older_ctx, adapter="jev", api_key="jev_secret_key")
+    assert dc_jev.is_configured() is True
+    assert dc_jev.active_adapter() == "system_one"
+
+    # Auto mode recognizes lsk_ / laya URL
+    dc_auto_laya = DecisionClient(older_ctx, adapter="auto", api_key="lsk_auto_key")
+    assert dc_auto_laya.active_adapter() == "laya"
+
+    # Laya URL resolution
+    assert _resolve_laya_url("") == DEFAULT_LAYA_URL
+    assert _resolve_laya_url("http://127.0.0.1:8000/v1") == "http://127.0.0.1:8000/v1/systemone"
+    assert _resolve_laya_url("http://127.0.0.1:8000/v1/decide") == "http://127.0.0.1:8000/v1/decide"
+    assert _resolve_laya_url("http://127.0.0.1:8000/custom/") == "http://127.0.0.1:8000/custom"
+    with pytest.raises(DecisionUnavailableError):
+        _resolve_laya_url("ftp://bad.host/v1")
+
+
+@pytest.mark.asyncio
+async def test_decision_client_laya_direct_http_roundtrip_and_none_raises() -> None:
+    received: list[dict[str, object]] = []
+
+    async def handle_laya(request: web.Request) -> web.Response:
+        body = await request.json()
+        received.append(
+            {
+                "auth": request.headers.get("Authorization", ""),
+                "body": body,
+            }
+        )
+        return web.json_response(
+            {
+                "answers": {
+                    "answer": {
+                        "choice": "yes",
+                        "probabilities": {"yes": 0.91, "no": 0.09},
+                        "confidence": 0.91,
+                    }
+                }
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/v1/systemone", handle_laya)
+    async with TestServer(app) as srv:
+        url = str(srv.make_url("/v1"))
+        client = DecisionClient(
+            SimpleNamespace(),
+            adapter="laya",
+            api_base=url,
+            api_key="lsk_secret_token_abcd",
+            timeout_seconds=5.0,
+        )
+        ans = await client.choose(
+            "玩家问题是否成立？",
+            {"yes": "是", "no": "否"},
+            state={"question": "是人类吗"},
+        )
+        await client.close()
+
+    assert ans.value == "yes"
+    assert ans.confidence == pytest.approx(0.91)
+    assert len(received) == 1
+    assert received[0]["auth"] == "Bearer lsk_secret_token_abcd"
+    assert received[0]["body"]["model"] == DEFAULT_LAYA_MODEL
+
+    # adapter='none' raises DecisionUnavailableError immediately
+    disabled = DecisionClient(SimpleNamespace(), adapter="none", api_key="lsk_test")
+    with pytest.raises(DecisionUnavailableError):
+        await disabled.yes_no("是否继续？")
+
+
+@pytest.mark.asyncio
+async def test_per_game_provider_routing_and_main_model_fallback() -> None:
+    main_p = _StubProvider("main_chat", "gpt-4o", reply="from-main")
+    wolf_p = _StubProvider("deepseek_fast", "deepseek-chat", reply="from-wolf")
+    vision_p = _StubProvider("qwen_vl", "qwen2.5-vl", reply="太阳")
+    plugin = _make_plugin_with_providers(
+        {"main_chat": main_p, "deepseek_fast": wolf_p, "qwen_vl": vision_p},
+        default_provider=main_p,
+        config={
+            "werewolf": {"provider_id": "deepseek_fast"},
+            "gomoku": {"provider_id": ""},
+            "xiangqi": {"provider_id": "deleted_missing_provider"},
+            "draw_guess": {"provider_id": "deepseek_fast", "vision_provider_id": ""},
+        },
+    )
+
+    # 1. Werewolf uses its dedicated provider override
+    room_wolf = SimpleNamespace(game_type="werewolf", session_id="s1")
+    out_wolf = await plugin._call_room_model(
+        room_wolf, system_prompt="sys", prompt="hi", timeout=10
+    )
+    assert out_wolf == "from-wolf"
+    assert len(wolf_p.calls) == 1
+    assert len(main_p.calls) == 0
+
+    # 2. Gomoku has provider_id="" (none) -> uses main chat provider
+    room_gomoku = SimpleNamespace(game_type="gomoku", session_id="s1")
+    out_gomoku = await plugin._call_room_model(
+        room_gomoku, system_prompt="sys", prompt="hi", timeout=10
+    )
+    assert out_gomoku == "from-main"
+    assert len(main_p.calls) == 1
+
+    # 3. Xiangqi points to a deleted provider -> gracefully falls back to main chat provider
+    room_xq = SimpleNamespace(game_type="xiangqi", session_id="s1")
+    assert plugin._resolve_room_provider(room_xq) is main_p
+
+    # 4. DrawGuess resolves per-game provider when vision_provider_id is blank
+    room_dg = SimpleNamespace(game_type="draw_guess", session_id="s1")
+    assert plugin._resolve_room_provider(room_dg) is wolf_p
+
+
+@pytest.mark.asyncio
+async def test_admin_settings_snapshot_masks_secret_and_hot_reloads_models_and_decision() -> None:
+    main_p = _StubProvider("main_chat", "gpt-4o")
+    fast_p = _StubProvider("deepseek_v3", "deepseek-chat")
+    plugin = _make_plugin_with_providers(
+        {"main_chat": main_p, "deepseek_v3": fast_p},
+        default_provider=main_p,
+        has_native_decision=False,
+    )
+
+    snap0 = plugin._game_settings_snapshot()
+    assert len(snap0["available_providers"]) == 2
+    assert snap0["available_providers"][1]["label"] == "deepseek_v3（deepseek-chat）"
+    assert snap0["decision"]["adapter"] == "none"
+    assert snap0["decision"]["api_key_configured"] is False
+    assert snap0["decision"]["astrbot_native_supported"] is False
+    assert "api_key" not in snap0["decision"]
+
+    # Every one of 36 games exposes provider_id field defaulting to ""
+    games_map = {g["game_type"]: g for g in snap0["games"]}
+    assert len(games_map) == len(SUPPORTED_GAMES)
+    for g in games_map.values():
+        f_map = {f["key"]: f for f in g["fields"]}
+        assert "provider_id" in f_map
+        assert f_map["provider_id"]["type"] == "provider"
+        assert f_map["provider_id"]["value"] == ""
+
+    # Save per-game model + direct Laya decision API & Key
+    changes = plugin._validated_game_settings(
+        {
+            "games": {
+                "turtle_soup": {"enabled": True, "provider_id": "deepseek_v3"},
+                "gomoku": {"enabled": True, "provider_id": ""},
+            },
+            "decision": {
+                "adapter": "laya",
+                "api_base": "https://api.laya.studio/v1/systemone",
+                "api_key": "lsk_live_supersecret9876",
+                "model": "multilingual",
+                "timeout_seconds": 8,
+                "proxy": "http://127.0.0.1:7890",
+            },
+        }
+    )
+    await plugin._persist_game_settings(plugin._game_settings_config_patch(changes))
+    plugin._apply_game_settings_runtime()
+
+    assert plugin.game_provider_ids["turtle_soup"] == "deepseek_v3"
+    assert plugin.game_provider_ids["gomoku"] == ""
+    assert plugin.decision_client.adapter == "laya"
+    assert plugin.decision_client.active_adapter() == "laya"
+    assert plugin.decision_client.api_key == "lsk_live_supersecret9876"
+    assert plugin.decision_client.timeout_seconds == 8.0
+
+    # Snapshot masks key and NEVER exposes raw secret
+    snap1 = plugin._game_settings_snapshot()
+    assert snap1["decision"]["api_key_configured"] is True
+    assert snap1["decision"]["api_key_masked"] == "lsk****9876"
+    assert "lsk_live_supersecret9876" not in json.dumps(snap1, ensure_ascii=False)
+
+    # Saving decision with blank api_key preserves existing stored key!
+    changes2 = plugin._validated_game_settings(
+        {"decision": {"adapter": "jev", "api_key": "", "model": "jev-latest"}}
+    )
+    await plugin._persist_game_settings(plugin._game_settings_config_patch(changes2))
+    plugin._apply_game_settings_runtime()
+    assert plugin.decision_client.adapter == "jev"
+    assert plugin.decision_client.active_adapter() == "system_one"
+    assert plugin.decision_client.api_key == "lsk_live_supersecret9876"
+
+    # Explicit clear_api_key clears stored key, and switching to 'none' disables decision client
+    changes3 = plugin._validated_game_settings(
+        {"decision": {"adapter": "none", "clear_api_key": True}}
+    )
+    await plugin._persist_game_settings(plugin._game_settings_config_patch(changes3))
+    plugin._apply_game_settings_runtime()
+    assert plugin.decision_client.api_key == ""
+    assert plugin.decision_client.is_configured() is False
+
+    # Invalid decision URL / adapter / timeout are rejected atomically
+    for bad in (
+        {"decision": {"adapter": "unknown_engine"}},
+        {"decision": {"api_base": "javascript:alert(1)"}},
+        {"decision": {"timeout_seconds": 99}},
+        {"decision": {"proxy": "ftp://invalid"}},
+    ):
+        with pytest.raises(ValueError):
+            plugin._validated_game_settings(bad)

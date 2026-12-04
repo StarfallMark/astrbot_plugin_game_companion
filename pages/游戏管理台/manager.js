@@ -117,7 +117,12 @@
   let serverInfo = {};
   let enabledGames = {};
   let gameSettings = [];
+  let availableProviders = [];
+  let decisionSettings = null;
+  let decisionClearApiKey = false;
+  let decisionControlsBound = false;
   let savedSettingsSnapshot = {};
+  let savedDecisionSnapshot = null;
   let activeFilter = "all";
   let searchQuery = "";
   let activeSettingsFilter = "all";
@@ -1774,6 +1779,225 @@
     return state;
   }
 
+  function snapshotDecisionSettings() {
+    const adapterEl = document.getElementById("decisionAdapter");
+    if (!decisionSettings || !adapterEl) return null;
+    return {
+      adapter: String(adapterEl.value || "none"),
+      api_base: String(document.getElementById("decisionApiBase")?.value || "").trim(),
+      api_key: String(document.getElementById("decisionApiKey")?.value || "").trim(),
+      clear_api_key: Boolean(decisionClearApiKey),
+      model: String(document.getElementById("decisionModel")?.value || "").trim(),
+      provider_id: String(document.getElementById("decisionProviderId")?.value || "").trim(),
+      timeout_seconds: String(document.getElementById("decisionTimeout")?.value || "6").trim(),
+      proxy: String(document.getElementById("decisionProxy")?.value || "").trim(),
+    };
+  }
+
+  function decisionPresetByValue(value) {
+    const list = Array.isArray(decisionSettings?.presets) ? decisionSettings.presets : [];
+    const normalized = value === "system_one" ? "jev" : value;
+    return list.find((item) => item.value === normalized) || list[0] || null;
+  }
+
+  function refreshDecisionFormState() {
+    const card = document.getElementById("decisionSettingsCard");
+    if (!card || !decisionSettings) return;
+    const adapterEl = document.getElementById("decisionAdapter");
+    const adapter = String(adapterEl?.value || "none");
+    const preset = decisionPresetByValue(adapter);
+    const isNone = adapter === "none";
+    const showDirect = Boolean(preset?.direct);
+    const showAstrbot = Boolean(preset?.astrbot);
+
+    const detailGrid = document.getElementById("decisionDetailGrid");
+    const timeoutField = document.getElementById("decisionTimeoutField");
+    const apiBaseField = document.getElementById("decisionApiBaseField");
+    const modelField = document.getElementById("decisionModelField");
+    const apiKeyField = document.getElementById("decisionApiKeyField");
+    const proxyField = document.getElementById("decisionProxyField");
+    const providerIdField = document.getElementById("decisionProviderIdField");
+
+    if (detailGrid) detailGrid.hidden = isNone;
+    if (timeoutField) timeoutField.hidden = isNone;
+    if (apiBaseField) apiBaseField.hidden = !showDirect;
+    if (modelField) modelField.hidden = !showDirect;
+    if (apiKeyField) apiKeyField.hidden = !showDirect;
+    if (proxyField) proxyField.hidden = !showDirect;
+    if (providerIdField) providerIdField.hidden = !showAstrbot;
+
+    const apiBaseInput = document.getElementById("decisionApiBase");
+    const modelInput = document.getElementById("decisionModel");
+    if (apiBaseInput) {
+      apiBaseInput.placeholder = preset?.default_url
+        ? `默认：${preset.default_url}`
+        : "留空使用默认官方接口地址";
+    }
+    if (modelInput) {
+      modelInput.placeholder = preset?.default_model
+        ? `默认：${preset.default_model}`
+        : "留空使用默认模型名";
+    }
+
+    const keyStatus = document.getElementById("decisionKeyStatus");
+    const clearBtn = document.getElementById("decisionKeyClear");
+    const keyInput = document.getElementById("decisionApiKey");
+    const typedKey = String(keyInput?.value || "").trim();
+    const hasSavedKey = Boolean(decisionSettings.api_key_configured);
+
+    if (keyStatus) {
+      keyStatus.classList.remove("is-ok", "is-warn");
+      if (typedKey) {
+        keyStatus.textContent = "已输入新密钥（保存后生效）";
+        keyStatus.classList.add("is-ok");
+      } else if (decisionClearApiKey && hasSavedKey) {
+        keyStatus.textContent = "待清除已保存密钥";
+        keyStatus.classList.add("is-warn");
+      } else if (hasSavedKey) {
+        keyStatus.textContent = `已保存：${decisionSettings.api_key_masked || "****"}（留空保持不变）`;
+        keyStatus.classList.add("is-ok");
+      } else {
+        keyStatus.textContent = "未配置";
+      }
+    }
+    if (clearBtn) {
+      clearBtn.hidden = !hasSavedKey;
+      const labelSpan = clearBtn.querySelector("span");
+      if (labelSpan) labelSpan.textContent = decisionClearApiKey ? "撤销清除" : "清除密钥";
+      clearBtn.classList.toggle("is-armed", decisionClearApiKey);
+    }
+
+    const statusBadge = document.getElementById("decisionStatusBadge");
+    if (statusBadge) {
+      statusBadge.classList.remove("is-active", "is-warn");
+      const hasEffectiveKey = Boolean(typedKey || (hasSavedKey && !decisionClearApiKey));
+      const hasBase = Boolean(String(apiBaseInput?.value || "").trim());
+      if (isNone) {
+        statusBadge.textContent = "当前：无（回退对话主模型）";
+      } else if (adapter === "astrbot") {
+        if (decisionSettings.astrbot_native_supported) {
+          statusBadge.textContent = "AstrBot 原生决策模式";
+          statusBadge.classList.add("is-active");
+        } else {
+          statusBadge.textContent = "当前 AstrBot 未内置决策服务 · 建议改选直连";
+          statusBadge.classList.add("is-warn");
+        }
+      } else if (showDirect && (hasEffectiveKey || hasBase)) {
+        const nameMap = {
+          laya: "Laya 直连",
+          jev: "Jev 直连",
+          system_one: "Jev 直连",
+          gemini_decision: "Gemini Decisions",
+          auto: "自动兼容",
+        };
+        statusBadge.textContent = `已就绪 · ${nameMap[adapter] || adapter}`;
+        statusBadge.classList.add("is-active");
+      } else if (adapter === "auto" && decisionSettings.astrbot_native_supported) {
+        statusBadge.textContent = "已就绪 · AstrBot 原生优先";
+        statusBadge.classList.add("is-active");
+      } else {
+        statusBadge.textContent = "待填写 API Key 或本地 API 地址";
+        statusBadge.classList.add("is-warn");
+      }
+    }
+
+    const compatNote = document.getElementById("decisionCompatNote");
+    if (compatNote) {
+      if (!decisionSettings.astrbot_native_supported) {
+        compatNote.hidden = false;
+        compatNote.textContent =
+          "提示：当前 AstrBot 版本未内置决策模型服务，可直接在下方选择 Laya / Jev / gemini-decision-1 并填入 API 地址与密钥，保存即用。";
+      } else {
+        compatNote.hidden = true;
+      }
+    }
+  }
+
+  function bindDecisionControlsOnce() {
+    if (decisionControlsBound) return;
+    decisionControlsBound = true;
+
+    const card = document.getElementById("decisionSettingsCard");
+    if (!card) return;
+    card.querySelectorAll("[data-decision]").forEach((el) => {
+      const onChange = () => {
+        if (el.id === "decisionApiKey" && String(el.value || "").trim()) {
+          decisionClearApiKey = false;
+        }
+        refreshDecisionFormState();
+        updateSettingsDirtyState();
+      };
+      el.addEventListener("input", onChange);
+      el.addEventListener("change", onChange);
+    });
+
+    const revealBtn = document.getElementById("decisionKeyReveal");
+    const keyInput = document.getElementById("decisionApiKey");
+    if (revealBtn && keyInput) {
+      revealBtn.addEventListener("click", () => {
+        const nextType = keyInput.type === "password" ? "text" : "password";
+        keyInput.type = nextType;
+        revealBtn.innerHTML = `<i data-lucide="${nextType === "password" ? "eye" : "eye-off"}"></i>`;
+        icons();
+      });
+    }
+
+    const clearBtn = document.getElementById("decisionKeyClear");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => {
+        decisionClearApiKey = !decisionClearApiKey;
+        if (decisionClearApiKey && keyInput) keyInput.value = "";
+        refreshDecisionFormState();
+        updateSettingsDirtyState();
+      });
+    }
+  }
+
+  function renderDecisionSettings(decision) {
+    const card = document.getElementById("decisionSettingsCard");
+    if (!card) return;
+    decisionSettings = decision && typeof decision === "object" ? decision : null;
+    decisionClearApiKey = false;
+    if (!decisionSettings) {
+      card.hidden = true;
+      savedDecisionSnapshot = null;
+      return;
+    }
+    card.hidden = false;
+    bindDecisionControlsOnce();
+
+    const adapterEl = document.getElementById("decisionAdapter");
+    if (adapterEl) {
+      adapterEl.replaceChildren();
+      const presets = Array.isArray(decisionSettings.presets) ? decisionSettings.presets : [];
+      const currentAdapter = decisionSettings.adapter === "system_one"
+        ? "jev"
+        : String(decisionSettings.adapter || "none");
+      presets.forEach((preset) => {
+        const opt = document.createElement("option");
+        opt.value = preset.value;
+        opt.textContent = preset.label;
+        opt.selected = preset.value === currentAdapter;
+        adapterEl.appendChild(opt);
+      });
+    }
+    const setVal = (id, val) => {
+      const node = document.getElementById(id);
+      if (node) node.value = val ?? "";
+    };
+    setVal("decisionApiBase", decisionSettings.api_base || "");
+    setVal("decisionModel", decisionSettings.model || "");
+    setVal("decisionApiKey", "");
+    const keyInput = document.getElementById("decisionApiKey");
+    if (keyInput) keyInput.type = "password";
+    setVal("decisionTimeout", String(decisionSettings.timeout_seconds ?? 6));
+    setVal("decisionProxy", decisionSettings.proxy || "");
+    setVal("decisionProviderId", decisionSettings.provider_id || "");
+
+    refreshDecisionFormState();
+    savedDecisionSnapshot = snapshotDecisionSettings();
+  }
+
   function updateSettingsDirtyState() {
     const current = snapshotCurrentSettings();
     let totalDirty = 0;
@@ -1794,8 +2018,29 @@
         card.classList.toggle("is-dirty", cardDirtyCount > 0);
         const note = card.querySelector(".card-dirty-note");
         if (note) note.textContent = cardDirtyCount > 0 ? `${cardDirtyCount} 项未保存` : "";
+        const modelTag = card.querySelector(".game-model-tag");
+        if (modelTag) {
+          const pid = String(values.provider_id || "").trim();
+          modelTag.hidden = !pid;
+          modelTag.textContent = pid ? `✦ ${pid}` : "";
+        }
       }
     });
+
+    const currDec = snapshotDecisionSettings();
+    let decDirty = 0;
+    if (currDec && savedDecisionSnapshot) {
+      Object.entries(currDec).forEach(([key, val]) => {
+        if (savedDecisionSnapshot[key] !== val) decDirty += 1;
+      });
+      totalDirty += decDirty;
+    }
+    const decCard = document.getElementById("decisionSettingsCard");
+    if (decCard) {
+      decCard.classList.toggle("is-dirty", decDirty > 0);
+      const decNote = document.getElementById("decisionDirtyNote");
+      if (decNote) decNote.textContent = decDirty > 0 ? `${decDirty} 项未保存` : "";
+    }
 
     const summary = document.getElementById("settingsEnabledSummary");
     if (summary && totalGames) summary.textContent = `已开放 ${enabledCount} / ${totalGames}`;
@@ -1830,6 +2075,34 @@
       track.className = "switch-track";
       wrapper.classList.add("inline-switch");
       wrapper.append(input, track);
+    } else if (field.type === "provider") {
+      input = document.createElement("select");
+      const currentVal = String(field.value || "").trim();
+      const noneOpt = document.createElement("option");
+      noneOpt.value = "";
+      noneOpt.textContent = "无（默认回退对话主模型）";
+      noneOpt.selected = !currentVal;
+      input.appendChild(noneOpt);
+
+      let matched = !currentVal;
+      availableProviders.forEach((prov) => {
+        const node = document.createElement("option");
+        node.value = prov.id;
+        node.textContent = prov.label || prov.id;
+        if (prov.id === currentVal) {
+          node.selected = true;
+          matched = true;
+        }
+        input.appendChild(node);
+      });
+      if (!matched && currentVal) {
+        const missingOpt = document.createElement("option");
+        missingOpt.value = currentVal;
+        missingOpt.textContent = `已配置（当前未加载）：${currentVal}`;
+        missingOpt.selected = true;
+        input.appendChild(missingOpt);
+      }
+      wrapper.appendChild(input);
     } else if (field.type === "select") {
       input = document.createElement("select");
       (field.options || []).forEach((option) => {
@@ -1871,6 +2144,9 @@
 
   function renderSettings(data, { animate = false } = {}) {
     gameSettings = Array.isArray(data.games) ? data.games : [];
+    availableProviders = Array.isArray(data.available_providers) ? data.available_providers : [];
+    renderDecisionSettings(data.decision || null);
+
     const grid = document.getElementById("gameSettingsGrid");
     grid.replaceChildren();
 
@@ -1892,9 +2168,14 @@
       const identity = document.createElement("div");
       const titleRow = document.createElement("div");
       titleRow.className = "game-setting-title-row";
+      const providerField = (game.fields || []).find((f) => f.key === "provider_id");
+      const currentPid = String(providerField?.value || "").trim();
+      const modelTag = createText("span", currentPid ? `✦ ${currentPid}` : "", "game-model-tag");
+      modelTag.hidden = !currentPid;
       titleRow.append(
         createText("h3", game.label),
         createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
+        modelTag,
       );
       identity.append(titleRow);
       identity.append(createText("p", game.description));
@@ -2064,7 +2345,29 @@
       }
       games[gameType][input.dataset.setting] = value;
     });
-    return { games };
+    const payload = { games };
+    const dec = snapshotDecisionSettings();
+    if (dec) {
+      const timeoutEl = document.getElementById("decisionTimeout");
+      if (timeoutEl && !timeoutEl.closest("[hidden]") && !timeoutEl.reportValidity()) {
+        throw new Error("请修正决策模型超时时间（2–30 秒）");
+      }
+      const decisionPayload = {
+        adapter: dec.adapter,
+        api_base: dec.api_base,
+        model: dec.model,
+        provider_id: dec.provider_id,
+        timeout_seconds: Number(dec.timeout_seconds || 6),
+        proxy: dec.proxy,
+      };
+      if (dec.clear_api_key) {
+        decisionPayload.clear_api_key = true;
+      } else if (dec.api_key) {
+        decisionPayload.api_key = dec.api_key;
+      }
+      payload.decision = decisionPayload;
+    }
+    return payload;
   }
 
   async function loadSettings({ animate = false } = {}) {

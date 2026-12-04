@@ -27,12 +27,16 @@ except ImportError:  # pragma: no cover - AstrBot <4.29 compatibility
     _AstrDecisionChoiceQuestion = None  # type: ignore[assignment]
     _AstrDecisionScoreQuestion = None  # type: ignore[assignment]
 
-DecisionAdapter = Literal["auto", "astrbot", "gemini_decision", "system_one"]
+DecisionAdapter = Literal[
+    "none", "laya", "jev", "gemini_decision", "system_one", "astrbot", "auto"
+]
 DecisionKind = Literal["noul", "choice", "score"]
 
 VALID_ADAPTERS: frozenset[str] = frozenset(
-    {"auto", "astrbot", "gemini_decision", "system_one"}
+    {"none", "laya", "jev", "gemini_decision", "system_one", "astrbot", "auto"}
 )
+DEFAULT_LAYA_URL = "https://api.laya.studio/v1/systemone"
+DEFAULT_LAYA_MODEL = "multilingual"
 DEFAULT_GEMINI_DECISIONS_URL = (
     "https://generativelanguage.googleapis.com/v1beta/decisions"
 )
@@ -114,10 +118,24 @@ def _is_safe_wire_key(key: str) -> bool:
 
 
 def _normalize_adapter(value: Any) -> DecisionAdapter:
-    raw = str(value or "auto").strip().lower()
+    raw = str(value or "none").strip().lower()
     if raw in VALID_ADAPTERS:
         return raw  # type: ignore[return-value]
-    return "auto"
+    return "none"
+
+
+def _resolve_laya_url(api_base: str) -> str:
+    raw = str(api_base or "").strip()
+    if not raw:
+        return DEFAULT_LAYA_URL
+    parsed = urlsplit(raw)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise DecisionUnavailableError("Laya Decision API 地址无效")
+    exact = raw.endswith("/")
+    cleaned = raw.rstrip("/")
+    if exact or cleaned.endswith(("/systemone", "/decide", "/predict", "/decisions")):
+        return cleaned
+    return f"{cleaned}/systemone"
 
 
 def _resolve_gemini_url(api_base: str) -> str:
@@ -500,6 +518,11 @@ class DecisionClient:
             f"timeout_seconds={self.timeout_seconds!r})"
         )
 
+    def has_astrbot_native_service(self) -> bool:
+        """Return True if the host AstrBot exposes context.decision.ask (>=4.29)."""
+        service = getattr(self.context, "decision", None)
+        return service is not None and callable(getattr(service, "ask", None))
+
     def _has_astrbot_native_provider(self) -> bool:
         service = getattr(self.context, "decision", None)
         if service is None or not callable(getattr(service, "ask", None)):
@@ -522,10 +545,16 @@ class DecisionClient:
             )
         return True
 
-    def _detect_direct_adapter(self) -> Literal["gemini_decision", "system_one", ""]:
+    def _detect_direct_adapter(
+        self,
+    ) -> Literal["laya", "gemini_decision", "system_one", ""]:
+        if self.adapter == "none":
+            return ""
+        if self.adapter == "laya":
+            return "laya" if (self.api_key or self.api_base) else ""
         if self.adapter == "gemini_decision":
             return "gemini_decision" if (self.api_key or self.api_base) else ""
-        if self.adapter == "system_one":
+        if self.adapter in {"jev", "system_one"}:
             return "system_one" if (self.api_key or self.api_base) else ""
         if self.adapter != "auto":
             return ""
@@ -534,6 +563,12 @@ class DecisionClient:
 
         lower_model = self.model.lower()
         lower_base = self.api_base.lower()
+        if (
+            "laya" in lower_base
+            or "laya" in lower_model
+            or self.api_key.startswith("lsk_")
+        ):
+            return "laya"
         if (
             lower_model.startswith("gemini")
             or "generativelanguage.googleapis.com" in lower_base
@@ -548,13 +583,11 @@ class DecisionClient:
 
     def active_adapter(self) -> str:
         """Return the highest-priority configured adapter name, or empty string."""
-        if not self.enabled:
+        if not self.enabled or self.adapter == "none":
             return ""
         if self.adapter == "astrbot":
             return "astrbot" if self._has_astrbot_native_provider() else ""
-        if self.adapter == "gemini_decision":
-            return self._detect_direct_adapter()
-        if self.adapter == "system_one":
+        if self.adapter in {"laya", "jev", "gemini_decision", "system_one"}:
             return self._detect_direct_adapter()
         # auto: native AstrBot first, then direct REST
         if self._has_astrbot_native_provider():
@@ -572,17 +605,20 @@ class DecisionClient:
     ) -> dict[str, NormalizedDecisionAnswer]:
         """Evaluate multiple decision heads in a single request."""
         prepared = _prepare_questions(questions)
-        if not self.enabled:
-            raise DecisionUnavailableError("决策模型已禁用")
+        if not self.enabled or self.adapter == "none":
+            raise DecisionUnavailableError("决策模型已禁用或设为无")
 
-        backends: list[Literal["astrbot", "gemini_decision", "system_one"]] = []
+        backends: list[Literal["astrbot", "laya", "gemini_decision", "system_one"]] = []
         if self.adapter == "astrbot":
             if self._has_astrbot_native_provider():
                 backends.append("astrbot")
+        elif self.adapter == "laya":
+            if self._detect_direct_adapter() == "laya":
+                backends.append("laya")
         elif self.adapter == "gemini_decision":
             if self._detect_direct_adapter() == "gemini_decision":
                 backends.append("gemini_decision")
-        elif self.adapter == "system_one":
+        elif self.adapter in {"jev", "system_one"}:
             if self._detect_direct_adapter() == "system_one":
                 backends.append("system_one")
         else:  # auto
@@ -600,6 +636,8 @@ class DecisionClient:
             try:
                 if backend == "astrbot":
                     return await self._ask_astrbot(prepared, state)
+                if backend == "laya":
+                    return await self._ask_laya_direct(prepared, state)
                 if backend == "gemini_decision":
                     return await self._ask_gemini_direct(prepared, state)
                 return await self._ask_system_one_direct(prepared, state)
@@ -782,6 +820,28 @@ class DecisionClient:
             label="Gemini Decisions API",
         )
         return self._parse_rest_body(prepared, body, label="Gemini Decisions API")
+
+    async def _ask_laya_direct(
+        self,
+        prepared: Mapping[str, _PreparedQuestion],
+        state: Any,
+    ) -> dict[str, NormalizedDecisionAnswer]:
+        url = _resolve_laya_url(self.api_base)
+        headers: dict[str, str] = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        payload = {
+            "model": self.model or DEFAULT_LAYA_MODEL,
+            "state": _serialize_state_for_system_one(state),
+            "questions": self._build_wire_questions(prepared),
+        }
+        body = await self._post_json(
+            url,
+            headers=headers,
+            payload=payload,
+            label="Laya Decision API",
+        )
+        return self._parse_rest_body(prepared, body, label="Laya Decision API")
 
     async def _ask_system_one_direct(
         self,

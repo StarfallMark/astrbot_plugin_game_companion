@@ -218,6 +218,13 @@
         "description": "启用五子棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -230,6 +237,13 @@
         "description": "启用中国象棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "engine_path": {
         "description": "Pikafish 可执行文件路径",
@@ -264,6 +278,13 @@
         "description": "启用井字棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -275,6 +296,13 @@
         "description": "启用黑白棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -288,6 +316,13 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "max_hints": {
         "description": "每题最多提示次数",
         "type": "int",
@@ -298,8 +333,16 @@
         "description": "题目内容等级",
         "type": "string",
         "default": "normal",
-        "options": ["all_ages", "normal", "unrestricted"],
-        "labels": ["全年龄", "普通", "不限制"],
+        "options": [
+          "all_ages",
+          "normal",
+          "unrestricted"
+        ],
+        "labels": [
+          "全年龄",
+          "普通",
+          "不限制"
+        ],
         "hint": "all_ages 为全年龄，normal 为普通悬疑，unrestricted 允许更沉重题材但仍遵守安全限制。"
       },
       "max_players": {
@@ -319,6 +362,13 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "target_score": {
         "description": "获胜目标分数",
         "type": "int",
@@ -336,6 +386,13 @@
         "description": "启用你画我猜",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "vision_provider_id": {
         "description": "视觉模型 Provider",
@@ -368,6 +425,13 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "max_players": {
         "description": "最大玩家席",
         "type": "int",
@@ -385,6 +449,13 @@
         "description": "启用大话骰",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "starting_dice": {
         "description": "每人初始骰子数",
@@ -409,6 +480,13 @@
         "description": "启用海战棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -421,6 +499,13 @@
         "description": "启用四子棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -433,6 +518,13 @@
         "description": "启用珠玑妙算",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -445,6 +537,13 @@
         "description": "启用 20 问",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "max_questions": {
         "description": "每局最大提问数",
@@ -470,6 +569,13 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "starting_hp": {
         "description": "双方初始生命值",
         "type": "int",
@@ -488,6 +594,13 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "planes_per_side": {
         "description": "每方飞机数量",
         "type": "int",
@@ -505,6 +618,13 @@
         "description": "启用骗子酒馆",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -517,6 +637,13 @@
         "description": "启用抽鬼牌",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -529,6 +656,13 @@
         "description": "启用自定义冒险棋",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "allow_group_custom_edit": {
         "description": "允许群聊编辑或导入自定义棋盘",
@@ -548,19 +682,41 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "default_tier": {
         "description": "默认题库档位",
         "type": "string",
         "default": "chill",
-        "options": ["chill", "fun", "sweet", "custom"],
-        "labels": ["轻松破冰", "趣味脑洞", "轻甜心动", "纯自定义"],
+        "options": [
+          "chill",
+          "fun",
+          "sweet",
+          "custom"
+        ],
+        "labels": [
+          "轻松破冰",
+          "趣味脑洞",
+          "轻甜心动",
+          "纯自定义"
+        ],
         "hint": "内置档位均保持健康清新；更个性化玩法可在网页使用本地自定义卡组。"
       },
       "group_max_tier": {
         "description": "群聊允许的最高题库档位",
         "type": "string",
         "default": "fun",
-        "options": ["chill", "fun", "sweet", "custom"],
+        "options": [
+          "chill",
+          "fun",
+          "sweet",
+          "custom"
+        ],
         "labels": [
           "仅轻松破冰（chill）",
           "最高趣味脑洞（chill / fun，群聊推荐）",
@@ -580,6 +736,13 @@
         "description": "启用烟花协奏",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -592,6 +755,13 @@
         "description": "启用双人拆弹",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "time_limit_seconds": {
         "description": "拆弹倒计时（秒）",
@@ -610,6 +780,13 @@
         "description": "启用秘境共斗",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -622,6 +799,13 @@
         "description": "启用协力扫雷",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -634,6 +818,13 @@
         "description": "启用双人代号",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "max_turns": {
         "description": "最大协作回合数",
@@ -653,6 +844,13 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "max_level": {
         "description": "通关目标层级",
         "type": "int",
@@ -670,6 +868,13 @@
         "description": "启用星镜折射",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -682,6 +887,13 @@
         "description": "启用琉璃花窗",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -694,6 +906,13 @@
         "description": "启用量子链爆",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -706,6 +925,13 @@
         "description": "启用星河航道",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -719,12 +945,29 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "default_board": {
         "description": "默认星辉星图",
         "type": "string",
         "default": "random",
-        "options": ["random", "star_sanctuary", "jade_rings", "neon_galaxy"],
-        "labels": ["随机星图", "星穹圣殿", "翠影双环", "霓虹银河"],
+        "options": [
+          "random",
+          "star_sanctuary",
+          "jade_rings",
+          "neon_galaxy"
+        ],
+        "labels": [
+          "随机星图",
+          "星穹圣殿",
+          "翠影双环",
+          "霓虹银河"
+        ],
         "hint": "random 为每局随机抽取星座星图；玩家也可在开局前自行点选星图。"
       },
       "shots_per_side": {
@@ -736,64 +979,73 @@
     }
   },
   "decision": {
-    "description": "决策模型加速（Jev / gemini-decision-1）",
+    "description": "决策模型加速（Laya / Jev / gemini-decision-1）",
     "type": "object",
-    "hint": "可选将海龟汤问答裁判、20问裁判、难度选择、悔棋/再来一局判定与意图分类卸载至超轻量决策模型（0 主模型输出 Token）；未配置决策提供商或密钥时自动无感回退主大语言模型。",
+    "hint": "默认选择「无」（回退对话主模型）。支持在任意 AstrBot 版本中直接填入 Laya、Jev 或 gemini-decision-1 的 API 地址与密钥，将海龟汤/20问裁判、难度选择、悔棋与意图分类卸载至超轻量决策模型；超时或异常时自动无感回退主模型。",
     "items": {
-      "enabled": {
-        "description": "启用决策模型卸载",
-        "type": "bool",
-        "default": true,
-        "hint": "开启后在检测到可用决策提供商或直连密钥时自动加速结构化判定；未配置时自动静默回退主模型。"
-      },
       "adapter": {
-        "description": "决策模型接入方式",
+        "description": "决策模型类型",
         "type": "string",
-        "default": "auto",
-        "options": ["auto", "astrbot", "gemini_decision", "system_one"],
-        "labels": [
-          "自动（优先 AstrBot 决策提供商）",
-          "仅 AstrBot 决策提供商",
-          "直连 Gemini Decisions (gemini-decision-1)",
-          "直连 Jev / System One"
+        "default": "none",
+        "options": [
+          "none",
+          "laya",
+          "jev",
+          "gemini_decision",
+          "astrbot",
+          "auto"
         ],
-        "hint": "auto 优先使用 AstrBot 4.29+ 原生决策提供商，未配置时再尝试下方直连密钥。"
-      },
-      "provider_id": {
-        "description": "AstrBot 决策提供商 ID",
-        "type": "string",
-        "default": "",
-        "hint": "可选；留空使用 AstrBot 默认决策提供商（支持 Jev 与 Gemini Decision）。"
+        "labels": [
+          "无（默认，回退对话主模型）",
+          "Laya 直连（laya.studio / 本地自托管）",
+          "Jev 直连（System One / jev-latest）",
+          "Gemini Decisions 直连（gemini-decision-1）",
+          "AstrBot 4.29+ 原生决策提供商",
+          "自动兼容（优先 AstrBot 原生，其次直连密钥）"
+        ],
+        "hint": "默认为「无」。普通 AstrBot 版本直接选 Laya / Jev / Gemini 并在下方填写 API 地址与密钥即可生效，无需升级高版本 AstrBot。"
       },
       "api_base": {
-        "description": "直连 API 地址",
+        "description": "决策模型 API 地址",
         "type": "string",
         "default": "",
-        "hint": "可选；留空时 Gemini Decision 默认 https://generativelanguage.googleapis.com/v1beta/decisions，Jev 默认 https://api.typesafe.ai/v1/systemone。"
+        "hint": "可选；留空使用对应默认地址（Laya: https://api.laya.studio/v1/systemone，Jev: https://api.typesafe.ai/v1/systemone，Gemini: https://generativelanguage.googleapis.com/v1beta/decisions）；本地自托管 Laya 可填 http://127.0.0.1:8000/v1/systemone。"
       },
       "api_key": {
-        "description": "直连 API 密钥",
+        "description": "决策模型 API Key",
         "type": "string",
         "default": "",
-        "hint": "可选；仅本地请求使用，绝不会暴露到房间状态、管理台或日志中。"
+        "hint": "直连 Laya / Jev / Gemini Decisions 时填入对应密钥（本地无鉴权自托管 Laya 可留空）；密钥仅用于本地请求，绝不会明文暴露到房间、管理台或日志。"
       },
       "model": {
-        "description": "直连模型名称",
+        "description": "决策模型名称",
         "type": "string",
         "default": "",
-        "hint": "可选；留空时 Gemini Decision 默认 gemini-decision-1，Jev 默认 jev-latest。"
+        "hint": "可选；留空使用对应默认模型（Laya: multilingual，Jev: jev-latest，Gemini: gemini-decision-1）。"
       },
       "timeout_seconds": {
         "description": "请求超时时间（秒）",
         "type": "int",
         "default": 6,
-        "hint": "范围 2-30；超时将自动无感回退至主大语言模型。"
+        "hint": "范围 2-30；超时将自动无感回退至当前游戏模型或对话主模型。"
       },
       "proxy": {
         "description": "直连 HTTP 代理",
         "type": "string",
         "default": "",
         "hint": "可选；留空时继承系统 HTTPS_PROXY / HTTP_PROXY 环境变量。"
+      },
+      "provider_id": {
+        "description": "AstrBot 决策提供商 ID（仅高版本原生模式）",
+        "type": "string",
+        "default": "",
+        "hint": "仅当上方选择「AstrBot 4.29+ 原生决策提供商」或「自动兼容」时使用；留空使用 AstrBot 默认决策提供商。"
+      },
+      "enabled": {
+        "description": "启用决策模型开关（兼容旧配置）",
+        "type": "bool",
+        "default": true,
+        "hint": "保持开启即可；是否真正启用由上方「决策模型类型」是否为「无」控制。"
       }
     }
   },
@@ -850,20 +1102,39 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "default_preset": {
         "description": "默认局型板子",
         "type": "string",
         "default": "6p_fast",
-        "options": ["6p_fast", "9p_std"],
-        "labels": ["6人极速局（2狼预女2民）", "9人标准局（3狼预女猎3民）"],
+        "options": [
+          "6p_fast",
+          "9p_std"
+        ],
+        "labels": [
+          "6人极速局（2狼预女2民）",
+          "9人标准局（3狼预女猎3民）"
+        ],
         "hint": "派对大厅默认板子；玩家开局前仍可自由切换人数与板子。"
       },
       "ai_speech_mode": {
         "description": "AI 白天发言模式",
         "type": "string",
         "default": "llm",
-        "options": ["llm", "rule"],
-        "labels": ["轻量 LLM 自然发言", "纯规则 0-Token 发言"],
+        "options": [
+          "llm",
+          "rule"
+        ],
+        "labels": [
+          "轻量 LLM 自然发言",
+          "纯规则 0-Token 发言"
+        ],
         "hint": "llm 模式每轮仅聚合调用 1 次模型并自动兜底；rule 模式全程 0 Token。"
       }
     }
@@ -877,6 +1148,13 @@
         "description": "启用阿瓦隆",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -890,12 +1168,25 @@
         "type": "bool",
         "default": true
       },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
+      },
       "ai_speech_mode": {
         "description": "AI 线索发言模式",
         "type": "string",
         "default": "llm",
-        "options": ["llm", "rule"],
-        "labels": ["轻量 LLM 自然发言", "纯规则 0-Token 发言"],
+        "options": [
+          "llm",
+          "rule"
+        ],
+        "labels": [
+          "轻量 LLM 自然发言",
+          "纯规则 0-Token 发言"
+        ],
         "hint": "llm 模式每轮仅聚合调用 1 次模型并自动兜底；rule 模式全程 0 Token。"
       }
     }
@@ -909,6 +1200,13 @@
         "description": "启用霓虹UNO",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "stack_draw": {
         "description": "允许 +2 / +4 叠加罚抽",
@@ -927,6 +1225,13 @@
         "description": "启用灵魂画手传声筒",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       }
     }
   },
@@ -939,6 +1244,13 @@
         "description": "启用星曜德州扑克",
         "type": "bool",
         "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。选「无」或留空时默认回退当前会话对话主模型；配置后本游戏的对局与房间回复优先使用该模型。"
       },
       "starting_chips": {
         "description": "默认初始筹码",
