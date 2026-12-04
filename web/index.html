@@ -211,6 +211,9 @@
           </button>
         </div>
         <div class="topbar-tools">
+          <button id="guideButton" class="tool-pill-btn" type="button" title="查看当前游戏玩法介绍与规则" aria-label="当前游戏玩法介绍">
+            <i data-lucide="book-open"></i><span>玩法</span>
+          </button>
           <button id="replaySkyBtn" class="tool-pill-btn" type="button" title="重播观星台开屏与当前游戏星座" aria-label="重播观星台开屏">
             <i data-lucide="telescope"></i><span>观星</span>
           </button>
@@ -3310,6 +3313,24 @@
         </button>
       </header>
       <div id="profileBody" class="profile-body"></div>
+    </div>
+  </dialog>
+
+  <dialog id="gameGuideDialog" class="gc-modal guide-modal" aria-label="游戏玩法介绍">
+    <div class="gc-modal-box guide-modal-box">
+      <header class="gc-modal-header">
+        <div>
+          <span id="guideModalKicker" class="label">星穹手卷 · 玩法指南</span>
+          <h2 id="guideModalTitle">游戏玩法介绍</h2>
+        </div>
+        <button id="guideClose" class="tool-icon-btn" type="button" title="关闭" aria-label="关闭玩法介绍">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+      <div id="guideBody" class="guide-body"></div>
+      <footer class="gc-modal-footer guide-footer">
+        <button id="guideDoneBtn" class="primary-action" type="button">我知道了，开始对局</button>
+      </footer>
     </div>
   </dialog>
 

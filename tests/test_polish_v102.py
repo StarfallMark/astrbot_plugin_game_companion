@@ -660,11 +660,14 @@ def test_starlight_observatory_ui_assets_and_36_constellations() -> None:
     assert 'id="starlightSkyCanvas"' in index_html
     assert 'id="slActObservatory"' in index_html
     assert 'id="replaySkyBtn"' in index_html
+    assert 'id="guideButton"' in index_html
+    assert 'id="gameGuideDialog"' in index_html
     assert "backdrop-filter: none !important;" in sl_css
 
-    # Every single one of the 36 supported games has its own constellation entry
+    # Every single one of the 36 supported games has its own constellation and gameplay guide
     for game_type in SUPPORTED_GAMES:
         assert f"{game_type}: C(" in sky_js, f"Missing constellation for {game_type}"
+        assert f"{game_type}: G(" in sky_js, f"Missing gameplay guide for {game_type}"
 
     # All 6 living celestial body renderers exist
     for body_fn in (

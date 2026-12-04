@@ -744,14 +744,20 @@ body[data-sky-act="3"] .sl-obs-foreground {
 }
 
 @media (max-width: 560px) {
+  .conn-pill {
+    padding: 4px 7px !important;
+    font-size: 11px !important;
+    gap: 5px !important;
+  }
   .topbar-tools {
-    gap: 4px;
+    gap: 3px;
     flex-shrink: 0;
   }
+  .tool-icon-btn,
   .tool-pill-btn {
-    width: 32px;
-    height: 32px;
-    min-width: 32px;
+    width: 29px !important;
+    height: 29px !important;
+    min-width: 29px;
     padding: 0 !important;
     justify-content: center;
     white-space: nowrap;
@@ -762,8 +768,175 @@ body[data-sky-act="3"] .sl-obs-foreground {
   .room-code-btn {
     white-space: nowrap;
     flex-shrink: 0;
-    padding: 3px 7px !important;
+    padding: 3px 6px !important;
+    font-size: 11px !important;
   }
+}
+
+/* ==========================================================================
+   GAME PLAY GUIDE MODAL (36-Game Starlight Atlas Manual)
+   ========================================================================== */
+
+.gc-modal {
+  border-radius: 3px !important;
+  border: 1px solid var(--sl-brass) !important;
+  background: var(--gc-surface-strong) !important;
+  box-shadow: var(--gc-shadow-stage) !important;
+}
+
+.gc-modal::backdrop {
+  background: rgba(3, 6, 16, 0.74) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.gc-modal.guide-modal {
+  width: min(640px, calc(100% - 28px));
+}
+
+.guide-modal-box {
+  width: 100%;
+  max-height: min(84vh, 760px);
+  display: flex;
+  flex-direction: column;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.guide-body {
+  padding: 18px 22px 12px;
+  overflow-y: auto;
+  display: grid;
+  gap: 14px;
+}
+
+.guide-hero {
+  padding: 13px 16px;
+  border: 1px solid var(--gc-gold-border);
+  border-radius: 3px;
+  background: linear-gradient(120deg, rgba(207, 169, 98, 0.11) 0%, rgba(12, 19, 38, 0.72) 78%);
+  display: grid;
+  gap: 8px;
+}
+
+[data-theme="light"] .guide-hero {
+  background: linear-gradient(120deg, rgba(156, 113, 36, 0.11) 0%, rgba(250, 246, 237, 0.96) 78%);
+}
+
+.guide-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guide-tag {
+  font-family: var(--gc-font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  padding: 2px 8px;
+  border: 1px solid var(--gc-border);
+  border-radius: 2px;
+  color: var(--gc-accent-text);
+  background: var(--gc-surface-soft);
+}
+
+.guide-tag.is-gold {
+  border-color: var(--gc-gold-border);
+  color: var(--gc-gold);
+  background: var(--gc-gold-soft);
+}
+
+.guide-goal-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--gc-text);
+}
+
+.guide-section {
+  padding: 13px 16px;
+  border: 1px solid var(--gc-border);
+  border-radius: 3px;
+  background: var(--gc-surface);
+  display: grid;
+  gap: 9px;
+}
+
+.guide-section-title {
+  margin: 0;
+  font-family: var(--gc-font-serif);
+  font-size: 13.5px;
+  letter-spacing: 0.1em;
+  color: var(--gc-gold);
+}
+
+.guide-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.guide-steps li {
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  gap: 10px;
+  align-items: start;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--gc-text-secondary);
+}
+
+.guide-step-num {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--gc-gold-border);
+  border-radius: 2px;
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+  font-family: var(--gc-font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.guide-tips {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 7px;
+}
+
+.guide-tips li {
+  position: relative;
+  padding-left: 16px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--gc-text-secondary);
+}
+
+.guide-tips li::before {
+  content: "✦";
+  position: absolute;
+  left: 0;
+  top: 1px;
+  font-size: 10px;
+  color: var(--sl-brass);
+}
+
+.guide-footer {
+  display: flex !important;
+  padding: 12px 22px 16px;
+  border-top: 1px solid var(--gc-border);
+  justify-content: flex-end;
+}
+
+.guide-footer .primary-action {
+  padding: 8px 22px;
+  font-size: 13.5px;
 }
 
 /* Unify ALL 36 game stages, side panels & modals with Starlight Brass palette */
@@ -789,9 +962,7 @@ body[data-sky-act="3"] .sl-obs-foreground {
 
 .gc-modal-box {
   border-radius: 3px !important;
-  border: 1px solid var(--sl-brass) !important;
   background: var(--gc-surface-strong) !important;
-  box-shadow: var(--gc-shadow-stage) !important;
 }
 
 .milestone-banner,

@@ -851,6 +851,615 @@
   };
 
   // -------------------------------------------------------------------------
+  // 1b. Complete 36-Game Gameplay Guides (玩法介绍手卷)
+  // -------------------------------------------------------------------------
+  function G(category, players, goal, steps, tips) {
+    return { category, players, goal, steps, tips };
+  }
+
+  const GAME_GUIDES = {
+    // --- 多人派对 (6) ---
+    werewolf: G(
+      "多人派对 · 暗夜推理",
+      "6–9 人（支持 AI 补位）",
+      "好人阵营需投票放逐全部狼人；狼人阵营通过夜晚落刀与白天伪装实现屠边或人数追平即胜。",
+      [
+        "开局先点击身份牌翻看自己的秘密阵营与角色（仅自己可见，服务端严格隔离他人视野）。",
+        "入夜后按角色执行行动：狼人在狼队频道商议落刀，预言家查验一人阵营，女巫决定是否使用解药或毒药（次夜起不可自救）。",
+        "天亮后公布昨夜出局情况，按序在讨论区发言推理，并在投票阶段投出最可疑的席位。",
+        "猎人被狼刀或放逐出局时可开枪带走一人（被女巫毒杀则无法开枪）。",
+      ],
+      [
+        "人数不足或单人体验时，房主可在派对大厅一键开启 AI 补位，并可切换 0-Token 规则发言。",
+        "右侧伴侣对话区可随时聊局势，但注意不要无意泄露自己的秘密底牌。",
+      ]
+    ),
+    avalon: G(
+      "多人派对 · 阵营策略",
+      "5–8 人 · 全程零淘汰",
+      "正义蓝方需先完成 3 轮成功任务并保护梅林不被刺客识破；暗影红方需破坏 3 轮任务或在蓝方胜出后狙杀梅林。",
+      [
+        "开局确认身份与视野：梅林能看到红方暗影，派西维尔能看到梅林与莫甘娜，红方彼此相认。",
+        "每轮队长按人数要求提名出征队员，全员通过「白盾赞成 / 黑盾反对」表决是否发车（连续否决将触发强制规则）。",
+        "发车后出征成员秘密投出「任务成功 / 任务失败」卡（好人仅能投成功），翻牌出现失败即本轮任务受损。",
+        "蓝方率先赢下 3 座圣杯塔后进入刺杀阶段，刺客指认梅林正确则红方翻盘。",
+      ],
+      [
+        "全程无人出局，每一轮的组队提名与白盾/黑盾投票记录都是最关键的逻辑线索。",
+        "梅林切忌发言过于精准直接点杀所有红方，谨防终局被刺客锁定。",
+      ]
+    ),
+    undercover: G(
+      "多人派对 · 词海博弈",
+      "3–8 人（支持 AI 补位）",
+      "平民阵营需投票放逐所有卧底与白板；卧底需隐藏词义差异并活到终局反胜。",
+      [
+        "开局点击词卡查看自己的秘密词语：平民持相同词，卧底持相近词，白板（若开启）无词语。",
+        "每轮按发言顺序用一句话描述你的词——既要向同伴证明身份，又不能过于直白让卧底猜出平民词，且严禁说出原词。",
+        "全员发言结束后投票选出最可疑玩家放逐，重复轮次直至某一方达成胜利条件。",
+      ],
+      [
+        "房主可在大厅选择 8 大词库分类、是否开启白板，或自定义专属词对。",
+        "前两轮描述尽量点出「使用场景或感觉」，比直接解释字面更容易抓出卧底。",
+      ]
+    ),
+    uno: G(
+      "多人派对 · 极速卡牌",
+      "2–6 人（支持 AI 补位）",
+      "率先把手中的全部手牌出光即可获胜。",
+      [
+        "轮到你时，打出与弃牌堆顶牌「同颜色」或「同数字/同功能」的牌，或打出万能变色牌（Wild / +4）。",
+        "支持 +2 / +4 叠爆传递：面对加牌惩罚时若手里有对应叠加牌可继续转嫁给下家，否则摸牌跳过。",
+        "2 人局中「反转牌」等价于「跳过」可让你立即再出一次。",
+        "即将打出倒数第二张牌前记得点击「喊 UNO」，忘喊可能被其他玩家点击举报罚摸 2 张。",
+      ],
+      [
+        "无合适牌可出时点摸牌；若摸到的牌恰好能出，可立即打出。",
+        "留一张万能牌在最后两轮收尾，往往能反制对手的变色封锁。",
+      ]
+    ),
+    draw_relay: G(
+      "多人派对 · 脑洞接龙",
+      "3–8 人（支持 AI 补位）",
+      "全员同步完成「出题 → 作画 → 猜词」接力，在终局「演变影院」欣赏爆笑走样过程并共享乐趣。",
+      [
+        "第 1 轮每位玩家各自写下一条脑洞词句提交，系统自动把题目传给下一位席位。",
+        "作画轮使用画板（8 色笔刷 / 粗细 / 橡皮 / 撤销）画出收到的题目；猜词轮则看上一位的画猜出原意。",
+        "所有轮次同步结束后自动开启「演变影院」，逐条回放每一本接龙相册从初题到终画的离谱演变。",
+      ],
+      [
+        "画板笔迹跨轮询完整保留，无需担心网络刷新丢笔。",
+        "越是离谱的灵魂简笔画，在演变影院里越能制造名场面。",
+      ]
+    ),
+    texas_holdem: G(
+      "多人派对 · 筹码锦标赛",
+      "2–8 人 · 纯娱乐筹码",
+      "用 2 张私密底牌与 5 张公共牌组合最强 5 张牌型赢取底池，锦标赛结束时筹码最多者夺冠。",
+      [
+        "每手牌先发 2 张私密底牌，随后依次经历翻牌前、翻牌（3 张）、转牌（+1 张）、河牌（+1 张）四轮下注。",
+        "轮到行动时可选择弃牌、过牌、跟注、拖动滑条或快捷倍数加注，或直接 ALL-IN 压上全部筹码。",
+        "多人 ALL-IN 时自动精确拆分主池与边池，摊牌时高亮最佳 5 张牌型并按牌力大小结算筹码。",
+      ],
+      [
+        "牌型强弱：皇家同花顺 > 同花顺 > 四条 > 葫芦 > 同花 > 顺子 > 三条 > 两对 > 一对 > 高牌。",
+        "房主可在派对大厅自定义目标人数、初始筹码与锦标赛总手数。",
+      ]
+    ),
+
+    // --- 双人协作 (6) ---
+    hanabi: G(
+      "双人协作 · 盲牌默契",
+      "1v1 人机协作",
+      "在 3 次引信失误前，与搭档携手将翠玉、琥珀、绯红、星蓝、紫晶 5 色烟花按 1→5 完整燃放（满分 25 分）。",
+      [
+        "你只能看见 Bot 搭档的手牌，看不见自己的手牌；你必须依靠搭档给出的线索推断该打哪张。",
+        "轮到你时三选一：① 消耗 1 枚线索宝石，向搭档提示某一种颜色或某一个数字；② 盲打出一张自己的牌；③ 弃掉一张自己的牌以回复 1 枚线索宝石。",
+        "打出的牌若恰好衔接当前同色烟花的下一数字（如已有 2 则打 3）即成功燃放，否则扣除 1 点引信火花。",
+      ],
+      [
+        "搭档 Bot 严格遵循零作弊逻辑推理，给它提示「能直接打出的 1 或下一张关键数字」效率最高。",
+        "刚被搭档提示过的牌通常意味着高价值或可直接安全打出。",
+      ]
+    ),
+    bomb_defusal: G(
+      "双人协作 · 不对称拆弹",
+      "1v1 人机协作",
+      "在倒计时归零且累计警报未满 3 次前，与查阅手册的 Bot 配合拆解全部炸弹模块。",
+      [
+        "观察面板上的炸弹外壳信息（序列号、电池数、指示灯）以及四类机关模块：导线切割、符文键盘、无线电调频、信号灯拨码。",
+        "点击任意模块的「汇报此模块」，Bot 会立刻查阅确定性数学核验手册，在右侧对话区口述准确拆解顺序。",
+        "严格按照 Bot 的手册步骤操作面板完成解锁；全部模块绿灯亮起即拆弹成功。",
+      ],
+      [
+        "切勿凭直觉乱剪导线，累计 3 次失误警报将直接引爆任务失败。",
+        "右侧对话栏可直接追问细节，Bot 不会胡编误导步骤。",
+      ]
+    ),
+    boss_raid: G(
+      "双人协作 · 战术卡牌",
+      "1v1 人机协作",
+      "与 Bot 并肩连克 3 层秘境首领（迷雾傀儡 → 曜石巨像 → 星穹古龙），保持己方存活即通关。",
+      [
+        "观察顶部首领下一回合的行动意图（高额攻击 / 蓄力 / 群体打击）与下方 Bot 搭档的预备动作。",
+        "每回合消耗法力打出攻击、破甲、叠盾或疗愈卡牌，合理平衡输出与护盾抵挡首领重击。",
+        "双方每次出牌都会共同积攒「双人羁绊能量」，满 100% 时点击发动强力合击必杀技！",
+      ],
+      [
+        "首领蓄力重击回合优先叠盾或配合搭档破甲打断节奏，能大幅减少掉血。",
+        "进入下一层首领时记得留意状态栏与剩余血量分配。",
+      ]
+    ),
+    coop_minesweeper: G(
+      "双人协作 · 声呐扫雷",
+      "1v1 人机协作",
+      "共享 3 面防爆护盾，协作翻开雷区中全部安全格（非地雷格）即可通关。",
+      [
+        "你作为前线工兵，点击翻开确认安全的格子，或切换标旗模式给确定是雷的格子插旗。",
+        "遇到带「?」的信号干扰格或陷入僵局时，点击调用 Bot 声呐侦察员对指定 3×3 区域执行声呐扫描，解码干扰格并回报该区域总雷数。",
+        "每翻开安全格会为双人共振充能，可协助进一步排雷；踩雷会消耗 1 面共享护盾，护盾归零则失败。",
+      ],
+      [
+        "数字表示周围 8 格内的地雷总数，先从边角 1 与已知雷数已满的数字周边安全拓展。",
+        "善用声呐扫描突破二选一死局，不必盲猜赌命。",
+      ]
+    ),
+    codenames_duet: G(
+      "双人协作 · 词海暗号",
+      "1v1 人机协作",
+      "在限定回合内避开黑色杀手词，携手翻出 4×4 词盘上全部 8 名绿色特工即胜。",
+      [
+        "本游戏采用双面非对称密钥卡：你和 Bot 各自能看见 5 名特工与 1 名杀手，双方合计对应 8 名唯一特工。",
+        "轮到你当暗号官时，输入一个「中文联想词 + 数字」（如：海洋 2）提示搭档去翻你视角里的绿色特工词。",
+        "轮到你当猜词官时，根据 Bot 给出的暗号点击词盘翻牌；翻到特工可继续猜或见好就收，翻到路人消耗 1 回合，翻到杀手立即失败。",
+      ],
+      [
+        "给出暗号前先扫一眼自己视角里的黑色杀手词，千万别让联想词意外指向杀手。",
+        "翻出关键特工后若对剩余词没把握，点「结束本轮猜词」稳妥保命更划算。",
+      ]
+    ),
+    the_mind: G(
+      "双人协作 · 同频出牌",
+      "1v1 人机协作",
+      "在严禁报出具体数字的前提下，与搭档凭默契将全场 1–100 暗牌严格按从小到大顺序全部打出，连闯所有关卡。",
+      [
+        "每关双方各获若干张 1–100 的手牌（自动升序排列），彼此看不见对方数字，只能看牌堆顶已出的最新数字。",
+        "通过下方 6 枚直觉信号（很小 / 偏小 / 居中 / 偏大 / 等等我 / 你先出）与 Bot 隔空校准大小区间。",
+        "当你判断自己最小牌比搭档更小时点击出牌；若跳过了对方更小的牌则扣除 1 颗生命并弃掉漏牌，危急时刻可一起使用同频飞镖同时弃掉双方最小牌。",
+      ],
+      [
+        "刚开局或数字差距较大时，先发一枚「很小 / 偏大」直觉信号往往能立刻达成同频。",
+        "手牌数字紧贴牌顶（差 1–5）时果断抢出，数字悬空拿不准时果断发「等等我」。",
+      ]
+    ),
+
+    // --- 经典棋类 (6) ---
+    gomoku: G(
+      "经典棋类 · 五子连珠",
+      "1v1 人机对弈",
+      "在 15×15 棋盘上率先将己方棋子在横、竖或斜向连成连续 5 颗即获胜。",
+      [
+        "选择执黑先手、Bot 先手或随机后开局，黑方先行。",
+        "直接点击棋盘交叉点落子，最新落子会以朱砂印点高亮标记。",
+        "终局后底部自动弹出「终局复盘条」，可逐步回放整局棋谱或一键生成高光战报卡。",
+      ],
+      [
+        "兼顾进攻与防守：遇到对手「活三」必须立刻封堵，同时尽量制造「双活三 / 冲四活三」绝杀。",
+        "想悔棋、认输或再来一局，直接在右侧对话栏跟 Bot 说即可。",
+      ]
+    ),
+    xiangqi: G(
+      "经典棋类 · 楚河汉界",
+      "1v1 人机（Pikafish 引擎）",
+      "运用车马炮相士卒协同攻防，率先将死或困毙对方主帅即获胜。",
+      [
+        "选择执红先行或执黑后行开局，点击己方任意棋子即可高亮所有合法走法位置。",
+        "遵循中国象棋标准规则：马走日（别马腿）、象飞田（塞象眼不过河）、炮翻山打子、将帅不可同列直面。",
+        "触发「将军」时棋盘会亮起朱砂印章提醒，需优先应将解除威胁。",
+      ],
+      [
+        "终局支持完整步数复盘条回看每一手攻防变化。",
+        "开局尽快出动双车、活通马路并护好中兵，能大幅提升中局主动权。",
+      ]
+    ),
+    tictactoe: G(
+      "经典棋类 · 极速三连",
+      "1v1 人机对弈",
+      "在 3×3 棋盘上率先将己方符号（X 或 O）连成横、竖或斜线三连即胜。",
+      [
+        "选定执 X 先手、执 O 后手或随机开始。",
+        "点击任意空格落子，9 格占满且无三连则判定和棋。",
+      ],
+      [
+        "开局抢占天元中心格或四角，最容易制造双向「双听」必胜局。",
+        "每局仅需数秒，非常适合随时热身或在右侧对话区喊「再来一局」连战。",
+      ]
+    ),
+    othello: G(
+      "经典棋类 · 反转博弈",
+      "1v1 人机对弈",
+      "棋盘落满或双方均无合法步时，场上己方棋子总数多于对方即获胜。",
+      [
+        "8×8 棋盘黑先白后，系统会用淡光标出当前所有可落子的合法位置。",
+        "落子必须与己方另一枚棋子在横、竖或斜线上夹住对方至少 1 枚棋子，夹住的敌子将全部翻转为己色。",
+        "若某一方当前无任何可翻转落点，会自动跳过回合由另一方继续行动。",
+      ],
+      [
+        "「四角」永不可被翻转，是黑白棋最珍贵的战略要地；尽量避免提前落子到角旁星位（X 位）把角拱手让人。",
+        "前期不必贪多吃子，保持己方更多可选步数、压缩对手行动力才是致胜之道。",
+      ]
+    ),
+    connect4: G(
+      "经典棋类 · 重力四连",
+      "1v1 人机对弈",
+      "在 6×7 竖直棋盘中率先让己方棋子在横、竖或斜向连成 4 枚即胜。",
+      [
+        "点击任意一列（整列均可点击），棋子将在重力作用下自然落到该列最底部空位。",
+        "红黄双方交替投子，时刻留意斜线方向的隐蔽连三威胁。",
+      ],
+      [
+        "中轴第 4 列能参与最多方向的四连组合，开局优先控制中路优势极大。",
+        "避免在对手斜三缺口正下方盲目垫子，以免直接给对方搭梯子赢棋。",
+      ]
+    ),
+    ludo: G(
+      "经典棋类 · 航道飞行",
+      "1v1 人机对弈",
+      "掷骰调度己方 4 架战机绕盘飞行，率先将全部战机精准送入终点机库即胜。",
+      [
+        "点击掷骰子，掷出「6 点」可让停机坪中的战机起飞并获得额外再掷一次（连续三次掷 6 会跳过回合）。",
+        "点击高亮可移动的战机前进：停在同色格自动向前跳跃，停在同色捷径入口直接跨盘飞跃。",
+        "落点恰好踩中敌方战机可将其撞回基地，进入终点跑道需精准点数抵达，超出步数会折返回弹。",
+      ],
+      [
+        "前期尽早让 2 架以上战机起飞分散风险，比单机孤军深入更稳健。",
+        "己方同色起飞点与终点安全航道不会被对手撞击，可放心停靠。",
+      ]
+    ),
+
+    // --- 星穹视觉旗舰 (5) ---
+    laser_chess: G(
+      "星穹视觉旗舰 · 光学棋阵",
+      "1v1 人机对弈",
+      "调度镜面折射己方激光束，率先击中对方无保护的「核心法老」即获胜。",
+      [
+        "每回合选中己方任意一枚棋子，执行「移动到相邻空格」或「顺/逆时针旋转 90°」。",
+        "每次移动或旋转结束后，己方激光炮台自动发射激光束，遇镜面 90° 折射、击中无镜面背面直接摧毁该子。",
+        "特殊棋子：双面晶镜不可摧毁且可与相邻任意非炮台棋子互换位置；护盾方尖碑正面抵挡激光。",
+      ],
+      [
+        "落子或旋转前先在脑中追踪激光折射路径，小心意外折射烧到自己的法老！",
+        "善用双面晶镜的「邻格互换」能力，往往能在对手意想不到的角度直接折射将军。",
+      ]
+    ),
+    azul: G(
+      "星穹视觉旗舰 · 瓷砖拼花",
+      "1v1 人机对弈",
+      "多轮甄选琉璃砖镶嵌 5×5 花窗墙，触发终局结算（有玩家完成任意一整行）后总分更高者胜。",
+      [
+        "轮流从 5 座雕花星盘或中央展台拿取「同一种颜色的全部琉璃砖」；星盘剩余异色砖会滑入中央展台。",
+        "将拿到的砖放入左侧 1–5 格图案槽（每行只能放同色且墙面对应行尚未镶嵌该色），多余放不下的砖落入地板区扣分。",
+        "本轮砖块拿完后自动结算镶嵌：满槽砖块移入右侧 5×5 花窗墙，每块按横竖相连瓷砖数计分；首位从中央取砖者获下轮先手并扣 1 分。",
+      ],
+      [
+        "尽量让新镶嵌的瓷砖与已有瓷砖横竖相邻，单块即可一次拿满 4–6 分，终局还有整行/整列/同色全收集额外加分。",
+        "盯紧对手缺什么色、槽位还剩几格，有时故意逼对手吃下一大堆溢出扣分砖能直接拉开分差。",
+      ]
+    ),
+    chain_reaction: G(
+      "星穹视觉旗舰 · 临界链爆",
+      "1v1 人机对弈",
+      "在 6×9 网格中注入星核引爆连锁反应，清空对方场上全部星核即胜。",
+      [
+        "轮流点击任意空格或已有己方星核的格子，向该格注入 1 枚星核。",
+        "每格临界容量等于相邻格数：四角 2、四边 3、内部 4；当格子达到临界值会高频震颤并立即引爆。",
+        "引爆会向四周喷射星核并「直接同化」相邻敌方格子，若邻居也达临界则继续触发多米诺全盘连爆！",
+      ],
+      [
+        "四角只需 2 颗即可引爆、四边只需 3 颗，前期抢占边角建立临界阵地能以极小成本引爆大面积翻盘。",
+        "切忌把未达临界的己方高星核格紧贴对手已蓄满的引爆点，容易被一波连锅端。",
+      ]
+    ),
+    tsuro: G(
+      "星穹视觉旗舰 · 星轨航道",
+      "1v1 人机对弈",
+      "沿 8 端口贝塞尔星轨巧妙铺路，避开棋盘边界与迎面相撞，最后存活于星海者胜。",
+      [
+        "从手牌 3 张星轨瓦片中选择 1 张，点击旋转调整航道朝向（悬停或选中即可实时预览轨迹与出界预警）。",
+        "将瓦片放置到己方飞船正前方的空格上，飞船立即沿连通曲线一路滑行到尽头；若连通对手飞船，对手也会同步滑行。",
+        "任何飞船滑出棋盘边缘或两船迎面相撞即立刻淘汰，出牌后自动补满 3 张手牌。",
+      ],
+      [
+        "尽量把航道引向棋盘中央开阔区域，后期边缘一旦空间收窄极易无路可走。",
+        "当对手贴近你相邻格子时，铺一块急转弯瓦片可以把对方直接「送出界外」。",
+      ]
+    ),
+    peggle: G(
+      "星穹视觉旗舰 · 物理弹珠",
+      "1v1 人机对弈",
+      "轮流瞄准发射星辉弹珠击打星钉拿高分，清光核心钉或回合耗尽时总分领先者胜。",
+      [
+        "在星图画布上移动/点击调整炮口角度，参考抛物线与首段反弹预测线锁定目标，点击发射弹珠。",
+        "橙色为核心高分钉、紫色为本回合双倍暴击钉、绿色新星钉可触发范围爆炸清除周围星钉，2× 棱镜使本球得分翻倍。",
+        "弹珠落入底部左右移动的「能量回收桶」可立即奖励 +500 分并返还 1 发弹珠！",
+      ],
+      [
+        "把落点预判在移动回收桶前方半拍，兼顾高分橙钉与「免费续球」是拉开分差的秘诀。",
+        "优先瞄准高处密集钉群或绿色新星钉，借连续弹跳一次触发超高连击倍率。",
+      ]
+    ),
+
+    // --- 博弈策略 (6) ---
+    liars_dice: G(
+      "博弈策略 · 摇盅吹牛",
+      "1v1 人机对弈",
+      "通过真假难辨的叫点试探迫使对手误判，准确识破虚报或逼对手错开盅即胜。",
+      [
+        "开局摇盅后你只能看到自己的 5 颗骰子，双方暗盅合计 10 颗骰子。",
+        "轮流向上加码叫点（总个数严格更大，或个数相同时点数更大）；在有人叫「1 点」之前，1 点可充当任意点数（斋局后 1 点只算 1 点）。",
+        "觉得对方叫得太离谱时点击「开盅」亮牌：若全场该点数总数确实小于对方所叫，对方判负；反之由开盅方落败。",
+      ],
+      [
+        "10 颗骰子在非斋局下，任意非 1 点数的数学期望约 3.3 颗，叫到 5–6 颗以上通常已带有心理施压成分。",
+        "偶尔顺着自己手里没有的点数虚叫一手，能打乱对手的概率推演。",
+      ]
+    ),
+    battleship: G(
+      "博弈策略 · 双雷达海战",
+      "1v1 人机对弈",
+      "在 8×8 双雷达海域中率先侦测并击沉对方全部战舰即获胜。",
+      [
+        "布阵阶段在己方海域摆放全部战舰（支持切换横/竖方向或一键随机布阵），确认后正式开火。",
+        "战斗阶段轮流点击右侧敌方雷达网格发射炮弹：红光爆炸表示命中舰体，水花表示落空。",
+        "某艘战舰全部格位被击中即宣告击沉，率先清空对方全部舰队获胜。",
+      ],
+      [
+        "搜索阶段采用「棋盘格斜向间隔」开火（类似国际象棋黑白格），能用最少炮弹覆盖所有长度 ≥ 2 的战舰。",
+        "一旦命中一格，立即沿上下左右四个方向追击延伸直至彻底击沉。",
+      ]
+    ),
+    pig_dice: G(
+      "博弈策略 · 见好就收",
+      "1v1 人机对弈",
+      "在贪心连掷与稳健存分间拿捏分寸，率先累计达到 50 分者获胜。",
+      [
+        "轮到你时点击「掷骰子」，掷出 2–6 点会累加到本回合的「临时得分」。",
+        "你可以无限次选择继续掷骰搏更高分，或随时点击「收手存分」将临时分安全写入总分并换手。",
+        "一旦贪心掷出「1 点」，本回合尚未存下的所有临时分瞬间清零并直接结束回合！",
+      ],
+      [
+        "经典稳健阈值大约在单回合攒到 18–20 分时收手；若对手已超过 40 分则需果断加码冲刺。",
+        "总分加上本回合临时分一旦 ≥ 50，立刻收手即可锁定胜利。",
+      ]
+    ),
+    blackjack: G(
+      "博弈策略 · 二十一点",
+      "1–6 人同台对庄",
+      "让手牌点数尽量逼近但不超过 21 点，最终点数大于庄家（Bot）或庄家爆牌即胜。",
+      [
+        "开局每人发 2 张明牌，庄家 1 明 1 暗（A 可灵活计为 1 或 11 点，J/Q/K 均计 10 点，2–10 按面值）。",
+        "轮到你时选择「要牌」继续补牌，或「停牌」锁定当前点数；点数超过 21 即爆牌直接判负。",
+        "所有玩家操作完毕后庄家亮出暗牌并按规补牌至 ≥ 17 点，随后逐家比大小结算。",
+      ],
+      [
+        "庄家明牌是 2–6（易爆牌区）时，自己有 12–16 点往往稳健停牌等庄家爆牌胜率更高。",
+        "起手直接拿到 A + 10/J/Q/K 为天胡 Blackjack（21 点），极具统治力。",
+      ]
+    ),
+    fate_roulette: G(
+      "博弈策略 · 道具博弈",
+      "1v1 人机对弈",
+      "在实弹与空弹交错的弹巢中巧用 5 种道具算计概率，率先将对方生命值归零即胜。",
+      [
+        "每轮装弹公开「实弹数 / 空弹数」，但装填顺序完全随机且严格在服务端隐藏。",
+        "轮到你时可先使用托盘道具（透视镜看当前弹、退膛器弹出当前弹、定身锁跳过对方、过载双倍伤害、急救晶回血），再决定朝对方或朝自己开火。",
+        "朝自己开火若为空弹则不会受伤且立即保留回合连动；实弹消耗生命，弹巢打空自动重装并补充道具。",
+      ],
+      [
+        "当剩余空弹明显多于实弹时，果断朝自己开火能白嫖连动回合，配合过载与透视镜可打出爆发连招。",
+        "牢记已打出的实弹和空弹数量，越到弹巢末尾概率越清晰！",
+      ]
+    ),
+    liars_bar: G(
+      "博弈策略 · 暗牌酒馆",
+      "1v1 人机对弈",
+      "真假出牌迷惑对手，或精准拆穿对方谎言迫使其扣动命运转轮，存活至最后者胜。",
+      [
+        "牌库共 20 张（Q / K / A 各 6 张 + 2 张万能 Joker），每轮随机指定一种目标牌。",
+        "轮到你时可暗出 1–3 张手牌宣称全部是目标牌，或针对上家刚出的牌点击「喊骗子」当场翻牌抓包。",
+        "抓包揭晓：若上家确实掺了假牌，上家接受 6 槽命运转轮惩罚；若上家全是真的（含 Joker），则冤枉人的抓包方接受转轮惩罚。",
+      ],
+      [
+        "前两手稳健出真牌建立信誉，关键回合再夹带 1 张假牌更容易瞒天过海。",
+        "万能 Joker 可冒充任何目标牌，留到收官或高风险轮次最安全。",
+      ]
+    ),
+
+    // --- 推理 & 派对 DIY (7) ---
+    mastermind: G(
+      "推理破译 · 密码大师",
+      "1v1 / 单人破译",
+      "利用每次试探返回的黑白锚点提示，在有限步数内精准破译隐藏的 4 位六色宝石密码。",
+      [
+        "从 6 种带独立几何纹样的宝石中挑选 4 枚组成一组密码提交。",
+        "系统返回精准反馈：金色/实心锚点代表「颜色和位置完全正确」的个数，银色/空心锚点代表「颜色对但位置错」的个数。",
+        "结合历次推理逐步锁定正确组合；也支持 1v1 与 Bot 竞速互破。",
+      ],
+      [
+        "前两步尽量测试不同颜色组合（如 AABB、CCDD），能最快筛出密码中实际包含哪些颜色。",
+        "一旦 4 个提示锚点总数加起来等于 4，说明颜色已全部找齐，接下来专心调换位置即可秒破。",
+      ]
+    ),
+    turtle_soup: G(
+      "推理互动 · 迷雾卷宗",
+      "1–多人协作推理",
+      "通过不断提出「是非问题」拨开诡谲汤面的重重迷雾，完整还原隐藏在背后的真相汤底。",
+      [
+        "阅读左侧谜案卷宗中的「汤面」后，在左侧提问区输入只能用「是 / 不是 / 无关」回答的是非问题。",
+        "随着提问深入，关键事实进度条会逐步点亮；卡关时可点击「获取提示」解锁一条线索。",
+        "理出完整故事脉络后点击「提交汤底」作答还原真相；也支持切换「玩家出题」让 Bot 来猜你的谜题！",
+      ],
+      [
+        "左侧提问区与右侧伴侣闲聊区完全独立：右侧聊天不消耗提问次数，可以放心地和 Bot 聊思路。",
+        "先排查「人物关系、时间地点、职业身份、是否涉及误解或特殊物品」四大维度破冰最快。",
+      ]
+    ),
+    twenty_questions: G(
+      "推理互动 · 默契猜心",
+      "1v1 双向猜词",
+      "Bot 出题时在 20 次提问内猜出隐藏词条；玩家出题时引导 Bot 在 20 问内猜中你的心仪之物。",
+      [
+        "Bot 出题模式：在左侧答题区提问（是/否问题）逐步缩小范围，有把握时直接点击「猜答案」提交词条。",
+        "玩家出题模式：心里想好一个词后由 Bot 连续提问，你只需点击一键五选判定条（是 / 否 / 部分符合 / 无关 / 猜中了）即可推进。",
+      ],
+      [
+        "使用「二分法」提问（例如：是生物吗 → 是人造物吗 → 日常能拿在手里吗）通常 8–12 问就能精准定位。",
+        "右侧伴侣对话栏纯属闲聊互动，不会误扣左侧 20 问的宝贵次数。",
+      ]
+    ),
+    draw_guess: G(
+      "推理互动 · 灵魂画板",
+      "1v1 视觉互动",
+      "你来画我来猜——在画板上挥洒创意，让视觉模型读懂你的灵魂笔触猜中词条得分。",
+      [
+        "查看本轮题目后，使用画板调色盘、笔刷粗细、橡皮与撤销工具绘制图形。",
+        "画好后点击「提交给 Bot 猜词」，Bot 将实时观摩画作并给出猜测与趣味吐槽。",
+        "猜中得分并可随时开启下一题挑战。",
+      ],
+      [
+        "抓住物体的标志性轮廓与核心特征（例如猫耳+胡须、太阳光芒），哪怕简笔画也能一击即中。",
+        "粗线条勾勒主体、高对比色点缀局部，识别率最高。",
+      ]
+    ),
+    old_maid: G(
+      "推理互动 · 心理抽鬼",
+      "1v1 人机博弈",
+      "轮流暗抽配对消牌，率先清空手牌即胜，最终孤零零握着唯一「鬼牌」者落败。",
+      [
+        "开局自动弃掉双方手中所有成对牌，场上仅剩 1 张无法配对的「鬼牌」藏在某一方手中。",
+        "轮到你时点击上方 Bot 的扇形暗牌抽取 1 张，抽到与手牌同点数则自动成对消除。",
+        "轮到 Bot 抽你之前，你可以点击「洗牌打乱」重新排布手牌顺序，防止被读心锁定鬼牌位置。",
+      ],
+      [
+        "注意听 Bot 在右侧对话区的俏皮话——它有时会在你摸到鬼牌前后露出虚张声势的心理诱导哦。",
+        "频繁洗牌打乱位置能有效迷惑对手的抽牌直觉。",
+      ]
+    ),
+    custom_board: G(
+      "派对 DIY · 自由格旅",
+      "1v1 人机 / DIY 工坊",
+      "沿 28 格特色路线轮流掷骰前进并触发各种有趣格子事件，率先抵达终点格获胜。",
+      [
+        "点击掷骰子前进，停留在不同格子会触发专属事件：前进、后退、再掷一次、休息一回合或伴侣暖心互动。",
+        "触发伴侣互动格时，按格子提示与 Bot 在右侧互动完成即可继续下一回合。",
+        "私聊房间中可点击「棋盘工坊」逐格自由编辑标题、文案与效果，支持保存本地模板及 JSON 导入导出（群聊默认锁定 curated 模板）。",
+      ],
+      [
+        "内置「温馨日常模板」开箱即玩，也能在私聊切换「纯空白模板」从零打造专属冒险地图。",
+        "导出的 JSON 棋盘模板可随时分享或备份到自己设备。",
+      ]
+    ),
+    truth_or_dare: G(
+      "派对 DIY · 真心话大冒险",
+      "1v1 人机 / 自定义卡组",
+      "轮流翻抽真心话或大冒险卡牌，在轻松愉快的问答与挑战中增进默契与乐趣。",
+      [
+        "先在顶部选择合适档位：轻松破冰、趣味脑洞、轻甜心动或纯自定义卡组（群聊遵循管理员配置的安全最高档位）。",
+        "轮到你时点击抽取「真心话」或「大冒险」翻牌，并在右侧伴侣对话区回应；轮到 Bot 时 Bot 会按自身人格直接回答或接受挑战。",
+        "私聊房间中可打开「自定义卡组编辑器」自由增删题目、导入导出 JSON 并本地持久化保存。",
+      ],
+      [
+        "所有内置题库均保持健康友善；若抽到暂时不想回答的题目，也可随时友好跳过或换一张。",
+        "群聊公开房默认限制档位并关闭自定义卡组，私聊房间则支持完整 DIY 创意卡组。",
+      ]
+    ),
+  };
+
+  function openGuide(gameKey) {
+    const dialog = document.getElementById("gameGuideDialog");
+    const body = document.getElementById("guideBody");
+    const titleEl = document.getElementById("guideModalTitle");
+    const kickerEl = document.getElementById("guideModalKicker");
+    if (!dialog || !body) return;
+
+    const key = gameKey || state.game || "gomoku";
+    const def = getDef(key);
+    const guide = GAME_GUIDES[key] || GAME_GUIDES.gomoku;
+
+    if (kickerEl) {
+      kickerEl.textContent = `星穹手卷 · ${def.zh} · ${def.latin}`;
+    }
+    if (titleEl) {
+      titleEl.textContent = `${def.label} · 玩法介绍`;
+    }
+
+    body.textContent = "";
+
+    // 1. Hero goal block
+    const hero = document.createElement("section");
+    hero.className = "guide-hero";
+    const badges = document.createElement("div");
+    badges.className = "guide-badges";
+    const tagCat = document.createElement("span");
+    tagCat.className = "guide-tag is-gold";
+    tagCat.textContent = guide.category;
+    const tagPlayers = document.createElement("span");
+    tagPlayers.className = "guide-tag";
+    tagPlayers.textContent = guide.players;
+    const tagStar = document.createElement("span");
+    tagStar.className = "guide-tag";
+    tagStar.textContent = `专属星座 · ${def.zh}`;
+    badges.append(tagCat, tagPlayers, tagStar);
+
+    const goalP = document.createElement("p");
+    goalP.className = "guide-goal-text";
+    goalP.textContent = `胜负目标：${guide.goal}`;
+    hero.append(badges, goalP);
+    body.appendChild(hero);
+
+    // 2. Numbered core steps
+    const stepSec = document.createElement("section");
+    stepSec.className = "guide-section";
+    const stepH = document.createElement("h3");
+    stepH.className = "guide-section-title";
+    stepH.textContent = "✦ 核心步骤与操作";
+    const stepList = document.createElement("ol");
+    stepList.className = "guide-steps";
+    guide.steps.forEach((txt, idx) => {
+      const li = document.createElement("li");
+      const num = document.createElement("span");
+      num.className = "guide-step-num";
+      num.textContent = String(idx + 1);
+      const span = document.createElement("span");
+      span.textContent = txt;
+      li.append(num, span);
+      stepList.appendChild(li);
+    });
+    stepSec.append(stepH, stepList);
+    body.appendChild(stepSec);
+
+    // 3. Tips & room helpers
+    const tipSec = document.createElement("section");
+    tipSec.className = "guide-section";
+    const tipH = document.createElement("h3");
+    tipH.className = "guide-section-title";
+    tipH.textContent = "✦ 进阶技巧与房内提示";
+    const tipList = document.createElement("ul");
+    tipList.className = "guide-tips";
+    guide.tips.forEach((txt) => {
+      const li = document.createElement("li");
+      li.textContent = txt;
+      tipList.appendChild(li);
+    });
+    tipSec.append(tipH, tipList);
+    body.appendChild(tipSec);
+
+    if (!dialog.open && typeof dialog.showModal === "function") {
+      dialog.showModal();
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // 2. Procedural Cosmos State & Deterministic Starfield Generation
   // -------------------------------------------------------------------------
   function mulberry32(seed) {
@@ -1696,10 +2305,22 @@
     ctx.restore();
   }
 
-  function drawConstellation(gameKey, cx, cy, scale, progress, alpha, showLabels, t) {
+  function drawConstellation(
+    gameKey,
+    cx,
+    cy,
+    scale,
+    starProgress,
+    alpha,
+    showLabels,
+    t,
+    edgeProgress
+  ) {
     const def = getDef(gameKey);
     if (alpha <= 0.01) return;
     const isLight = state.theme === "light" && state.act === "3";
+    const sProg = Math.max(0, Math.min(1, starProgress));
+    const eProg = Math.max(0, Math.min(1, typeof edgeProgress === "number" ? edgeProgress : sProg));
     ctx.save();
     ctx.globalAlpha = alpha;
 
@@ -1713,9 +2334,10 @@
     if (!isLight) {
       ctx.save();
       ctx.globalCompositeOperation = "screen";
+      const glowA = 0.06 + 0.08 * eProg;
       const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, scale * 0.56);
-      glow.addColorStop(0, "rgba(246, 198, 118, 0.14)");
-      glow.addColorStop(0.55, "rgba(96, 134, 238, 0.08)");
+      glow.addColorStop(0, `rgba(246, 198, 118, ${glowA.toFixed(3)})`);
+      glow.addColorStop(0.55, `rgba(96, 134, 238, ${(glowA * 0.55).toFixed(3)})`);
       glow.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
@@ -1725,47 +2347,49 @@
     }
 
     const edgeCount = def.edges.length;
-    for (let i = 0; i < edgeCount; i++) {
-      const [aIdx, bIdx, isPrimary] = def.edges[i];
-      const segStart = (i / Math.max(1, edgeCount)) * 0.62;
-      const segP = Math.max(0, Math.min(1, (progress - segStart) / 0.38));
-      if (segP <= 0) continue;
+    if (eProg > 0.001) {
+      for (let i = 0; i < edgeCount; i++) {
+        const [aIdx, bIdx, isPrimary] = def.edges[i];
+        const segStart = (i / Math.max(1, edgeCount)) * 0.62;
+        const segP = Math.max(0, Math.min(1, (eProg - segStart) / 0.38));
+        if (segP <= 0) continue;
 
-      const p1 = pts[aIdx];
-      const p2 = pts[bIdx];
-      if (!p1 || !p2) continue;
-      const ex = p1.x + (p2.x - p1.x) * segP;
-      const ey = p1.y + (p2.y - p1.y) * segP;
+        const p1 = pts[aIdx];
+        const p2 = pts[bIdx];
+        if (!p1 || !p2) continue;
+        const ex = p1.x + (p2.x - p1.x) * segP;
+        const ey = p1.y + (p2.y - p1.y) * segP;
 
-      if (isPrimary && !isLight) {
-        ctx.save();
-        ctx.globalCompositeOperation = "lighter";
-        ctx.strokeStyle = "rgba(255, 224, 152, 0.24)";
-        ctx.lineWidth = 6;
+        if (isPrimary && !isLight) {
+          ctx.save();
+          ctx.globalCompositeOperation = "lighter";
+          ctx.strokeStyle = "rgba(255, 224, 152, 0.24)";
+          ctx.lineWidth = 6;
+          ctx.beginPath();
+          ctx.moveTo(p1.x, p1.y);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        ctx.strokeStyle = isLight
+          ? isPrimary
+            ? "rgba(42, 62, 108, 0.48)"
+            : "rgba(138, 106, 52, 0.28)"
+          : isPrimary
+            ? "rgba(255, 232, 176, 0.90)"
+            : "rgba(210, 176, 112, 0.42)";
+        ctx.lineWidth = isPrimary ? 1.75 : 0.95;
         ctx.beginPath();
         ctx.moveTo(p1.x, p1.y);
         ctx.lineTo(ex, ey);
         ctx.stroke();
-        ctx.restore();
       }
-
-      ctx.strokeStyle = isLight
-        ? isPrimary
-          ? "rgba(42, 62, 108, 0.48)"
-          : "rgba(138, 106, 52, 0.28)"
-        : isPrimary
-          ? "rgba(255, 232, 176, 0.90)"
-          : "rgba(210, 176, 112, 0.42)";
-      ctx.lineWidth = isPrimary ? 1.75 : 0.95;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(ex, ey);
-      ctx.stroke();
     }
 
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
-      const starP = Math.max(0, Math.min(1, (progress - i * 0.04) / 0.3));
+      const starP = sProg >= 0.999 ? 1 : Math.max(0, Math.min(1, (sProg - i * 0.03) / 0.32));
       if (starP <= 0) continue;
       const pulse = state.lite ? 0.94 : 0.88 + 0.12 * Math.sin(t * 2.2 + i * 0.9);
       const isHero = p.mag >= 1.0;
@@ -1784,12 +2408,18 @@
           isHero ? 1.35 : 0.7
         );
       }
-      if (showLabels && p.label && starP > 0.7) {
-        ctx.fillStyle = isLight ? "rgba(44, 62, 102, 0.65)" : "rgba(246, 220, 162, 0.86)";
-        ctx.font = 'italic 12px Georgia, "Times New Roman", serif';
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(p.label, p.x + 11, p.y - 9);
+      if (showLabels && p.label) {
+        const labelP = eProg >= 0.999 ? 1 : Math.max(0, Math.min(1, (eProg - 0.30 - i * 0.035) / 0.35));
+        if (labelP > 0.02) {
+          ctx.save();
+          ctx.globalAlpha = alpha * labelP;
+          ctx.fillStyle = isLight ? "rgba(44, 62, 102, 0.65)" : "rgba(246, 220, 162, 0.86)";
+          ctx.font = 'italic 12px Georgia, "Times New Roman", serif';
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillText(p.label, p.x + 11, p.y - 9);
+          ctx.restore();
+        }
       }
     }
     ctx.restore();
@@ -1830,24 +2460,36 @@
         }
       }
     } else if (state.act === "2a") {
+      // Seamless star-plunge from Act I target star (0.56w, 0.25h) into exact Act II-B
+      // landing frame (0.50w, 0.39h, scale 0.58) — ONLY approaching stars appear during 2a
+      // (zero premature lines), so Act II-B connects the constellation smoothly ONCE.
       const p = state.plungeProgress;
       const ease = 1 - Math.pow(1 - p, 3);
-      const cx = w * 0.5;
-      const cy = h * 0.48;
+      const bell = Math.sin(p * Math.PI); // 0 at start & 0 at end => zero pop-in/out!
+      const cx = w * (0.56 - 0.06 * ease);
+      const cy = h * (0.25 + 0.14 * ease);
+
+      // Celestial body glides seamlessly from Act I (0.23, 0.24) to Act II-B (0.20, 0.26)
+      drawCelestialBody(
+        def.body,
+        w * (0.23 - 0.03 * ease),
+        h * (0.24 + 0.02 * ease),
+        Math.min(w, h) * (0.042 + 0.014 * ease),
+        t,
+        0.78 - 0.18 * bell + 0.07 * ease
+      );
 
       ctx.save();
       ctx.globalCompositeOperation = "lighter";
       for (const ws of WARP_STARS) {
         let z = ws.z0 - p * 1.65;
         while (z <= 0.08) z += 1.65;
-        const zPrev = z + 0.17 + Math.sin(p * Math.PI) * 0.24;
+        const zPrev = z + 0.16 + bell * 0.24;
         const x1 = cx + (ws.ax * w * 0.42) / z;
         const y1 = cy + (ws.ay * h * 0.42) / z;
         const x0 = cx + (ws.ax * w * 0.42) / zPrev;
         const y0 = cy + (ws.ay * h * 0.42) / zPrev;
-        const alpha =
-          Math.min(0.95, (1.65 - z) * 0.68) *
-          Math.sin(Math.min(1, p * 1.25) * Math.PI * 0.85);
+        const alpha = Math.min(0.92, (1.65 - z) * 0.65) * bell;
         const grad = ctx.createLinearGradient(x0, y0, x1, y1);
         grad.addColorStop(0, "rgba(255, 240, 200, 0)");
         grad.addColorStop(1, ws.color);
@@ -1864,31 +2506,39 @@
       drawAstrolabeRings(
         cx,
         cy,
-        Math.min(w, h) * (0.28 + ease * 0.28),
+        Math.min(w, h) * (0.20 + ease * 0.36),
         t * 0.4 + p * 0.9,
-        Math.sin(p * Math.PI) * 0.9 + 0.15
+        bell * 0.88
       );
+
+      // Approaching star cluster ONLY (edgeProgress = 0): lands pixel-exact for Act II-B!
       drawConstellation(
         state.game,
         cx,
         cy,
-        Math.min(w, h) * (0.22 + ease * 0.34),
-        Math.max(0.15, p * 0.85),
-        Math.min(1, 0.38 + p * 0.72),
+        Math.min(w, h) * (0.04 + ease * 0.54),
+        Math.min(1, 0.28 + p * 0.92),
+        Math.min(1, 0.45 + ease * 0.55),
         false,
-        t
+        t,
+        0
       );
     } else if (state.act === "2b") {
-      drawCelestialBody(def.body, w * 0.2, h * 0.26, Math.min(w, h) * 0.056, t, 0.95);
+      // Exact continuation from Act II-A end frame: stars already locked at 100%,
+      // constellation lines trace ONCE (0 -> 1) and celestial body blooms 0.85 -> 0.95.
+      const tp = state.titleProgress;
+      const bodyOp = 0.85 + 0.10 * (1 - Math.pow(1 - tp, 2));
+      drawCelestialBody(def.body, w * 0.2, h * 0.26, Math.min(w, h) * 0.056, t, bodyOp);
       drawConstellation(
         state.game,
         w * 0.5,
         h * 0.39,
         Math.min(w, h) * 0.58,
-        state.titleProgress,
+        1.0,
         1.0,
         true,
-        t
+        t,
+        tp
       );
     } else {
       // Act III: Spacious breathable living sky — NEVER cram body & constellation together!
@@ -2105,6 +2755,25 @@
       });
     }
 
+    const guideBtn = document.getElementById("guideButton");
+    const guideDialog = document.getElementById("gameGuideDialog");
+    const guideClose = document.getElementById("guideClose");
+    const guideDone = document.getElementById("guideDoneBtn");
+    if (guideBtn) {
+      guideBtn.addEventListener("click", () => openGuide(state.game));
+    }
+    if (guideClose && guideDialog) {
+      guideClose.addEventListener("click", () => guideDialog.close());
+    }
+    if (guideDone && guideDialog) {
+      guideDone.addEventListener("click", () => guideDialog.close());
+    }
+    if (guideDialog) {
+      guideDialog.addEventListener("click", (ev) => {
+        if (ev.target === guideDialog) guideDialog.close();
+      });
+    }
+
     window.addEventListener("resize", resize);
     window.addEventListener("pointermove", (ev) => {
       if (state.lite) return;
@@ -2119,7 +2788,9 @@
   let initializedRoomKey = "";
   const api = {
     constellations: GAME_CONSTELLATIONS,
+    guides: GAME_GUIDES,
     init,
+    openGuide,
     syncRoom(roomObj, opts = {}) {
       if (!roomObj || !roomObj.game_type) return;
       const gType = String(roomObj.game_type);
