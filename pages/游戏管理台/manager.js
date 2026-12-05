@@ -63,6 +63,18 @@
     ["uno", "霓虹UNO"],
     ["draw_relay", "灵魂画手传声筒"],
     ["texas_holdem", "星曜德州扑克"],
+    ["chess", "国际象棋"],
+    ["go", "迷你围棋"],
+    ["hive", "昆虫棋"],
+    ["game_2048", "星穹2048"],
+    ["doudizhu", "斗地主"],
+    ["mahjong", "星穹麻将"],
+    ["splendor", "璀璨宝石"],
+    ["love_letter", "星穹密信"],
+    ["da_vinci_code", "达芬奇密码"],
+    ["exploding_kittens", "超新星炸弹猫"],
+    ["wavelength", "星盘波长"],
+    ["micro_mystery", "迷你搜证推理"],
   ];
 
   const categoryLabels = {
@@ -111,6 +123,18 @@
     uno: { label: "霓虹UNO", icon: "flame", category: "multiplayer" },
     draw_relay: { label: "灵魂画手传声筒", icon: "brush", category: "multiplayer" },
     texas_holdem: { label: "星曜德州扑克", icon: "spade", category: "multiplayer" },
+    chess: { label: "国际象棋", icon: "crown", category: "board" },
+    go: { label: "迷你围棋", icon: "circle-dot", category: "board" },
+    hive: { label: "昆虫棋", icon: "hexagon", category: "board" },
+    game_2048: { label: "星穹2048", icon: "grid-2x2", category: "party" },
+    doudizhu: { label: "斗地主", icon: "spade", category: "multiplayer" },
+    mahjong: { label: "星穹麻将", icon: "layout-grid", category: "multiplayer" },
+    splendor: { label: "璀璨宝石", icon: "gem", category: "strategy" },
+    love_letter: { label: "星穹密信", icon: "mail", category: "deduction" },
+    da_vinci_code: { label: "达芬奇密码", icon: "key-round", category: "deduction" },
+    exploding_kittens: { label: "超新星炸弹猫", icon: "flame", category: "party" },
+    wavelength: { label: "星盘波长", icon: "compass", category: "party" },
+    micro_mystery: { label: "迷你搜证推理", icon: "search", category: "deduction" },
   };
 
   let rooms = [];
@@ -2133,23 +2157,25 @@
     setModelTestResult(el, { state: "clear" });
   }
 
-  async function runModelTest(btn, resultEl, payload) {
+  async function runModelTest(btn, resultEl, payload, { loadingText = "正在发送连通性探针…", testingLabel = "测试中…", pairedButtons = [] } = {}) {
     if (!btn || btn.disabled) return;
     const labelSpan = btn.querySelector("span");
     const prevLabel = labelSpan ? labelSpan.textContent : "";
-    btn.disabled = true;
+    const lockBtns = [btn, ...pairedButtons].filter(Boolean);
+    lockBtns.forEach((b) => { b.disabled = true; });
     btn.classList.add("is-testing");
-    if (labelSpan) labelSpan.textContent = "测试中…";
-    setModelTestResult(resultEl, { state: "loading", text: "正在发送连通性探针…" });
+    if (labelSpan) labelSpan.textContent = testingLabel;
+    setModelTestResult(resultEl, { state: "loading", text: loadingText });
     try {
       const res = await endpoint("POST", "models/test", payload);
       const msg = String(res?.message || (res?.ok ? "模型连接正常" : "模型测试未通过"));
       const preview = String(res?.preview || "").trim();
       const tooltip = preview ? `${msg}｜模型回复：${preview}` : msg;
       if (res?.ok) {
-        setModelTestResult(resultEl, { state: "ok", text: `✓ ${msg}`, title: tooltip });
+        const prefix = res?.benchmark ? "⚡ " : "✓ ";
+        setModelTestResult(resultEl, { state: "ok", text: `${prefix}${msg}`, title: tooltip });
         showToast(msg, "success");
-      } else if (res?.skipped) {
+      } else if (res?.skipped || res?.partial) {
         setModelTestResult(resultEl, { state: "info", text: `ℹ ${msg}`, title: msg });
         showToast(msg, "info");
       } else {
@@ -2161,7 +2187,7 @@
       setModelTestResult(resultEl, { state: "error", text: `✕ ${msg}`, title: msg });
       showToast(msg, "error");
     } finally {
-      btn.disabled = false;
+      lockBtns.forEach((b) => { b.disabled = false; });
       btn.classList.remove("is-testing");
       if (labelSpan) labelSpan.textContent = prevLabel;
     }
@@ -2194,14 +2220,13 @@
     );
   }
 
-  function testDecisionModel() {
+  function buildDecisionTestPayload() {
     const dec = snapshotDecisionSettings();
-    const resultEl = document.getElementById("decisionTestResult");
-    if (!dec) return;
+    if (!dec) return null;
     const timeoutEl = document.getElementById("decisionTimeout");
     if (timeoutEl && !timeoutEl.closest("[hidden]") && !timeoutEl.reportValidity()) {
       showToast("请先修正决策模型超时时间（2–30 秒）", "error");
-      return;
+      return null;
     }
     const decisionPayload = {
       adapter: dec.adapter,
@@ -2216,10 +2241,32 @@
     } else if (dec.api_key) {
       decisionPayload.api_key = dec.api_key;
     }
+    return decisionPayload;
+  }
+
+  function testDecisionModel() {
+    const decisionPayload = buildDecisionTestPayload();
+    if (!decisionPayload) return;
     return runModelTest(
       document.getElementById("testDecisionModelBtn"),
-      resultEl,
-      { target: "decision", decision: decisionPayload },
+      document.getElementById("decisionTestResult"),
+      { target: "decision", rounds: 1, decision: decisionPayload },
+      { pairedButtons: [document.getElementById("benchmarkDecisionModelBtn")] },
+    );
+  }
+
+  function benchmarkDecisionModel() {
+    const decisionPayload = buildDecisionTestPayload();
+    if (!decisionPayload) return;
+    return runModelTest(
+      document.getElementById("benchmarkDecisionModelBtn"),
+      document.getElementById("decisionTestResult"),
+      { target: "decision", rounds: 3, decision: decisionPayload },
+      {
+        loadingText: "正在连续发起 3 次决策测速（冷启动 + 热连接）…",
+        testingLabel: "测速中…",
+        pairedButtons: [document.getElementById("testDecisionModelBtn")],
+      },
     );
   }
 
@@ -2251,6 +2298,7 @@
     document.getElementById("testGlobalModelBtn")?.addEventListener("click", testGlobalModel);
     document.getElementById("testVisionModelBtn")?.addEventListener("click", testVisionModel);
     document.getElementById("testDecisionModelBtn")?.addEventListener("click", testDecisionModel);
+    document.getElementById("benchmarkDecisionModelBtn")?.addEventListener("click", benchmarkDecisionModel);
   }
 
   function updateModelsFilterCounts(currentGamesMap = null) {
@@ -2865,12 +2913,15 @@
     sp.textContent = categoryLabels.multiplayer || "多人派对";
     const em = document.createElement("em");
     em.dataset.settingsCount = "multiplayer";
-    em.textContent = "6";
+    em.textContent = "8";
     btn.append(sp, em);
     btn.addEventListener("click", () => setActiveSettingsFilter("multiplayer"));
     container.appendChild(btn);
-    if (settingsSearchInput && settingsSearchInput.placeholder.includes("30")) {
-      settingsSearchInput.placeholder = "筛选 36 款游戏配置…";
+    if (
+      settingsSearchInput &&
+      (settingsSearchInput.placeholder.includes("30") || settingsSearchInput.placeholder.includes("36"))
+    ) {
+      settingsSearchInput.placeholder = "筛选 48 款游戏配置…";
     }
   }
 

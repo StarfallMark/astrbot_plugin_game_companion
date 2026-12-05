@@ -18,9 +18,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_badge_definitions_and_lucide_icons_contract() -> None:
-    assert len(ALL_GAME_TYPES) == 36
+    assert len(ALL_GAME_TYPES) == 48
     assert set(GAME_LABELS) == set(ALL_GAME_TYPES)
-    assert len(BADGE_DEFINITIONS) == 41
+    assert len(BADGE_DEFINITIONS) == 53
 
     expected_ids = {
         "first_win",
@@ -64,6 +64,18 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
         "draw_relay_artist",
         "texas_shark",
         "party_host",
+        "chess_grandmaster",
+        "go_sage",
+        "hive_monarch",
+        "star_2048_master",
+        "doudizhu_tycoon",
+        "mahjong_yakuman",
+        "splendor_patron",
+        "love_letter_envoy",
+        "davinci_cryptographer",
+        "kitten_defuser",
+        "wavelength_sync",
+        "mystery_sleuth",
     }
     assert {badge.id for badge in BADGE_DEFINITIONS} == expected_ids
 
@@ -117,7 +129,7 @@ def test_directory_and_json_file_paths_and_atomic_persistence(tmp_path: Path) ->
     assert profile["best_win_streak"] == 1
     assert profile["distinct_games_played"] == 1
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 41
+    assert profile["total_badge_count"] == 53
     assert set(profile["per_game"]) == set(ALL_GAME_TYPES)
     assert profile["per_game"]["gomoku"]["wins"] == 1
     assert profile["per_game"]["gomoku"]["best_streak"] == 1
@@ -217,15 +229,29 @@ def test_streaks_win_rate_isolation_and_all_34_badges(tmp_path: Path) -> None:
     assert set(play("draw_relay", "win")) == {"draw_relay_artist"}
     assert set(play("texas_holdem", "win")) == {"texas_shark", "party_host"}
 
+    # v0.13.0 Classic Strategy & Tabletop Expansion games (games 37..48 -> all 12 new badges!)
+    assert set(play("chess", "win")) == {"chess_grandmaster"}
+    assert set(play("go", "win")) == {"go_sage"}
+    assert set(play("hive", "win")) == {"hive_monarch"}
+    assert set(play("game_2048", "win")) == {"star_2048_master"}
+    assert set(play("doudizhu", "win")) == {"doudizhu_tycoon"}
+    assert set(play("mahjong", "win")) == {"mahjong_yakuman"}
+    assert set(play("splendor", "win")) == {"splendor_patron"}
+    assert set(play("love_letter", "win")) == {"love_letter_envoy"}
+    assert set(play("da_vinci_code", "win")) == {"davinci_cryptographer"}
+    assert set(play("exploding_kittens", "win")) == {"kitten_defuser"}
+    assert set(play("wavelength", "win")) == {"wavelength_sync"}
+    assert set(play("micro_mystery", "win")) == {"mystery_sleuth"}
+
     final_profile = store.get_profile(qq)
-    assert final_profile["total_games"] == 36
-    assert final_profile["total_wins"] == 30
+    assert final_profile["total_games"] == 48
+    assert final_profile["total_wins"] == 42
     assert final_profile["total_losses"] == 4
     assert final_profile["total_draws"] == 2
-    assert final_profile["win_rate"] == 83.3
-    assert final_profile["distinct_games_played"] == 36
-    assert final_profile["unlocked_badge_count"] == 41
-    assert len(all_unlocked) == 41
+    assert final_profile["win_rate"] == 87.5
+    assert final_profile["distinct_games_played"] == 48
+    assert final_profile["unlocked_badge_count"] == 53
+    assert len(all_unlocked) == 53
 
     # Different bound QQ stays strictly isolated.
     other = store.get_profile("30003")
@@ -386,13 +412,15 @@ def test_backwards_compatibility_with_v04_and_v05_stats_json(tmp_path: Path) -> 
     assert profile["total_games"] == 4
     assert profile["total_wins"] == 3
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 41
-    assert len(profile["per_game"]) == 36
+    assert profile["total_badge_count"] == 53
+    assert len(profile["per_game"]) == 48
     assert profile["per_game"]["codenames_duet"]["played"] == 0
     assert profile["per_game"]["tsuro"]["played"] == 0
     assert profile["per_game"]["peggle"]["played"] == 0
     assert profile["per_game"]["werewolf"]["played"] == 0
     assert profile["per_game"]["texas_holdem"]["played"] == 0
+    assert profile["per_game"]["chess"]["played"] == 0
+    assert profile["per_game"]["micro_mystery"]["played"] == 0
 
     # Playing a new v0.7.0 co-op game preserves old badges and unlocks new ones cleanly
     newly = store.record_match("10001", "老玩家", "codenames_duet", "win")
@@ -453,7 +481,7 @@ def test_qq_summary_formatting_for_empty_and_active_profiles(tmp_path: Path) -> 
     store = PlayerStatsStore(tmp_path)
     empty_summary = store.format_qq_summary("10001", display_name="阿星")
     assert "阿星" in empty_summary
-    assert "0 / 41" in empty_summary
+    assert "0 / 53" in empty_summary
 
     store.record_match("10001", "阿星", "gomoku", "win")
     store.record_match("10001", "阿星", "codenames_duet", "win")

@@ -397,12 +397,18 @@ async def test_web_chat_switch_parser_phrasings_negation_and_all_25_games(
         "我不会下中国象棋",
         "刚刚玩五子棋太刺激了",
         "象棋真难啊",
-        "换个游戏，玩国际象棋",
-        "我想玩国象",
+        "换个游戏，玩军棋",
         "today 玩得很开心",
     )
     for phrase in must_stay_chat:
         assert plugin._room_chat_action(room, phrase) == ("", {}), phrase
+
+    # v0.13.0: 国际象棋 / 国象 now route cleanly to chess (NOT xiangqi!)
+    for phrase in ("换个游戏，玩国际象棋", "我想玩国象"):
+        assert plugin._room_chat_action(room, phrase) == (
+            "switch_game",
+            {"game_type": "chess"},
+        ), phrase
 
     # Every single one of all 25 games switches cleanly by Chinese label or key!
     room.game_type = "gomoku"
@@ -529,6 +535,6 @@ def test_tool_docstring_and_private_context_preserve_contracts_and_lean_budget(
     tmp_path: Path,
 ) -> None:
     doc = inspect.getdoc(GameCompanionPlugin.create_room_tool) or ""
-    assert len(doc) < 720
+    assert len(doc) < 860
     assert "全部由用户进入 WebUI 后完成" in doc
     assert "切换游戏" in doc

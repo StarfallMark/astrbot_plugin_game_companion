@@ -66,6 +66,18 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "uno",
         "draw_relay",
         "texas_holdem",
+        "chess",
+        "go",
+        "hive",
+        "game_2048",
+        "doudizhu",
+        "mahjong",
+        "splendor",
+        "love_letter",
+        "da_vinci_code",
+        "exploding_kittens",
+        "wavelength",
+        "micro_mystery",
     }
     assert all(item["enabled"] is True for item in games.values())
     pig_fields = {item["key"]: item for item in games["pig_dice"]["fields"]}
@@ -107,6 +119,14 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
     th_fields = {item["key"]: item for item in games["texas_holdem"]["fields"]}
     assert th_fields["starting_chips"]["value"] == 1000
     assert th_fields["max_hands"]["value"] == 8
+    go_fields = {item["key"]: item for item in games["go"]["fields"]}
+    assert go_fields["board_size"]["value"] == "9"
+    mj_fields = {item["key"]: item for item in games["mahjong"]["fields"]}
+    assert mj_fields["default_players"]["value"] == 2
+    wl_fields = {item["key"]: item for item in games["wavelength"]["fields"]}
+    assert wl_fields["target_score"]["value"] == 10
+    mm_fields = {item["key"]: item for item in games["micro_mystery"]["fields"]}
+    assert mm_fields["ai_interrogation"]["value"] is True
 
 
 @pytest.mark.asyncio

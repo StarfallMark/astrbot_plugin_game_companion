@@ -56,6 +56,18 @@ ALL_GAME_TYPES: tuple[str, ...] = (
     "uno",
     "draw_relay",
     "texas_holdem",
+    "chess",
+    "go",
+    "hive",
+    "game_2048",
+    "doudizhu",
+    "mahjong",
+    "splendor",
+    "love_letter",
+    "da_vinci_code",
+    "exploding_kittens",
+    "wavelength",
+    "micro_mystery",
 )
 
 SHOWSTOPPER_GAME_TYPES: tuple[str, ...] = (
@@ -73,6 +85,21 @@ PARTY_V10_GAME_TYPES: tuple[str, ...] = (
     "uno",
     "draw_relay",
     "texas_holdem",
+)
+
+V13_GAME_TYPES: tuple[str, ...] = (
+    "chess",
+    "go",
+    "hive",
+    "game_2048",
+    "doudizhu",
+    "mahjong",
+    "splendor",
+    "love_letter",
+    "da_vinci_code",
+    "exploding_kittens",
+    "wavelength",
+    "micro_mystery",
 )
 
 GAME_LABELS: dict[str, str] = {
@@ -112,6 +139,18 @@ GAME_LABELS: dict[str, str] = {
     "uno": "霓虹UNO",
     "draw_relay": "灵魂画手传声筒",
     "texas_holdem": "星曜德州扑克",
+    "chess": "国际象棋",
+    "go": "迷你围棋",
+    "hive": "昆虫棋",
+    "game_2048": "星穹2048",
+    "doudizhu": "斗地主",
+    "mahjong": "星穹麻将",
+    "splendor": "璀璨宝石",
+    "love_letter": "星穹密信",
+    "da_vinci_code": "达芬奇密码",
+    "exploding_kittens": "超新星炸弹猫",
+    "wavelength": "星盘波长",
+    "micro_mystery": "迷你搜证推理",
 }
 
 _VALID_OUTCOMES = frozenset({"win", "loss", "draw"})
@@ -506,6 +545,103 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
         check=lambda rec, _flags: all(
             _game_played(rec, g) >= 1 for g in PARTY_V10_GAME_TYPES
         ),
+    ),
+    # v0.13.0 Classic Strategy & Tabletop Expansion badges (12)
+    BadgeDefinition(
+        id="chess_grandmaster",
+        name="星穹棋王",
+        desc="在国际象棋中击败对手获胜",
+        icon="crown",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "chess") >= 1,
+    ),
+    BadgeDefinition(
+        id="go_sage",
+        name="手谈国手",
+        desc="在迷你围棋中收官胜出",
+        icon="circle-dot",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "go") >= 1,
+    ),
+    BadgeDefinition(
+        id="hive_monarch",
+        name="蜂巢之主",
+        desc="在昆虫棋中围困敌方蜂后获胜",
+        icon="hexagon",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "hive") >= 1,
+    ),
+    BadgeDefinition(
+        id="star_2048_master",
+        name="天体合成师",
+        desc="在星穹2048中赢得对决或达成天体里程碑",
+        icon="grid-2x2",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "game_2048") >= 1,
+    ),
+    BadgeDefinition(
+        id="doudizhu_tycoon",
+        name="牌桌地主",
+        desc="在斗地主中赢得牌局胜利",
+        icon="spade",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "doudizhu") >= 1,
+    ),
+    BadgeDefinition(
+        id="mahjong_yakuman",
+        name="雀圣荣和",
+        desc="在星穹麻将中胡牌胜出",
+        icon="sparkles",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "mahjong") >= 1,
+    ),
+    BadgeDefinition(
+        id="splendor_patron",
+        name="宝石大亨",
+        desc="在璀璨宝石中夺得声望冠军",
+        icon="gem",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "splendor") >= 1,
+    ),
+    BadgeDefinition(
+        id="love_letter_envoy",
+        name="密信使者",
+        desc="在星穹密信中集齐信物获胜",
+        icon="mail",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "love_letter") >= 1,
+    ),
+    BadgeDefinition(
+        id="davinci_cryptographer",
+        name="密码学家",
+        desc="在达芬奇密码中破译对手全部数字牌",
+        icon="key-round",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "da_vinci_code") >= 1,
+    ),
+    BadgeDefinition(
+        id="kitten_defuser",
+        name="拆猫达人",
+        desc="在超新星炸弹猫中存活至最后夺冠",
+        icon="bomb",
+        tier="silver",
+        check=lambda rec, _flags: _game_wins(rec, "exploding_kittens") >= 1,
+    ),
+    BadgeDefinition(
+        id="wavelength_sync",
+        name="波长共鸣",
+        desc="在星盘波长中携手达成目标默契分",
+        icon="radio",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "wavelength") >= 1,
+    ),
+    BadgeDefinition(
+        id="mystery_sleuth",
+        name="星穹名侦探",
+        desc="在迷你搜证推理中成功指认真凶",
+        icon="search",
+        tier="gold",
+        check=lambda rec, _flags: _game_wins(rec, "micro_mystery") >= 1,
     ),
 )
 

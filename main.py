@@ -33,6 +33,7 @@ from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
 from .card_renderer import render_game_menu_card, render_rooms_status_card
 from .chain_reaction import ChainReactionGame
+from .chess_game import ChessGame
 from .codenames_duet import CodenamesDuetGame
 from .codenames_duet_ai import (
     choose_bot_guesses_with_decision,
@@ -46,6 +47,7 @@ from .connect4 import RED as CONNECT4_RED
 from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame, CustomBoardStore
+from .da_vinci_code import DaVinciCodeGame
 from .decision_client import (
     DEFAULT_GEMINI_DECISION_MODEL,
     DEFAULT_GEMINI_DECISIONS_URL,
@@ -60,18 +62,32 @@ from .decision_client import (
     ScoreQuestion,
 )
 from .decision_client import VALID_ADAPTERS as DECISION_VALID_ADAPTERS
+from .doudizhu import DoudizhuGame
 from .draw_guess import DrawGuessGame
 from .draw_relay import DrawRelayGame
+from .exploding_kittens import ExplodingKittensGame
 from .fate_roulette import FateRouletteGame
+from .game_2048 import Game2048
+from .go_game import GoGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
 from .hanabi import HanabiGame
+from .hive_game import HiveGame
 from .laser_chess import LaserChessGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
+from .love_letter import LoveLetterGame
 from .ludo import LudoGame
+from .mahjong import MahjongGame
 from .mastermind import MastermindGame
-from .models import GameRoom, GameType, TurtleSoupMode, Visitor
+from .micro_mystery import MicroMysteryGame
+from .models import (
+    V13_GAME_CLASSES,
+    GameRoom,
+    GameType,
+    TurtleSoupMode,
+    Visitor,
+)
 from .old_maid import OldMaidGame
 from .othello import BLACK as OTHELLO_BLACK
 from .othello import WHITE as OTHELLO_WHITE
@@ -82,13 +98,18 @@ from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
 from .room_manager import (
     COOP_V7_GAMES,
-    PARTY_V10_GAME_CLASSES,
+    MULTIPLAYER_LOBBY_GAME_CLASSES,
+    MULTIPLAYER_LOBBY_GAMES,
     PARTY_V10_GAMES,
     SHOWSTOPPER_V9_GAMES,
     SUPPORTED_GAMES,
+    V13_ALL_GAMES,
+    V13_DUEL_GAMES,
+    V13_MULTI_GAMES,
     RoomManager,
 )
 from .server import GameRoomServer
+from .splendor import SplendorGame
 from .stats_store import PlayerStatsStore
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
@@ -145,13 +166,14 @@ from .twenty_questions_ai import (
 )
 from .undercover import UndercoverGame
 from .uno import UnoGame
+from .wavelength import WavelengthGame
 from .werewolf import WerewolfGame
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.12.2"
+PLUGIN_VERSION = "0.13.0"
 FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
 _VISION_PROBE_PNG_DATA_URL = (
     "data:image/png;base64,"
@@ -170,6 +192,10 @@ COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
 )
 SHOWSTOPPER_V9_GAME_TYPES: frozenset[str] = frozenset(SHOWSTOPPER_V9_GAMES)
 PARTY_V10_GAME_TYPES: frozenset[str] = frozenset(PARTY_V10_GAMES)
+V13_DUEL_GAME_TYPES: frozenset[str] = frozenset(V13_DUEL_GAMES)
+V13_MULTI_GAME_TYPES: frozenset[str] = frozenset(V13_MULTI_GAMES)
+V13_ALL_GAME_TYPES: frozenset[str] = frozenset(V13_ALL_GAMES)
+MULTIPLAYER_LOBBY_GAME_TYPES: frozenset[str] = frozenset(MULTIPLAYER_LOBBY_GAMES)
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
     {
@@ -767,6 +793,124 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "chess",
+        "label": "国际象棋",
+        "description": "经典 8×8 星穹西洋棋，完整支持王车易位、吃过路兵、底线升变与三档 0-Token 战术 AI。",
+        "fields": (),
+    },
+    {
+        "game_type": "go",
+        "label": "迷你围棋",
+        "description": "9×9 速战 / 13×13 进阶手谈围棋，含提子、打劫禁着、实时领地推演与自动数子计目。",
+        "fields": (
+            {
+                "key": "board_size",
+                "config_key": "go.board_size",
+                "label": "默认棋盘路数",
+                "type": "select",
+                "default": "9",
+                "options": (
+                    {"value": "9", "label": "9×9 速战棋盘（贴 5.5 目）"},
+                    {"value": "13", "label": "13×13 进阶棋盘（贴 6.5 目）"},
+                ),
+                "hint": "新一局默认路数；玩家开局前也可在页面自由切换。",
+            },
+        ),
+    },
+    {
+        "game_type": "hive",
+        "label": "昆虫棋",
+        "description": "无棋盘六角蜂巢策略对战：蜂后、甲虫、蜘蛛、蚱蜢、兵蚁五大昆虫协同围困敌方蜂后。",
+        "fields": (),
+    },
+    {
+        "game_type": "game_2048",
+        "label": "星穹2048",
+        "description": "支持 1v1 双屏对决（高阶合成投掷冰霜陨石冻结敌盘）与无尽独奏挑战。",
+        "fields": (),
+    },
+    {
+        "game_type": "doudizhu",
+        "label": "斗地主",
+        "description": "3 人经典叫分斗地主（支持 AI 补位），完整支持顺子、连对、飞机、炸弹王炸与春天翻倍。",
+        "fields": (),
+    },
+    {
+        "game_type": "mahjong",
+        "label": "星穹麻将",
+        "description": "2–4 人立直麻将牌桌（支持 AI 补位），含吃碰杠、立直听牌提示与多番型荣和/自摸结算。",
+        "fields": (
+            {
+                "key": "default_players",
+                "config_key": "mahjong.default_players",
+                "label": "默认牌桌人数",
+                "type": "int",
+                "default": 2,
+                "minimum": 2,
+                "maximum": 4,
+                "unit": "人",
+                "hint": "2 人节奏明快，4 人标准东南西北风牌局。",
+            },
+        ),
+    },
+    {
+        "game_type": "splendor",
+        "label": "璀璨宝石",
+        "description": "2–4 人经典引擎构建桌游（支持 AI 补位），收集宝石、预留与购置发展卡赢得贵族加冕。",
+        "fields": (),
+    },
+    {
+        "game_type": "love_letter",
+        "label": "星穹密信",
+        "description": "2–4 人极简宫廷推理卡牌（支持 AI 补位），16 张 8 身份牌步步惊心争夺星穹信物。",
+        "fields": (),
+    },
+    {
+        "game_type": "da_vinci_code",
+        "label": "达芬奇密码",
+        "description": "2–4 人黑白升序逻辑破译（支持 AI 补位），推理对手隐藏数字牌并连猜淘汰对手。",
+        "fields": (),
+    },
+    {
+        "game_type": "exploding_kittens",
+        "label": "超新星炸弹猫",
+        "description": "2–5 人高能拆弹聚会卡牌（支持 AI 补位），预知、跳过、甩锅、顺手牵羊与秘密回塞炸弹。",
+        "fields": (),
+    },
+    {
+        "game_type": "wavelength",
+        "label": "星盘波长",
+        "description": "2–6 人合作默契调频（支持 AI 补位），64 组精选光谱，灵媒出词引导队友拨盘命中靶心。",
+        "fields": (
+            {
+                "key": "target_score",
+                "config_key": "wavelength.target_score",
+                "label": "合作胜利目标分",
+                "type": "int",
+                "default": 10,
+                "minimum": 6,
+                "maximum": 20,
+                "unit": "分",
+                "hint": "6 轮内全队累计达到目标分即携手共鸣获胜。",
+            },
+        ),
+    },
+    {
+        "game_type": "micro_mystery",
+        "label": "迷你搜证推理",
+        "description": "2–5 人轻剧本杀搜证推理（支持 AI 补位），内置 6 大原创密室悬案，勘验证物并盘问嫌疑人指认真凶。",
+        "fields": (
+            {
+                "key": "ai_interrogation",
+                "config_key": "micro_mystery.ai_interrogation",
+                "label": "启用 AI 嫌疑人自由盘问",
+                "type": "bool",
+                "default": True,
+                "hint": "开启后优先由房间模型以嫌疑人口吻沉浸式答辩，不可用时自动 0-Token 兜底。",
+            },
+        ),
+    },
 )
 
 
@@ -1002,6 +1146,17 @@ class GameCompanionPlugin(Star):
         self.texas_holdem_max_hands = self._cfg_int(
             "texas_holdem.max_hands", 8, minimum=1, maximum=30
         )
+        raw_go_size = self._cfg_str("go.board_size", "9")
+        self.go_board_size = 13 if raw_go_size == "13" else 9
+        self.mahjong_default_players = self._cfg_int(
+            "mahjong.default_players", 2, minimum=2, maximum=4
+        )
+        self.wavelength_target_score = self._cfg_int(
+            "wavelength.target_score", 10, minimum=6, maximum=20
+        )
+        self.micro_mystery_ai_interrogation = self._cfg_bool(
+            "micro_mystery.ai_interrogation", True
+        )
         self.multiplayer_turn_timeout = self._cfg_non_negative(
             "multiplayer.turn_timeout_seconds", 60
         )
@@ -1057,9 +1212,14 @@ class GameCompanionPlugin(Star):
             uno_stack_draw=self.uno_stack_draw,
             texas_holdem_starting_chips=self.texas_holdem_starting_chips,
             texas_holdem_max_hands=self.texas_holdem_max_hands,
+            go_board_size=self.go_board_size,
+            mahjong_default_players=self.mahjong_default_players,
+            wavelength_target_score=self.wavelength_target_score,
+            micro_mystery_ai_interrogation=self.micro_mystery_ai_interrogation,
             enabled_games=self.enabled_games,
             xiangqi_engine=self.xiangqi_engine,
             event_callback=self._on_room_event,
+            v13_llm_callback=self._call_v13_llm,
         )
         self.room_server = GameRoomServer(
             self,
@@ -1306,7 +1466,7 @@ class GameCompanionPlugin(Star):
         按人格定难度。已有房间传新 game_type 可切换游戏；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
 
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack/werewolf/avalon/undercover/uno/draw_relay/texas_holdem。
+            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack/werewolf/avalon/undercover/uno/draw_relay/texas_holdem/chess/go/hive/game_2048/doudizhu/mahjong/splendor/love_letter/da_vinci_code/exploding_kittens/wavelength/micro_mystery。
             difficulty(string): easy/normal/hard。
             turtle_soup_mode(string): 海龟汤/20问 bot_host/player_host，其余忽略。
             admin_room(boolean): 仅群管理员要管理员房间时 true，其余 false。
@@ -1497,6 +1657,18 @@ class GameCompanionPlugin(Star):
             "uno": "2–6 人正统 108 张霓虹UNO派对牌局，支持喊 UNO、抓漏喊与罚牌叠加",
             "draw_relay": "3–8 人灵魂画手传声筒（出题→作画→猜词接龙），终局开启爆笑演变影院",
             "texas_holdem": f"2–8 人星曜德州扑克锦标赛（起始 {self.manager.texas_holdem_starting_chips} 筹码 · {self.manager.texas_holdem_max_hands} 手），私密底牌与边池拆分",
+            "chess": "8×8 星穹国际象棋，完整支持王车易位、吃过路兵、底线升变与三档战术 AI",
+            "go": f"9×9 / 13×13 迷你围棋（默认 {self.manager.go_board_size} 路），提子打劫与实时领地数子计目",
+            "hive": "六角蜂巢昆虫棋，五类昆虫技能协同围困敌方蜂后",
+            "game_2048": "星穹2048，支持 1v1 双屏冰霜陨石对决与无尽独奏挑战",
+            "doudizhu": "3 人经典叫分斗地主（AI 补位），炸弹王炸春天全规则",
+            "mahjong": f"2–4 人星穹立直麻将（默认 {self.manager.mahjong_default_players} 人），吃碰杠立直听牌提示与多番型胡牌",
+            "splendor": "2–4 人璀璨宝石引擎构建，收集宝石购置发展卡赢得贵族加冕",
+            "love_letter": "2–4 人星穹密信极简宫廷推理，8 种身份牌争夺信物",
+            "da_vinci_code": "2–4 人达芬奇密码黑白升序破译，连猜揭晓对手暗牌",
+            "exploding_kittens": "2–5 人超新星炸弹猫，预知跳过甩锅拆除与秘密回塞炸弹",
+            "wavelength": f"2–6 人星盘波长默契调频（目标 {self.manager.wavelength_target_score} 分），64 组光谱灵媒给词猜刻度",
+            "micro_mystery": "2–5 人迷你搜证推理，6 大原创密室悬案搜证盘问指认真凶",
         }
         enabled = [
             game_type
@@ -2094,6 +2266,8 @@ class GameCompanionPlugin(Star):
                 f"星曜德州扑克：第 {game.hand_number}/{game.max_hands} 手（{game.street}），"
                 f"底池 {game.pot}，当前注额 {game.current_bet}。"
             )
+        elif isinstance(game, V13_GAME_CLASSES):
+            detail = str(getattr(game, "summary", "") or f"{cls._game_label(room.game_type)}进行中。")
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -2544,6 +2718,101 @@ class GameCompanionPlugin(Star):
             lines.append(
                 f"星曜德州扑克：第 {game.hand_number}/{game.max_hands} 手（{game.street}），"
                 f"底池 {game.pot}，公共牌：{board}。严禁透露任何玩家未摊牌的私密底牌！"
+            )
+            return lines
+
+        if isinstance(game, ChessGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            human_c = "白" if game.human_color == "w" else "黑"
+            lines.append(
+                f"国际象棋：玩家执{human_c}，第 {game.move_count} 步，轮到{turn}。"
+                + (f"最新：{game.summary}" if game.summary else "")
+            )
+            return lines
+
+        if isinstance(game, GoGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            human_c = "黑" if game.human_color == 1 else "白"
+            lines.append(
+                f"迷你围棋（{game.size}×{game.size}）：玩家执{human_c}（贴 {game.komi} 目），"
+                f"第 {game.move_count} 手，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, HiveGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            human_c = "白" if game.human_color == "white" else "黑"
+            lines.append(
+                f"昆虫棋：玩家执{human_c}，第 {game.move_count} 步，轮到{turn}。"
+            )
+            return lines
+
+        if isinstance(game, Game2048):
+            if game.mode == "solo":
+                lines.append(
+                    f"星穹2048（独奏）：当前 {game.human_score} 分，最高块 {game.human_max_tile}，已走 {game.human_moves} 步。"
+                )
+            else:
+                lines.append(
+                    f"星穹2048（双屏对决）：玩家 {game.human_score} 分(最高 {game.human_max_tile}) / "
+                    f"Bot {game.bot_score} 分(最高 {game.bot_max_tile})，第 {game.human_moves}/{game.max_moves} 步。"
+                )
+            return lines
+
+        if isinstance(game, DoudizhuGame):
+            lines.append(
+                f"斗地主：阶段={game.phase}，倍率 ×{game.multiplier}，炸弹 {game.bomb_count} 个。"
+                "严禁透露任何玩家未打出的隐藏手牌或未公开底牌！"
+            )
+            return lines
+
+        if isinstance(game, MahjongGame):
+            lines.append(
+                f"星穹麻将：阶段={game.phase}，牌山余 {game.wall_remaining} 张，共 {len(game.seats)} 位雀士。"
+                "严禁透露任何玩家未打出的隐藏手牌或牌山暗牌！"
+            )
+            return lines
+
+        if isinstance(game, SplendorGame):
+            lines.append(
+                f"璀璨宝石：第 {game.round} 轮，目标 {game.target_points} 声望，共 {len(game.seats)} 位宝石商。"
+                "严禁透露其他玩家盲预留的发展卡！"
+            )
+            return lines
+
+        if isinstance(game, LoveLetterGame):
+            lines.append(
+                f"星穹密信：第 {game.round} 轮，牌库余 {len(game._deck) if hasattr(game, '_deck') else 0} 张，目标 {game.target_tokens} 信物。"
+                "严禁透露任何玩家的暗牌身份或被牧师偷看的结果！"
+            )
+            return lines
+
+        if isinstance(game, DaVinciCodeGame):
+            lines.append(
+                f"达芬奇密码：阶段={game.phase}，共 {len(game.seats)} 位密码学家。"
+                "严禁透露任何玩家尚未翻开的隐藏数字牌！"
+            )
+            return lines
+
+        if isinstance(game, ExplodingKittensGame):
+            lines.append(
+                f"超新星炸弹猫：阶段={game.phase}，牌库余 {len(game._deck) if hasattr(game, '_deck') else 0} 张。"
+                "严禁透露任何玩家的隐藏手牌、炸弹精确位置或预知未来结果！"
+            )
+            return lines
+
+        if isinstance(game, WavelengthGame):
+            lines.append(
+                f"星盘波长：第 {game.round}/{game.max_rounds} 轮，阶段={game.phase}，团队合作分 {game.total_coop_score}/{game.target_score}。"
+                "揭晓前严禁泄露任何关于秘密目标刻度或偏向的提示！"
+            )
+            return lines
+
+        if isinstance(game, MicroMysteryGame):
+            case_title = getattr(getattr(game, "_case", None), "title", "密室悬案")
+            lines.append(
+                f"迷你搜证推理《{case_title}》：阶段={game.phase}，剩余行动点 {game.ap_left}/{game.ap_max}。"
+                "严禁在右侧闲聊泄露真凶身份、作案手法或未勘验证物详情！"
             )
             return lines
 
@@ -3306,6 +3575,7 @@ class GameCompanionPlugin(Star):
             return
         if event_name in {
             "party_changed",
+            "v13_changed",
             "drawing_changed",
             "draw_guess_completed",
             "mastermind_changed",
@@ -3420,6 +3690,25 @@ class GameCompanionPlugin(Star):
             )
         finally:
             self._party_speech_inflight.discard(key)
+
+    async def _call_v13_llm(
+        self, room: GameRoom, system_prompt: str, user_prompt: str
+    ) -> str:
+        """Optional lightweight LLM callback for Micro Mystery interrogation & Wavelength clues."""
+        provider = self._resolve_room_provider(room)
+        if provider is None or not callable(getattr(provider, "text_chat", None)):
+            return ""
+        try:
+            resp = await provider.text_chat(
+                prompt=user_prompt, system_prompt=system_prompt
+            )
+            return str(getattr(resp, "completion_text", "") or "").strip()
+        except Exception as exc:
+            logger.debug(
+                "[GameCompanion] v0.13 游戏模型调用异常（将回退 0-Token 规则引擎）: %s",
+                exc,
+            )
+            return ""
 
     @classmethod
     def _opening_commentary_prompt(cls, room: GameRoom) -> str:
@@ -3542,6 +3831,41 @@ class GameCompanionPlugin(Star):
                 f"星曜德州扑克（共 {len(game.seats)} 人，起始筹码 {game.starting_chips}，共 {game.max_hands} 手）开局，"
                 "底牌已私密派发，严禁透露任何玩家未摊牌底牌。"
             )
+        elif isinstance(game, ChessGame):
+            human = "白" if game.human_color == "w" else "黑"
+            first = "玩家" if game.human_color == "w" else "Bot"
+            facts = f"国际象棋开局：玩家执{human}，白方先手（由{first}先行）。"
+        elif isinstance(game, GoGame):
+            human = "黑" if game.human_color == 1 else "白"
+            first = "玩家" if game.human_color == 1 else "Bot"
+            facts = f"{game.size}×{game.size} 迷你围棋开局：玩家执{human}，黑先贴 {game.komi} 目（由{first}先行）。"
+        elif isinstance(game, HiveGame):
+            human = "白" if game.human_color == "white" else "黑"
+            first = "玩家" if game.human_color == "white" else "Bot"
+            facts = f"昆虫棋开局：玩家执{human}（由{first}先行），围困对方蜂后获胜。"
+        elif isinstance(game, Game2048):
+            facts = (
+                "星穹2048无尽独奏开局，向更高天体冲刺！"
+                if game.mode == "solo"
+                else f"星穹2048双屏对决开局（限 {game.max_moves} 步），高阶合成可投掷冰霜陨石冻结敌盘。"
+            )
+        elif isinstance(game, DoudizhuGame):
+            facts = "3 人斗地主开局，手牌已发齐进入叫分抢地主阶段，严禁透露任何隐藏手牌或底牌。"
+        elif isinstance(game, MahjongGame):
+            facts = f"{len(game.seats)} 人星穹麻将开局，牌山已就绪，严禁透露任何隐藏手牌。"
+        elif isinstance(game, SplendorGame):
+            facts = f"{len(game.seats)} 人璀璨宝石开局（目标 {game.target_points} 声望），严禁透露他人盲预留卡。"
+        elif isinstance(game, LoveLetterGame):
+            facts = f"{len(game.seats)} 人星穹密信开局（目标 {game.target_tokens} 信物），严禁透露任何暗牌身份。"
+        elif isinstance(game, DaVinciCodeGame):
+            facts = f"{len(game.seats)} 人达芬奇密码开局，严禁透露任何未翻开数字牌。"
+        elif isinstance(game, ExplodingKittensGame):
+            facts = f"{len(game.seats)} 人超新星炸弹猫开局，严禁透露任何隐藏手牌或炸弹位置。"
+        elif isinstance(game, WavelengthGame):
+            facts = f"{len(game.seats)} 人星盘波长合作开局（目标 {game.target_score} 分），揭晓前严禁泄露秘密目标刻度。"
+        elif isinstance(game, MicroMysteryGame):
+            case_title = getattr(getattr(game, "_case", None), "title", "密室悬案")
+            facts = f"迷你搜证推理《{case_title}》（共 {len(game.seats)} 人）开局，严禁泄露真凶或未勘验证物详情。"
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -3585,14 +3909,25 @@ class GameCompanionPlugin(Star):
                     flags.add("natural_blackjack")
             elif isinstance(room.game, DrawGuessGame):
                 outcome = "win" if room.game.solved else "loss"
-            elif isinstance(room.game, PARTY_V10_GAME_CLASSES):
-                participated = any(
-                    not seat.is_ai and seat.visitor_number == visitor.number
-                    for seat in room.game.seats
+            elif isinstance(room.game, MULTIPLAYER_LOBBY_GAME_CLASSES):
+                matched_seat = next(
+                    (
+                        seat
+                        for seat in room.game.seats
+                        if not seat.is_ai and seat.visitor_number == visitor.number
+                    ),
+                    None,
                 )
-                if not participated:
+                if matched_seat is None:
                     continue
-                outcome = "win" if room.game.human_won(visitor.number) else "loss"
+                if hasattr(room.game, "did_seat_win"):
+                    outcome = (
+                        "win"
+                        if room.game.did_seat_win(matched_seat.seat_id)
+                        else "loss"
+                    )
+                else:
+                    outcome = "win" if room.game.human_won(visitor.number) else "loss"
             elif isinstance(room.game, COOP_V7_GAMES):
                 outcome = (
                     "win"
@@ -3766,6 +4101,12 @@ class GameCompanionPlugin(Star):
             return game.summary or f"灵魂画手传声筒演变影院圆满落幕（共 {len(game.seats)} 条画卷）"
         if isinstance(game, TexasHoldemGame):
             return game.summary or f"星曜德州扑克结束（共 {game.hand_number} 手）：{game.winner_label or '最终筹码已结算'}"
+        if isinstance(game, V13_GAME_CLASSES):
+            if getattr(game, "summary", ""):
+                return str(game.summary)
+            label = getattr(game, "winner_label", "")
+            if label:
+                return f"{label}"
         return {
             "human_win": "玩家获胜",
             "bot_win": "Bot 获胜",
@@ -4932,6 +5273,134 @@ class GameCompanionPlugin(Star):
                 "holdem",
             ),
         ),
+        (
+            "chess",
+            (
+                "星穹国际象棋",
+                "国际象棋",
+                "西洋棋",
+                "国象",
+                "chess",
+            ),
+        ),
+        (
+            "go",
+            (
+                "星穹迷你围棋",
+                "迷你围棋",
+                "小围棋",
+                "围棋",
+                "手谈",
+                "weiqi",
+                "baduk",
+                "go",
+            ),
+        ),
+        (
+            "hive",
+            (
+                "昆虫棋",
+                "蜂巢棋",
+                "蜂窝棋",
+                "hive",
+            ),
+        ),
+        (
+            "game_2048",
+            (
+                "星穹2048",
+                "星穹 2048",
+                "2048",
+                "game_2048",
+                "game-2048",
+            ),
+        ),
+        (
+            "doudizhu",
+            (
+                "欢乐斗地主",
+                "斗地主",
+                "doudizhu",
+                "ddz",
+            ),
+        ),
+        (
+            "mahjong",
+            (
+                "星穹麻将",
+                "立直麻将",
+                "日麻",
+                "雀魂",
+                "麻将",
+                "mahjong",
+                "riichi",
+            ),
+        ),
+        (
+            "splendor",
+            (
+                "璀璨宝石",
+                "宝石商人",
+                "宝石棋",
+                "splendor",
+            ),
+        ),
+        (
+            "love_letter",
+            (
+                "星穹密信",
+                "情书",
+                "密信",
+                "love_letter",
+                "love-letter",
+                "love letter",
+            ),
+        ),
+        (
+            "da_vinci_code",
+            (
+                "达芬奇密码",
+                "达文西密码",
+                "终极密码",
+                "da_vinci_code",
+                "da-vinci-code",
+                "davinci",
+            ),
+        ),
+        (
+            "exploding_kittens",
+            (
+                "超新星炸弹猫",
+                "炸弹猫",
+                "爆炸猫",
+                "拆弹猫",
+                "exploding_kittens",
+                "exploding-kittens",
+                "exploding kittens",
+            ),
+        ),
+        (
+            "wavelength",
+            (
+                "星盘波长",
+                "心灵波长",
+                "波长",
+                "wavelength",
+            ),
+        ),
+        (
+            "micro_mystery",
+            (
+                "迷你搜证推理",
+                "迷你搜证",
+                "搜证推理",
+                "微推理",
+                "迷你剧本杀",
+                "micro_mystery",
+                "micro-mystery",
+                "micro mystery",
+            ),
+        ),
         ("ludo", ("飞行棋", "飞机棋", "飞棋", "ludo")),
         (
             "connect4",
@@ -5051,7 +5520,7 @@ class GameCompanionPlugin(Star):
             ("二十一点", "21点", "21 点", "21點", "二一点", "黑杰克", "blackjack", "black-jack", "black jack"),
         ),
     )
-    _EXCLUDED_GAME_RE = re.compile(r"国际象棋|(?<!中)国象(?!棋)")
+    _EXCLUDED_GAME_RE = re.compile(r"(?!)")
     _CLAUSE_SPLIT_RE = re.compile(r"[，,。！？!?;；\n]+")
     _SWITCH_PREFIX_CUE_RE = re.compile(
         r"(?:切换成?|切到|切个?|换成|换到|换个游戏|换种游戏|换游戏|换个|换一下|换下|换玩|换一[局盘把场]|换|"
@@ -5538,6 +6007,22 @@ class GameCompanionPlugin(Star):
             return "灵魂画手传声筒：在演变影院正式揭晓前，严禁透露其他玩家未公开的题目、画作或猜测。"
         if game_type == "texas_holdem":
             return "星曜德州扑克：严禁在聊天中透露任何玩家未摊牌的私密底牌。"
+        if game_type == "doudizhu":
+            return "斗地主：严禁在聊天中透露任何玩家未打出的隐藏手牌或未公开底牌。"
+        if game_type == "mahjong":
+            return "星穹麻将：严禁在聊天中透露任何玩家的隐藏手牌、听牌暗张或牌山暗牌。"
+        if game_type == "splendor":
+            return "璀璨宝石：严禁在聊天中透露其他玩家盲预留的发展卡。"
+        if game_type == "love_letter":
+            return "星穹密信：严禁在聊天中透露任何玩家当前暗牌身份或被牧师偷看的结果。"
+        if game_type == "da_vinci_code":
+            return "达芬奇密码：严禁在聊天中透露任何玩家尚未翻开的隐藏数字牌。"
+        if game_type == "exploding_kittens":
+            return "超新星炸弹猫：严禁在聊天中透露任何玩家手牌、预知未来结果或炸弹回塞位置。"
+        if game_type == "wavelength":
+            return "星盘波长：揭晓前严禁在聊天中透露任何关于秘密目标刻度或数字位置的提示。"
+        if game_type == "micro_mystery":
+            return "迷你搜证推理：严禁在右侧闲聊中透露真凶身份、作案手法或尚未勘验的隐藏证物详情。"
         if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
             return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         return ""
@@ -6453,7 +6938,7 @@ class GameCompanionPlugin(Star):
             role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         elif room.game_type == "tsuro":
             role_constraint = self._chat_game_rules("tsuro", game=room.game)
-        elif room.game_type in PARTY_V10_GAME_TYPES:
+        elif room.game_type in MULTIPLAYER_LOBBY_GAME_TYPES:
             role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         event_rule = (
             f"游戏伴侣 WebUI({self._game_label(room.game_type)})：保持原有人格和语气，"
@@ -7468,6 +7953,30 @@ class GameCompanionPlugin(Star):
             parts.append("入席进入多人大厅，可邀好友或 AI 补位开启灵魂画手传声筒")
         elif room.game_type == "texas_holdem":
             parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星曜德州扑克")
+        elif room.game_type == "chess":
+            parts.append("入席后选执白或执黑开启星穹国际象棋")
+        elif room.game_type == "go":
+            parts.append("入席后选 9 路或 13 路棋盘与执子开启迷你围棋")
+        elif room.game_type == "hive":
+            parts.append("入席后选先后手开启六角蜂巢昆虫棋")
+        elif room.game_type == "game_2048":
+            parts.append("入席后选双屏对决或无尽独奏开启星穹2048")
+        elif room.game_type == "doudizhu":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启 3 人斗地主")
+        elif room.game_type == "mahjong":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星穹麻将")
+        elif room.game_type == "splendor":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启璀璨宝石")
+        elif room.game_type == "love_letter":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星穹密信")
+        elif room.game_type == "da_vinci_code":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启达芬奇密码")
+        elif room.game_type == "exploding_kittens":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启超新星炸弹猫")
+        elif room.game_type == "wavelength":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星盘波长")
+        elif room.game_type == "micro_mystery":
+            parts.append("入席进入多人大厅，可选案卷并邀好友或 AI 补位开启迷你搜证推理")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -7690,6 +8199,16 @@ class GameCompanionPlugin(Star):
             raise ValueError("不支持的模型测试目标")
 
         if target == "decision":
+            raw_rounds = payload.get("rounds", 1)
+            if isinstance(raw_rounds, bool):
+                raise ValueError("测速轮数必须是 1-5 之间的整数")
+            try:
+                rounds = int(raw_rounds)
+            except (TypeError, ValueError):
+                raise ValueError("测速轮数必须是 1-5 之间的整数") from None
+            if not 1 <= rounds <= 5:
+                raise ValueError("测速轮数必须是 1-5 之间的整数")
+
             raw_decision = payload.get("decision")
             if raw_decision is None:
                 raw_decision = {}
@@ -7704,6 +8223,7 @@ class GameCompanionPlugin(Star):
                 return {
                     "ok": False,
                     "skipped": True,
+                    "benchmark": rounds > 1,
                     "target": "decision",
                     "message": "当前决策模型为「无」，不会调用决策接口（默认回退对话主模型）",
                 }
@@ -7751,45 +8271,128 @@ class GameCompanionPlugin(Star):
                 if adapter == "astrbot":
                     return {
                         "ok": False,
+                        "benchmark": rounds > 1,
                         "target": "decision",
                         "adapter": active_adapter,
                         "message": "当前 AstrBot 版本未内置决策服务，请改选 Laya / Jev / Gemini 直连",
                     }
                 return {
                     "ok": False,
+                    "benchmark": rounds > 1,
                     "target": "decision",
                     "adapter": active_adapter,
                     "message": "尚未配置 API Key 或本地 API 地址，请填写后再测试",
                 }
-            t0 = time.perf_counter()
             try:
-                ans = await probe.choose(
-                    "连通性测试：请选 ok",
-                    {"ok": "正常", "fail": "异常"},
-                    state={"probe": True},
+                if rounds == 1:
+                    t0 = time.perf_counter()
+                    try:
+                        ans = await probe.choose(
+                            "连通性测试：请选 ok",
+                            {"ok": "正常", "fail": "异常"},
+                            state={"probe": True},
+                        )
+                        latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                        return {
+                            "ok": True,
+                            "benchmark": False,
+                            "target": "decision",
+                            "adapter": active_adapter,
+                            "latency_ms": latency_ms,
+                            "choice": ans.value,
+                            "confidence": round(float(ans.confidence), 3),
+                            "message": f"决策接口正常 · {active_adapter}（{latency_ms}ms，返回 {ans.value}）",
+                        }
+                    except Exception as exc:
+                        latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                        err_text = str(exc).strip() or type(exc).__name__
+                        if effective_key:
+                            err_text = err_text.replace(effective_key, "****")
+                        err_text = re.sub(r"\s+", " ", err_text)[:160]
+                        return {
+                            "ok": False,
+                            "benchmark": False,
+                            "target": "decision",
+                            "adapter": active_adapter,
+                            "latency_ms": latency_ms,
+                            "message": f"决策接口测试失败（{latency_ms}ms）：{err_text}",
+                        }
+
+                samples_ms: list[int] = []
+                errors: list[str] = []
+                last_choice = ""
+                for idx in range(rounds):
+                    t0 = time.perf_counter()
+                    try:
+                        ans = await probe.choose(
+                            f"延迟测速第 {idx + 1} 次：请选 ok",
+                            {"ok": "正常", "fail": "异常"},
+                            state={"probe": True, "round": idx + 1},
+                        )
+                        samples_ms.append(max(1, int((time.perf_counter() - t0) * 1000)))
+                        last_choice = ans.value
+                    except Exception as exc:
+                        err_text = str(exc).strip() or type(exc).__name__
+                        if effective_key:
+                            err_text = err_text.replace(effective_key, "****")
+                        errors.append(re.sub(r"\s+", " ", err_text)[:120])
+
+                success_count = len(samples_ms)
+                if success_count == 0:
+                    return {
+                        "ok": False,
+                        "benchmark": True,
+                        "target": "decision",
+                        "adapter": active_adapter,
+                        "total_rounds": rounds,
+                        "success_count": 0,
+                        "rounds_ms": [],
+                        "message": f"决策模型测速失败（0/{rounds} 成功）：{errors[0] if errors else '未知错误'}",
+                    }
+                min_ms = min(samples_ms)
+                max_ms = max(samples_ms)
+                avg_ms = round(sum(samples_ms) / success_count)
+                warm_avg_ms = (
+                    round(sum(samples_ms[1:]) / len(samples_ms[1:]))
+                    if success_count >= 2
+                    else avg_ms
                 )
-                latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                if warm_avg_ms < 200:
+                    grade = "极速"
+                elif warm_avg_ms < 500:
+                    grade = "流畅"
+                elif warm_avg_ms < 1200:
+                    grade = "一般"
+                else:
+                    grade = "较慢"
+                rounds_str = " / ".join(f"{ms}ms" for ms in samples_ms)
+                if success_count == rounds:
+                    msg = (
+                        f"测速完成（{grade}）· {active_adapter} · 均值 {avg_ms}ms"
+                        f"（热连接 {warm_avg_ms}ms｜最低 {min_ms}ms / 最高 {max_ms}ms｜各轮 {rounds_str}）"
+                    )
+                else:
+                    msg = (
+                        f"测速部分成功（{success_count}/{rounds}）· {active_adapter}"
+                        f" · 均值 {avg_ms}ms（{errors[0]}）"
+                    )
                 return {
-                    "ok": True,
+                    "ok": success_count == rounds,
+                    "partial": 0 < success_count < rounds,
+                    "benchmark": True,
                     "target": "decision",
                     "adapter": active_adapter,
-                    "latency_ms": latency_ms,
-                    "choice": ans.value,
-                    "confidence": round(float(ans.confidence), 3),
-                    "message": f"决策接口正常 · {active_adapter}（{latency_ms}ms，返回 {ans.value}）",
-                }
-            except Exception as exc:
-                latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
-                err_text = str(exc).strip() or type(exc).__name__
-                if effective_key:
-                    err_text = err_text.replace(effective_key, "****")
-                err_text = re.sub(r"\s+", " ", err_text)[:160]
-                return {
-                    "ok": False,
-                    "target": "decision",
-                    "adapter": active_adapter,
-                    "latency_ms": latency_ms,
-                    "message": f"决策接口测试失败（{latency_ms}ms）：{err_text}",
+                    "total_rounds": rounds,
+                    "success_count": success_count,
+                    "rounds_ms": samples_ms,
+                    "latency_ms": avg_ms,
+                    "min_ms": min_ms,
+                    "avg_ms": avg_ms,
+                    "warm_avg_ms": warm_avg_ms,
+                    "max_ms": max_ms,
+                    "grade": grade,
+                    "choice": last_choice,
+                    "message": msg,
                 }
             finally:
                 await probe.close()
@@ -8607,6 +9210,17 @@ class GameCompanionPlugin(Star):
         self.texas_holdem_max_hands = self._cfg_int(
             "texas_holdem.max_hands", 8, minimum=1, maximum=30
         )
+        raw_go_size = self._cfg_str("go.board_size", "9")
+        self.go_board_size = 13 if raw_go_size == "13" else 9
+        self.mahjong_default_players = self._cfg_int(
+            "mahjong.default_players", 2, minimum=2, maximum=4
+        )
+        self.wavelength_target_score = self._cfg_int(
+            "wavelength.target_score", 10, minimum=6, maximum=20
+        )
+        self.micro_mystery_ai_interrogation = self._cfg_bool(
+            "micro_mystery.ai_interrogation", True
+        )
         self.manager.turtle_soup_max_hints = self.turtle_soup_max_hints
         self.manager.turtle_soup_content_level = self.turtle_soup_content_level
         self.manager.turtle_soup_max_players = self.turtle_soup_max_players
@@ -8645,6 +9259,12 @@ class GameCompanionPlugin(Star):
         self.manager.uno_stack_draw = self.uno_stack_draw
         self.manager.texas_holdem_starting_chips = self.texas_holdem_starting_chips
         self.manager.texas_holdem_max_hands = self.texas_holdem_max_hands
+        self.manager.go_board_size = self.go_board_size
+        self.manager.mahjong_default_players = self.mahjong_default_players
+        self.manager.wavelength_target_score = self.wavelength_target_score
+        self.manager.micro_mystery_ai_interrogation = (
+            self.micro_mystery_ai_interrogation
+        )
         self.manager.refresh_party_defaults()
         self.xiangqi_engine.allow_download = self._cfg_bool(
             "xiangqi.allow_engine_download", True
@@ -8936,6 +9556,44 @@ class GameCompanionPlugin(Star):
             "德州扑克": "texas_holdem",
             "德州": "texas_holdem",
             "德扑": "texas_holdem",
+            "chess": "chess",
+            "国际象棋": "chess",
+            "西洋棋": "chess",
+            "国象": "chess",
+            "go": "go",
+            "迷你围棋": "go",
+            "围棋": "go",
+            "hive": "hive",
+            "昆虫棋": "hive",
+            "蜂巢棋": "hive",
+            "game_2048": "game_2048",
+            "星穹2048": "game_2048",
+            "2048": "game_2048",
+            "doudizhu": "doudizhu",
+            "斗地主": "doudizhu",
+            "mahjong": "mahjong",
+            "星穹麻将": "mahjong",
+            "立直麻将": "mahjong",
+            "麻将": "mahjong",
+            "splendor": "splendor",
+            "璀璨宝石": "splendor",
+            "宝石商人": "splendor",
+            "love_letter": "love_letter",
+            "星穹密信": "love_letter",
+            "情书": "love_letter",
+            "da_vinci_code": "da_vinci_code",
+            "达芬奇密码": "da_vinci_code",
+            "exploding_kittens": "exploding_kittens",
+            "超新星炸弹猫": "exploding_kittens",
+            "炸弹猫": "exploding_kittens",
+            "wavelength": "wavelength",
+            "星盘波长": "wavelength",
+            "波长": "wavelength",
+            "micro_mystery": "micro_mystery",
+            "迷你搜证推理": "micro_mystery",
+            "迷你搜证": "micro_mystery",
+            "搜证推理": "micro_mystery",
+            "微推理": "micro_mystery",
         }
         for game_type, names in cls._ROOM_CHAT_GAME_ALIASES:
             aliases.setdefault(game_type, game_type)
@@ -8949,7 +9607,7 @@ class GameCompanionPlugin(Star):
         resolved = aliases.get(normalized) or aliases.get(re.sub(r"\s+", "", normalized))
         if resolved is None:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜、二十一点、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒和星曜德州扑克"
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜、二十一点、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒、星曜德州扑克、国际象棋、迷你围棋、昆虫棋、星穹2048、斗地主、星穹麻将、璀璨宝石、星穹密信、达芬奇密码、超新星炸弹猫、星盘波长和迷你搜证推理"
             )
         return resolved
 
@@ -8992,6 +9650,18 @@ class GameCompanionPlugin(Star):
             "uno": "霓虹UNO",
             "draw_relay": "灵魂画手传声筒",
             "texas_holdem": "星曜德州扑克",
+            "chess": "国际象棋",
+            "go": "迷你围棋",
+            "hive": "昆虫棋",
+            "game_2048": "星穹2048",
+            "doudizhu": "斗地主",
+            "mahjong": "星穹麻将",
+            "splendor": "璀璨宝石",
+            "love_letter": "星穹密信",
+            "da_vinci_code": "达芬奇密码",
+            "exploding_kittens": "超新星炸弹猫",
+            "wavelength": "星盘波长",
+            "micro_mystery": "迷你搜证推理",
         }[game_type]
 
     @staticmethod

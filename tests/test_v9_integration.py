@@ -151,9 +151,9 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
         "tsuro",
         "peggle",
     )
-    assert len(SUPPORTED_GAMES) == 36
-    assert len(GAME_CATALOG) == 36
-    assert len(BADGE_DEFINITIONS) == 41
+    assert len(SUPPORTED_GAMES) == 48
+    assert len(GAME_CATALOG) == 48
+    assert len(BADGE_DEFINITIONS) == 53
     assert set(SHOWSTOPPER_V9_GAMES).issubset(set(SUPPORTED_GAMES))
     assert set(SHOWSTOPPER_V9_GAMES).issubset(
         {item["game_type"] for item in GAME_CATALOG}
@@ -162,7 +162,7 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
     assert "v9.css" in GameRoomServer.ASSETS
 
     doc = inspect.getdoc(GameCompanionPlugin.create_room_tool) or ""
-    assert len(doc) < 720
+    assert len(doc) < 860
     assert "全部由用户进入 WebUI 后完成" in doc
     for key in SHOWSTOPPER_V9_GAMES:
         assert key in doc
@@ -220,8 +220,8 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
     admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(
         encoding="utf-8"
     )
-    assert "已开放 36 / 36" in admin_html
-    assert "36/36" in admin_html
+    assert "已开放 48 / 48" in admin_html
+    assert "48/48" in admin_html
     assert "https://" not in admin_html
     assert "<script>" not in admin_html
     for key, label, icon in (
@@ -641,7 +641,7 @@ async def test_peggle_http_e2e_board_selector_bot_trailing_shots_and_collector_b
         assert room.game.winner == "human"
 
     profile = plugin.stats_store.get_profile("90005")
-    assert profile["total_badge_count"] == 41
+    assert profile["total_badge_count"] == 53
     assert profile["per_game"]["peggle"]["wins"] == 1
     assert "prism_fever" in _unlocked_badge_ids(profile)
 
@@ -669,7 +669,7 @@ async def test_v9_all_five_games_resign_rematch_and_admin_settings(
 
     # Admin settings round-trip for Peggle & toggling a v9 game
     snap = plugin._game_settings_snapshot()
-    assert len(snap["games"]) == 36
+    assert len(snap["games"]) == 48
     changes = plugin._validated_game_settings(
         {
             "games": {

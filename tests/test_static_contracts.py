@@ -89,8 +89,26 @@ def test_config_defaults_match_product_contract() -> None:
         "uno",
         "draw_relay",
         "texas_holdem",
+        "chess",
+        "go",
+        "hive",
+        "game_2048",
+        "doudizhu",
+        "mahjong",
+        "splendor",
+        "love_letter",
+        "da_vinci_code",
+        "exploding_kittens",
+        "wavelength",
+        "micro_mystery",
     ):
         assert schema[game_type]["items"]["enabled"]["default"] is True
+    assert schema["go"]["items"]["board_size"]["default"] == "9"
+    assert schema["go"]["items"]["board_size"]["type"] == "string"
+    assert schema["go"]["items"]["board_size"]["options"] == ["9", "13"]
+    assert schema["mahjong"]["items"]["default_players"]["default"] == 2
+    assert schema["wavelength"]["items"]["target_score"]["default"] == 10
+    assert schema["micro_mystery"]["items"]["ai_interrogation"]["default"] is True
     assert schema["werewolf"]["items"]["default_preset"]["default"] == "6p_fast"
     assert schema["werewolf"]["items"]["default_preset"]["type"] == "string"
     assert schema["werewolf"]["items"]["default_preset"]["options"] == [
@@ -173,7 +191,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.12.2"
+    assert metadata["version"] == "0.13.0"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:
@@ -290,6 +308,7 @@ def test_management_page_can_switch_games_and_install_engine() -> None:
     assert 'id="testGlobalModelBtn"' in page
     assert 'id="testVisionModelBtn"' in page
     assert 'id="testDecisionModelBtn"' in page
+    assert 'id="benchmarkDecisionModelBtn"' in page
     assert 'endpoint("POST", "models/test"' in script
 
 

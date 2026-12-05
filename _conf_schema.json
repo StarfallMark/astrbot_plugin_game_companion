@@ -981,7 +981,7 @@
   "models": {
     "description": "通用游戏模型（全局默认）",
     "type": "object",
-    "hint": "统一指定全部 36 款游戏的默认对话模型；留空或选「无」则回退当前会话对话主模型。每款游戏仍可在「模型配置」页单独覆盖或强制回退主模型。",
+    "hint": "统一指定全部 48 款游戏的默认对话模型；留空或选「无」则回退当前会话对话主模型。每款游戏仍可在「模型配置」页单独覆盖或强制回退主模型。",
     "items": {
       "default_provider_id": {
         "description": "通用游戏模型 Provider",
@@ -1277,6 +1277,266 @@
         "type": "int",
         "default": 8,
         "hint": "范围 2-30；打满局数或仅剩 1 人有筹码时结算冠军。"
+      }
+    }
+  },
+  "chess": {
+    "description": "国际象棋",
+    "type": "object",
+    "hint": "经典 8×8 星穹西洋棋，完整支持王车易位、吃过路兵、底线升变与三档 0-Token 战术 AI。",
+    "items": {
+      "enabled": {
+        "description": "启用国际象棋",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "go": {
+    "description": "迷你围棋",
+    "type": "object",
+    "hint": "9×9 速战与 13×13 进阶手谈围棋，含提子、打劫禁着、实时领地推演与自动数子计目（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用迷你围棋",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "board_size": {
+        "description": "默认棋盘路数",
+        "type": "string",
+        "default": "9",
+        "options": [
+          "9",
+          "13"
+        ],
+        "labels": [
+          "9×9 速战棋盘（贴 5.5 目）",
+          "13×13 进阶棋盘（贴 6.5 目）"
+        ],
+        "hint": "新一局默认路数；玩家开局前也可在页面自由切换。"
+      }
+    }
+  },
+  "hive": {
+    "description": "昆虫棋",
+    "type": "object",
+    "hint": "无棋盘六角蜂巢策略对战：蜂后、甲虫、蜘蛛、蚱蜢、兵蚁五大昆虫协同围困敌方蜂后（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用昆虫棋",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "game_2048": {
+    "description": "星穹2048",
+    "type": "object",
+    "hint": "支持 1v1 双屏对决（高阶合成投掷冰霜陨石冻结敌盘）与无尽独奏挑战（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹2048",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "doudizhu": {
+    "description": "斗地主",
+    "type": "object",
+    "hint": "3 人经典叫分斗地主（支持 AI 补位），含顺子、连对、飞机、炸弹王炸与春天翻倍（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用斗地主",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "mahjong": {
+    "description": "星穹麻将",
+    "type": "object",
+    "hint": "2–4 人立直麻将牌桌（支持 AI 补位），含吃碰杠、立直听牌提示与多番型荣和/自摸结算（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹麻将",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "default_players": {
+        "description": "默认牌桌人数",
+        "type": "int",
+        "default": 2,
+        "hint": "范围 2-4；2 人节奏明快，4 人标准东南西北风牌局。"
+      }
+    }
+  },
+  "splendor": {
+    "description": "璀璨宝石",
+    "type": "object",
+    "hint": "2–4 人宝石引擎构建桌游（支持 AI 补位），收集宝石、预留与购置发展卡赢得贵族加冕（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用璀璨宝石",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "love_letter": {
+    "description": "星穹密信",
+    "type": "object",
+    "hint": "2–4 人极简宫廷推理卡牌（支持 AI 补位），16 张 8 身份牌步步惊心争夺星穹信物（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹密信",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "da_vinci_code": {
+    "description": "达芬奇密码",
+    "type": "object",
+    "hint": "2–4 人黑白升序逻辑破译（支持 AI 补位），推理对手隐藏数字牌并连猜破译（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用达芬奇密码",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "exploding_kittens": {
+    "description": "超新星炸弹猫",
+    "type": "object",
+    "hint": "2–5 人高能拆弹聚会卡牌（支持 AI 补位），预知、跳过、甩锅、顺手牵羊与秘密回塞炸弹（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用超新星炸弹猫",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "wavelength": {
+    "description": "星盘波长",
+    "type": "object",
+    "hint": "2–6 人合作默契调频（支持 AI 补位），64 组精选光谱，灵媒出词引导队友拨盘命中靶心。",
+    "items": {
+      "enabled": {
+        "description": "启用星盘波长",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "target_score": {
+        "description": "合作胜利目标分",
+        "type": "int",
+        "default": 10,
+        "hint": "范围 6-20；6 轮内全队累计达到目标分即携手共鸣获胜。"
+      }
+    }
+  },
+  "micro_mystery": {
+    "description": "迷你搜证推理",
+    "type": "object",
+    "hint": "2–5 人轻剧本杀搜证推理（支持 AI 补位），内置 6 大原创密室悬案，勘验证物并盘问嫌疑人指认真凶。",
+    "items": {
+      "enabled": {
+        "description": "启用迷你搜证推理",
+        "type": "bool",
+        "default": true
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "ai_interrogation": {
+        "description": "启用 AI 嫌疑人自由盘问",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后优先由房间模型以嫌疑人口吻沉浸式答辩；模型不可用或关闭时自动 0-Token 确定性兜底。"
       }
     }
   }

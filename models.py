@@ -13,24 +13,35 @@ from .blackjack import BlackjackGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
 from .chain_reaction import ChainReactionGame
+from .chess_game import ChessGame
 from .codenames_duet import CodenamesDuetGame
 from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
 from .custom_board import CustomBoardGame
+from .da_vinci_code import DaVinciCodeGame
+from .doudizhu import DoudizhuGame
 from .draw_guess import DrawGuessGame
 from .draw_relay import DrawRelayGame
+from .exploding_kittens import ExplodingKittensGame
 from .fate_roulette import FateRouletteGame
+from .game_2048 import Game2048
+from .go_game import GoGame
 from .gomoku import Difficulty, GomokuGame
 from .hanabi import HanabiGame
+from .hive_game import HiveGame
 from .laser_chess import LaserChessGame
 from .liars_bar import LiarsBarGame
 from .liars_dice import LiarsDiceGame
+from .love_letter import LoveLetterGame
 from .ludo import LudoGame
+from .mahjong import MahjongGame
 from .mastermind import MastermindGame
+from .micro_mystery import MicroMysteryGame
 from .old_maid import OldMaidGame
 from .othello import OthelloGame
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
+from .splendor import SplendorGame
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import TicTacToeGame
@@ -40,8 +51,27 @@ from .turtle_soup import TurtleSoupGame
 from .twenty_questions import TwentyQuestionsGame, TwentyQuestionsMode
 from .undercover import UndercoverGame
 from .uno import UnoGame
+from .wavelength import WavelengthGame
 from .werewolf import WerewolfGame
 from .xiangqi import XiangqiGame
+
+V13_DUEL_GAME_CLASSES = (
+    ChessGame,
+    GoGame,
+    HiveGame,
+    Game2048,
+)
+V13_MULTI_GAME_CLASSES = (
+    DoudizhuGame,
+    MahjongGame,
+    SplendorGame,
+    LoveLetterGame,
+    DaVinciCodeGame,
+    ExplodingKittensGame,
+    WavelengthGame,
+    MicroMysteryGame,
+)
+V13_GAME_CLASSES = (*V13_DUEL_GAME_CLASSES, *V13_MULTI_GAME_CLASSES)
 
 RoomSource = Literal["group", "private"]
 GameType = Literal[
@@ -81,6 +111,18 @@ GameType = Literal[
     "uno",
     "draw_relay",
     "texas_holdem",
+    "chess",
+    "go",
+    "hive",
+    "game_2048",
+    "doudizhu",
+    "mahjong",
+    "splendor",
+    "love_letter",
+    "da_vinci_code",
+    "exploding_kittens",
+    "wavelength",
+    "micro_mystery",
 ]
 RoomStatus = Literal[
     "waiting", "setup", "active", "finished", "rematch_pending", "paused", "closed"
@@ -304,8 +346,21 @@ class GameRoom:
         | UnoGame
         | DrawRelayGame
         | TexasHoldemGame
+        | ChessGame
+        | GoGame
+        | HiveGame
+        | Game2048
+        | DoudizhuGame
+        | MahjongGame
+        | SplendorGame
+        | LoveLetterGame
+        | DaVinciCodeGame
+        | ExplodingKittensGame
+        | WavelengthGame
+        | MicroMysteryGame
         | None
     ) = None
+    v13_game: Any = None
     scores: dict[GameType, GameScore] = field(
         default_factory=lambda: {
             "gomoku": GameScore(),
@@ -344,6 +399,18 @@ class GameRoom:
             "uno": GameScore(),
             "draw_relay": GameScore(),
             "texas_holdem": GameScore(),
+            "chess": GameScore(),
+            "go": GameScore(),
+            "hive": GameScore(),
+            "game_2048": GameScore(),
+            "doudizhu": GameScore(),
+            "mahjong": GameScore(),
+            "splendor": GameScore(),
+            "love_letter": GameScore(),
+            "da_vinci_code": GameScore(),
+            "exploding_kittens": GameScore(),
+            "wavelength": GameScore(),
+            "micro_mystery": GameScore(),
         }
     )
     party_defaults: dict[str, Any] = field(default_factory=dict)
@@ -365,6 +432,23 @@ class GameRoom:
     @property
     def player(self) -> Visitor | None:
         return self.visitors.get(self.player_token)
+
+    @property
+    def active_game(self) -> Any:
+        """Return the active game instance across legacy (game) and v0.13.0 (v13_game) engines."""
+        if self.game is not None:
+            return self.game
+        return self.v13_game
+
+    def set_game(self, instance: Any) -> None:
+        """Assign an active game and synchronize ``v13_game`` cleanly."""
+        self.game = instance
+        self.v13_game = instance if isinstance(instance, V13_GAME_CLASSES) else None
+
+    def clear_game(self) -> None:
+        """Clear both legacy and v0.13.0 active game references."""
+        self.game = None
+        self.v13_game = None
 
     @property
     def current_score(self) -> GameScore:
@@ -523,10 +607,11 @@ class GameRoom:
                         "target_number": target.number,
                         "expires_at": swap.expires_at,
                     }
+        active_game = self.active_game
         locked_midgame_party = bool(
             self.status == "active"
             and isinstance(
-                self.game,
+                active_game,
                 (
                     BlackjackGame,
                     WerewolfGame,
@@ -535,9 +620,10 @@ class GameRoom:
                     UnoGame,
                     DrawRelayGame,
                     TexasHoldemGame,
+                    *V13_MULTI_GAME_CLASSES,
                 ),
             )
-            and not self.game.finished
+            and not active_game.finished
         )
         player_offline = bool(player is not None and player.is_departed(now=now))
         any_seated_offline = any(
@@ -647,14 +733,14 @@ class GameRoom:
                 )
             ],
             "game": (
-                self.game.snapshot(
+                active_game.snapshot(
                     viewer_number=visitor.number if visitor else None,
                     viewer_is_player=bool(
                         visitor and visitor.token in player_tokens
                     ),
                 )
                 if isinstance(
-                    self.game,
+                    active_game,
                     (
                         WerewolfGame,
                         AvalonGame,
@@ -662,22 +748,23 @@ class GameRoom:
                         UnoGame,
                         DrawRelayGame,
                         TexasHoldemGame,
+                        *V13_GAME_CLASSES,
                     ),
                 )
-                else self.game.snapshot(
+                else active_game.snapshot(
                     reveal_answer=bool(
                         visitor and visitor.token in player_tokens
                     )
                     or self.status in {"finished", "rematch_pending"}
                 )
-                if isinstance(self.game, DrawGuessGame)
-                else self.game.snapshot(
+                if isinstance(active_game, DrawGuessGame)
+                else active_game.snapshot(
                     viewer_is_player=bool(
                         visitor and visitor.token in player_tokens
                     )
                 )
                 if isinstance(
-                    self.game,
+                    active_game,
                     (
                         LiarsDiceGame,
                         BattleshipGame,
@@ -694,8 +781,8 @@ class GameRoom:
                         TsuroGame,
                     ),
                 )
-                else self.game.snapshot()
-                if self.game
+                else active_game.snapshot()
+                if active_game
                 else None
             ),
             "newly_unlocked_badges": (
@@ -789,6 +876,7 @@ class GameRoom:
             "uno_progress": self._uno_progress(),
             "draw_relay_progress": self._draw_relay_progress(),
             "texas_holdem_progress": self._texas_holdem_progress(),
+            "v13_progress": self._v13_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -1277,3 +1365,30 @@ class GameRoom:
             "finished": self.game.finished,
             "winner_label": self.game.winner_label,
         }
+
+    def _v13_progress(self) -> dict[str, object] | None:
+        active = self.active_game
+        if not isinstance(active, V13_GAME_CLASSES):
+            return None
+        info: dict[str, object] = {
+            "game_type": str(getattr(active, "game_type", self.game_type)),
+            "finished": bool(getattr(active, "finished", False)),
+            "winner": str(getattr(active, "winner", "")),
+            "seq": int(getattr(active, "seq", 0)),
+        }
+        if isinstance(active, V13_DUEL_GAME_CLASSES):
+            info["turn"] = str(getattr(active, "turn", ""))
+            info["move_count"] = int(getattr(active, "move_count", 0))
+            info["draw"] = bool(getattr(active, "draw", False))
+            if isinstance(active, GoGame):
+                info["board_size"] = int(active.size)
+            elif isinstance(active, Game2048):
+                info["mode"] = str(active.mode)
+                info["human_score"] = int(active.human_score)
+                info["bot_score"] = int(active.bot_score)
+        else:
+            info["phase"] = str(getattr(active, "phase", ""))
+            info["round"] = int(getattr(active, "round", 1))
+            info["seat_count"] = len(getattr(active, "seats", ()))
+            info["winner_label"] = str(getattr(active, "winner_label", ""))
+        return info

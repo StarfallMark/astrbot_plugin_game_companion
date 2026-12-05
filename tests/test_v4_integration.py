@@ -618,9 +618,9 @@ def test_v4_registry_aliases_tool_compactness_and_csp(tmp_path: Path) -> None:
     assert action == "switch_game"
     assert opts["game_type"] == "liars_dice"
 
-    # QQ tool docstring remains ultra-compact despite 25 games
+    # QQ tool docstring remains ultra-compact despite 48 games
     doc = inspect.getdoc(GameCompanionPlugin.create_room_tool) or ""
-    assert len(doc) < 720
+    assert len(doc) < 860
     assert "twenty_questions" in doc and "liars_dice" in doc
 
     # Server assets & CSP

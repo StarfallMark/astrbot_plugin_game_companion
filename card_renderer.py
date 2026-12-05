@@ -55,27 +55,45 @@ DANGER: RGB = (238, 118, 102)
 DANGER_SOFT: RGB = _mix(CARD_BG, ROSE, 0.18)
 NEUTRAL_PILL_BG: RGB = _mix(CARD_BG, (255, 242, 210), 0.065)
 
-# Exact 18 (left) + 18 (right) balanced bento layout across all 36 games
+# Exact 24 (left, 4 sections) + 24 (right, 4 sections) balanced bento layout across all 48 games
 MENU_SECTIONS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "board",
+        "column": 0,
+        "title": "经典棋类",
+        "subtitle": "多档棋力 · 终局复盘",
+        "accent": GOLD,
+        "games": (
+            ("chess", "国际象棋", "8×8 星穹西洋棋 · 易位升变"),
+            ("go", "迷你围棋", "9×9 / 13×13 手谈 · 提子计目"),
+            ("hive", "昆虫棋", "六角蜂巢包围战 · 五虫技能"),
+            ("gomoku", "五子棋", "15×15 榧木手谈 · 连珠成势"),
+            ("xiangqi", "中国象棋", "Pikafish 引擎 · 楚河汉界"),
+            ("tictactoe", "井字棋", "3×3 极速对弈 · 机锋瞬决"),
+            ("othello", "黑白棋", "8×8 绒面翻转 · 反客为主"),
+            ("connect4", "四子棋", "6×7 重力落子 · 四子连线"),
+            ("ludo", "飞行棋", "高分航站 · 掷六起飞撞机"),
+        ),
+    },
     {
         "id": "party_v10",
         "column": 0,
-        "title": "多人派对",
+        "title": "多人社交派对",
         "subtitle": "2-9人同房 · AI 补位",
         "accent": ROSE,
         "games": (
             ("werewolf", "月影狼人杀", "6/9人暗夜推理 · 狼队密聊"),
             ("avalon", "阿瓦隆", "5-8人零淘汰 · 圣杯与刺杀"),
             ("undercover", "谁是卧底", "128组词库 · 白板/自定义词"),
-            ("uno", "霓虹UNO", "108张牌 · +2/+4 叠爆反转"),
             ("draw_relay", "灵魂画手传声筒", "同步画猜接龙 · 演变影院"),
-            ("texas_holdem", "星曜德州扑克", "娱乐筹码 · 边池与牌型高亮"),
+            ("wavelength", "星盘波长", "64组光谱 · 灵媒调频默契猜"),
+            ("micro_mystery", "迷你搜证推理", "6大原创密室 · 搜证盘问指凶"),
         ),
     },
     {
         "id": "coop",
         "column": 0,
-        "title": "双人协作",
+        "title": "双人协作共斗",
         "subtitle": "1v1 默契共斗",
         "accent": JADE,
         "games": (
@@ -88,18 +106,30 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
         ),
     },
     {
-        "id": "board",
+        "id": "tabletop_v13",
         "column": 0,
-        "title": "经典棋类",
-        "subtitle": "多档棋力 · 终局复盘",
-        "accent": GOLD,
+        "title": "轻策略桌游",
+        "subtitle": "2-4人同桌 · 智斗博弈",
+        "accent": AMBER,
         "games": (
-            ("gomoku", "五子棋", "15×15 榧木手谈 · 连珠成势"),
-            ("xiangqi", "中国象棋", "Pikafish 引擎 · 楚河汉界"),
-            ("tictactoe", "井字棋", "3×3 极速对弈 · 机锋瞬决"),
-            ("othello", "黑白棋", "8×8 绒面翻转 · 反客为主"),
-            ("connect4", "四子棋", "6×7 重力落子 · 四子连线"),
-            ("ludo", "飞行棋", "高分航站 · 掷六起飞撞机"),
+            ("splendor", "璀璨宝石", "宝石引擎构建 · 贵族加冕"),
+            ("love_letter", "星穹密信", "8种宫廷身份 · 极简推理"),
+            ("da_vinci_code", "达芬奇密码", "黑白升序推理 · 连猜破译"),
+        ),
+    },
+    {
+        "id": "card_mahjong",
+        "column": 1,
+        "title": "经典牌局 & 麻将",
+        "subtitle": "2-8人牌桌 · 智能补位",
+        "accent": ROSE,
+        "games": (
+            ("doudizhu", "斗地主", "3人叫分抢地主 · 炸弹春天"),
+            ("mahjong", "星穹麻将", "2-4人立直麻将 · 吃碰杠胡番"),
+            ("texas_holdem", "星曜德州扑克", "娱乐筹码 · 边池与牌型高亮"),
+            ("uno", "霓虹UNO", "108张牌 · +2/+4 叠爆反转"),
+            ("exploding_kittens", "超新星炸弹猫", "拆除预知甩锅 · 步步惊心"),
+            ("blackjack", "二十一点", "皇家牌桌 · 1-6人同台对庄"),
         ),
     },
     {
@@ -114,35 +144,35 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
             ("chain_reaction", "量子链爆", "临界充能 · 多米诺清屏"),
             ("tsuro", "星河航道", "贝塞尔星轨 · 航道诱敌"),
             ("peggle", "星辉弹珠", "物理弹射 · 0.1°狙击狂热"),
+            ("game_2048", "星穹2048", "双屏对决 · 冰霜陨石冻结敌盘"),
         ),
     },
     {
         "id": "strategy",
         "column": 1,
-        "title": "博弈策略",
-        "subtitle": "心理博弈 · 概率对抗",
+        "title": "心理博弈 & 骰牌",
+        "subtitle": "概率对抗 · 步步为营",
         "accent": VIOLET,
         "games": (
             ("liars_dice", "大话骰", "摇盅叫点 · 1点万能/斋局"),
             ("battleship", "海战棋", "8×8 双雷达 · 舰队追击"),
             ("pig_dice", "贪心骰子", "3D 实心骰 · 搏高分防爆"),
-            ("blackjack", "二十一点", "皇家牌桌 · 1-6人同台对庄"),
             ("fate_roulette", "命运轮盘", "战术弹巢 · 五种道具对决"),
             ("liars_bar", "骗子酒馆", "暗牌出击 · 翻牌抓包转轮"),
+            ("old_maid", "抽鬼牌", "扇形暗抽 · 心理诱导捉鬼"),
         ),
     },
     {
         "id": "deduction_diy",
         "column": 1,
-        "title": "推理 & 派对 DIY",
-        "subtitle": "互动问答 · 自由工坊",
+        "title": "推理问答 & DIY",
+        "subtitle": "互动解谜 · 自由工坊",
         "accent": AMBER,
         "games": (
             ("mastermind", "珠玑妙算", "6色密码 · 单人破译/互破"),
             ("turtle_soup", "海龟汤", "迷雾卷宗 · 双向出题/多人"),
             ("twenty_questions", "20 问", "默契猜心 · 72题库/双向"),
             ("draw_guess", "你画我猜", "灵魂画板 · 视觉模型猜词"),
-            ("old_maid", "抽鬼牌", "扇形暗抽 · 心理诱导捉鬼"),
             ("custom_board", "自定义冒险棋", "28格互动 · 模板与 DIY"),
             ("truth_or_dare", "真心话大冒险", "健康分级 · 群聊安全限档"),
         ),
@@ -406,7 +436,7 @@ def render_game_menu_card(
     version: str = "",
     logo_path: Path | None = None,
 ) -> bytes | None:
-    """Render a high-DPI categorized PNG poster of all 36 games & room capacity."""
+    """Render a high-DPI categorized PNG poster of all 48 games & room capacity."""
     if not _PIL_AVAILABLE or Image is None:
         return None
     f_title = _font(28, bold=True)
@@ -420,16 +450,16 @@ def render_game_menu_card(
     if not all((f_title, f_sub, f_sec, f_sec_sub, f_game, f_desc, f_pill, f_foot)):
         return None
 
-    width = 1120
+    width = 1160
     pad_x = 32
     col_gap = 20
     col_w = (width - pad_x * 2 - col_gap) // 2
 
-    header_h = 126
-    sec_head_h = 44
-    row_h = 36
-    sec_pad_b = 14
-    sec_gap = 16
+    header_h = 124
+    sec_head_h = 42
+    row_h = 34
+    sec_pad_b = 12
+    sec_gap = 14
     footer_h = 74
 
     col_heights = [0, 0]
@@ -555,20 +585,20 @@ def render_game_menu_card(
                 )
             dot_col = accent if is_on else TEXT_MUTED
             draw.ellipse(
-                (x0 + 20, ry + 14, x0 + 28, ry + 22),
+                (x0 + 20, ry + 13, x0 + 28, ry + 21),
                 fill=dot_col,
             )
             name_x = x0 + 36
             name_col = TEXT_PRIMARY if is_on else TEXT_MUTED
-            draw.text((name_x, ry + 8), g_label, font=f_game, fill=name_col)
+            draw.text((name_x, ry + 7), g_label, font=f_game, fill=name_col)
 
-            desc_x = x0 + 166
+            desc_x = x0 + 172
             right_limit = x0 + col_w - 18
             if not is_on:
                 tag_w = _draw_pill(
                     draw,
                     right_limit - 46,
-                    ry + 6,
+                    ry + 5,
                     "已关",
                     f_sec_sub,
                     fill=DANGER_SOFT,
@@ -580,7 +610,7 @@ def render_game_menu_card(
                 right_limit -= tag_w + 8
             clipped_desc = _truncate(draw, g_desc, f_desc, max(60, right_limit - desc_x))
             draw.text(
-                (desc_x, ry + 10),
+                (desc_x, ry + 9),
                 clipped_desc,
                 font=f_desc,
                 fill=TEXT_SECONDARY if is_on else TEXT_MUTED,
@@ -606,7 +636,7 @@ def render_game_menu_card(
     cmds = (
         "/game 房间  查看运行中房间与玩家",
         "/game 切换 <游戏>  原地切游",
-        "/game 战绩  个人战绩与 41 成就",
+        "/game 战绩  个人战绩与 53 成就",
         "/game 菜单 文字  纯文本版",
     )
     draw.text(

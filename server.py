@@ -12,7 +12,7 @@ from aiohttp import web
 from astrbot.api import logger
 
 from .models import GameRoom
-from .room_manager import RoomManager
+from .room_manager import V13_ALL_GAMES, V13_DUEL_GAMES, RoomManager
 
 
 class GameRoomServer:
@@ -31,6 +31,10 @@ class GameRoomServer:
         "v9.css",
         "games_v10.js",
         "v10.css",
+        "games_v13_a.js",
+        "games_v13_b.js",
+        "v13_a.css",
+        "v13_b.css",
         "starlight_sky.js",
         "starlight.css",
     }
@@ -264,6 +268,10 @@ class GameRoomServer:
             "/api/room/{access_token}/texas_holdem/action",
             self._texas_holdem_action,
         )
+        app.router.add_post(
+            "/api/room/{access_token}/v13/action",
+            self._v13_action,
+        )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
             "/api/room/{access_token}/draw/strokes", self._draw_strokes
@@ -418,11 +426,30 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         await self.manager.require_visitor_identity(room, visitor_token)
+        raw_options = payload.get("options")
+        start_options: dict[str, Any] = (
+            dict(raw_options) if isinstance(raw_options, dict) else {}
+        )
+        for key, value in payload.items():
+            if key not in {"visitor_token", "options"} and key not in start_options:
+                start_options[key] = value
+        is_v13 = room.game_type in V13_ALL_GAMES
+        has_v13_start_intent = any(
+            key in payload
+            for key in ("side", "options", "board_size", "mode", "max_moves")
+        )
+        auto_start: bool | None = (
+            False
+            if room.game_type in V13_DUEL_GAMES and not has_v13_start_intent
+            else None
+        )
         await self.manager.claim_and_start(
             room,
             visitor_token,
-            str(payload.get("side") or "human_black"),
+            str(payload.get("side") or ("" if is_v13 else "human_black")),
             board_id=str(payload.get("board_id") or ""),
+            options=start_options or None,
+            auto_start=auto_start,
         )
         return self._response(
             {"room": self._room_snapshot(room, visitor_token)}
@@ -435,11 +462,17 @@ class GameRoomServer:
         visitor_token = str(payload.get("visitor_token") or "")
         await self.manager.require_visitor_identity(room, visitor_token)
         raw_options = payload.get("options")
-        start_options = raw_options if isinstance(raw_options, dict) else payload
+        start_options: dict[str, Any] = (
+            dict(raw_options) if isinstance(raw_options, dict) else {}
+        )
+        for key, value in payload.items():
+            if key not in {"visitor_token", "options"} and key not in start_options:
+                start_options[key] = value
+        default_side = "" if room.game_type in V13_ALL_GAMES else "human_black"
         await self.manager.start_game(
             room,
             visitor_token,
-            str(payload.get("side") or "human_black"),
+            str(payload.get("side") or default_side),
             board_id=str(payload.get("board_id") or ""),
             options=start_options,
         )
@@ -1185,6 +1218,16 @@ class GameRoomServer:
             str(payload.get("action") or ""),
             payload,
         )
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _v13_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.v13_action(room, visitor_token, payload)
         return self._response(
             {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
         )

@@ -44,6 +44,7 @@
   const unoStage = document.getElementById("unoStage");
   const drawRelayStage = document.getElementById("drawRelayStage");
   const texasHoldemStage = document.getElementById("texasHoldemStage");
+  const v13Stage = document.getElementById("v13Stage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
   const fxCanvas = document.getElementById("fxCanvas");
@@ -75,12 +76,47 @@
     "draw_relay",
     "texas_holdem",
   ];
+  const V13_GAMES_A = [
+    "chess",
+    "go",
+    "hive",
+    "game_2048",
+    "doudizhu",
+    "mahjong",
+  ];
+  const V13_GAMES_B = [
+    "splendor",
+    "love_letter",
+    "da_vinci_code",
+    "exploding_kittens",
+    "wavelength",
+    "micro_mystery",
+  ];
+  const V13_DUEL_GAMES = [
+    "chess",
+    "go",
+    "hive",
+    "game_2048",
+  ];
+  const V13_MULTI_GAMES = [
+    "doudizhu",
+    "mahjong",
+    "splendor",
+    "love_letter",
+    "da_vinci_code",
+    "exploding_kittens",
+    "wavelength",
+    "micro_mystery",
+  ];
+  const V13_GAMES = [...V13_GAMES_A, ...V13_GAMES_B];
 
   let v4Games = null;
   let v5Games = null;
   let v7Games = null;
   let v9Games = null;
   let v10Games = null;
+  let v13GamesA = null;
+  let v13GamesB = null;
   let v4Features = null;
 
   let visitorToken = accessToken
@@ -241,6 +277,13 @@
         tone(280, 0.07, "triangle", 0.08, 120, 0);
         tone(820, 0.03, "sine", 0.03, 420, 0.004);
       },
+      click() {
+        tone(640, 0.04, "sine", 0.035, 760, 0);
+      },
+      place() {
+        tone(300, 0.065, "triangle", 0.075, 140, 0);
+        tone(760, 0.025, "sine", 0.025, 440, 0.004);
+      },
       flip() {
         tone(420, 0.06, "sine", 0.05, 640, 0);
         tone(560, 0.06, "triangle", 0.04, 340, 0.04);
@@ -325,6 +368,8 @@
       if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
       if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
       if (V10_GAMES.includes(room.game_type)) v10Games?.redrawActiveCanvas?.();
+      if (V13_GAMES_A.includes(room.game_type)) v13GamesA?.redrawActiveCanvas?.();
+      if (V13_GAMES_B.includes(room.game_type)) v13GamesB?.redrawActiveCanvas?.();
     }
   }
 
@@ -355,6 +400,8 @@
         drawBoard();
         if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
         if (V10_GAMES.includes(room.game_type)) v10Games?.redrawActiveCanvas?.();
+        if (V13_GAMES_A.includes(room.game_type)) v13GamesA?.redrawActiveCanvas?.();
+        if (V13_GAMES_B.includes(room.game_type)) v13GamesB?.redrawActiveCanvas?.();
       }
     } else {
       window.StarlightSky?.setLite(false);
@@ -362,6 +409,10 @@
         v9Games?.redrawActiveCanvas?.();
       } else if (room && V10_GAMES.includes(room.game_type)) {
         v10Games?.redrawActiveCanvas?.();
+      } else if (room && V13_GAMES_A.includes(room.game_type)) {
+        v13GamesA?.redrawActiveCanvas?.();
+      } else if (room && V13_GAMES_B.includes(room.game_type)) {
+        v13GamesB?.redrawActiveCanvas?.();
       }
     }
   }
@@ -386,6 +437,8 @@
     v4Games?.stopDropAnim?.();
     v9Games?.stopAllEffects?.();
     v10Games?.stopAllEffects?.();
+    v13GamesA?.stopAllEffects?.();
+    v13GamesB?.stopAllEffects?.();
   }
 
   function triggerStageEnter(element) {
@@ -746,6 +799,13 @@
     v7Games?.resetTransient?.();
     v9Games?.resetTransient?.();
     v10Games?.resetLocalState?.();
+    v13GamesA?.resetLocalState?.();
+    v13GamesB?.resetLocalState?.();
+    if (v13Stage && !V13_GAMES.includes(room?.game_type)) {
+      v13Stage.replaceChildren();
+      delete v13Stage.dataset.v13Owner;
+      delete v13Stage.dataset.v13Game;
+    }
     v4Features?.stopReplayPlay?.();
     v4Features?.syncReplayUi?.();
     const replayBar = document.getElementById("replayBar");
@@ -850,7 +910,7 @@
 
     if (!oldRoom) return; // Avoid popping old confetti on reload of an already-finished room
 
-    const outcomeKey = `${type}:${nextRoom.score?.games || 0}:${game.move_count || game.action_count || game.turn_count || game.guess_count || game.started_at || "end"}:${game.winner || game.solved || game.phase || "done"}`;
+    const outcomeKey = `${type}:${nextRoom.score?.games || 0}:${game.move_count || game.action_count || game.turn_count || game.guess_count || game.seq || game.started_at || "end"}:${game.winner || game.solved || game.phase || "done"}`;
     if (outcomeKey === lastOutcomeKey) return;
     lastOutcomeKey = outcomeKey;
 
@@ -1281,6 +1341,112 @@
       return;
     }
 
+    if (V13_DUEL_GAMES.includes(type)) {
+      const bName = botDisplayName(nextRoom);
+      if (game.draw || game.winner === "draw") {
+        showMilestoneBanner({
+          kind: "draw",
+          title: `${gameLabel()} · 势均力敌平局`,
+          subtitle: game.summary || "旗鼓相当的精彩对决，可点击右侧再来一局",
+          icon: "award",
+          celebrate: false,
+        });
+        return;
+      }
+      const won = game.winner === "human";
+      const meta = {
+        chess: {
+          winTitle: "皇冠将杀 · 国际象棋大胜！",
+          winSub: game.summary || `运筹帷幄，在 ${game.move_count ?? 0} 步内击败 ${bName}`,
+          loseTitle: "棋阵告破 · 下局反击",
+          loseSub: game.summary || `${bName} 锁定将杀，调整开局再战`,
+          icon: "crown",
+        },
+        go: {
+          winTitle: "天元星阵 · 围棋胜势收官！",
+          winSub: game.summary || `妙手围地，成功战胜 ${bName}`,
+          loseTitle: "纹枰收官 · 惜败数目",
+          loseSub: game.summary || `${bName} 略胜一筹，下局再续手谈`,
+          icon: "circle-dot",
+        },
+        hive: {
+          winTitle: "蜂巢合围 · 锁定胜局！",
+          winSub: game.summary || `六面围死敌方蜂后，精彩击败 ${bName}`,
+          loseTitle: "蜂后受困 · 再启蜂阵",
+          loseSub: game.summary || `${bName} 抢先完成合围，再来一局`,
+          icon: "hexagon",
+        },
+        game_2048: {
+          winTitle: game.mode === "solo" ? "星穹倍增 · 高分凯旋！" : "星穹倍增 · 竞速大捷！",
+          winSub: game.mode === "solo"
+            ? `单人最终 ${game.human_score ?? 0} 分 · 最高星核 ${game.human_max_tile ?? 0}`
+            : `以 ${game.human_score ?? 0} : ${game.bot_score ?? 0} 击败 ${bName}`,
+          loseTitle: "星轨收官 · 惜败一筹",
+          loseSub: `最终 ${game.human_score ?? 0} : ${game.bot_score ?? 0}，下局冲刺更大合成`,
+          icon: "grid-2x2",
+        },
+      }[type];
+      if (won) SoundFX.win();
+      showMilestoneBanner({
+        kind: won ? "victory" : "defeat",
+        title: won ? meta.winTitle : meta.loseTitle,
+        subtitle: won ? meta.winSub : meta.loseSub,
+        icon: won ? "trophy" : meta.icon,
+        celebrate: won,
+      });
+      return;
+    }
+
+    if (V13_MULTI_GAMES.includes(type)) {
+      const iconsMap = {
+        doudizhu: "spade",
+        mahjong: "layout-grid",
+        splendor: "gem",
+        love_letter: "mail",
+        da_vinci_code: "key-round",
+        exploding_kittens: "flame",
+        wavelength: "compass",
+        micro_mystery: "search",
+      };
+      const viewerSeatId = game.viewer_seat_id;
+      const viewerSeat = Array.isArray(game.seats)
+        ? game.seats.find((s) => s.seat_id === viewerSeatId)
+        : null;
+      let viewerWon = false;
+      let isDefeat = false;
+      if (type === "doudizhu") {
+        viewerWon = Boolean(
+          viewerSeat && (
+            (game.winner === "landlord" && viewerSeat.role === "landlord")
+            || (game.winner === "farmers" && viewerSeat.role === "farmer")
+          ),
+        );
+        isDefeat = Boolean(viewerSeat && game.winner && !viewerWon);
+      } else if (type === "wavelength") {
+        viewerWon = game.winner === "team";
+        isDefeat = game.winner === "miss";
+      } else if (type === "micro_mystery") {
+        viewerWon = game.winner === "detectives";
+        isDefeat = game.winner === "culprit";
+      } else if (type === "mahjong") {
+        viewerWon = Boolean(viewerSeatId && game.winner && game.winner !== "draw" && game.winner === viewerSeatId);
+        isDefeat = Boolean(viewerSeatId && game.winner && game.winner !== "draw" && !viewerWon);
+      } else {
+        const winIds = String(game.winner || "").split(",").filter(Boolean);
+        viewerWon = Boolean(viewerSeatId && winIds.includes(viewerSeatId));
+        isDefeat = Boolean(viewerSeatId && winIds.length > 0 && !viewerWon);
+      }
+      if (viewerWon) SoundFX.win();
+      showMilestoneBanner({
+        kind: viewerWon ? "victory" : (isDefeat ? "defeat" : "draw"),
+        title: game.winner_label || `${gameLabel()} · 牌桌收官！`,
+        subtitle: game.summary || "精彩的多人桌游对局，可生成高光战报卡分享",
+        icon: viewerWon ? "trophy" : (iconsMap[type] || "users"),
+        celebrate: viewerWon,
+      });
+      return;
+    }
+
     if (type === "turtle_soup") {
       if (game.solved) {
         SoundFX.win();
@@ -1424,6 +1590,9 @@
       v5Games?.resetTransient?.();
       v7Games?.resetTransient?.();
       v9Games?.resetTransient?.();
+      v10Games?.resetLocalState?.();
+      v13GamesA?.resetLocalState?.();
+      v13GamesB?.resetLocalState?.();
       v4Features?.stopReplayPlay?.();
     }
 
@@ -1876,6 +2045,18 @@
       uno: "霓虹UNO",
       draw_relay: "灵魂画手传声筒",
       texas_holdem: "星曜德州扑克",
+      chess: "国际象棋",
+      go: "迷你围棋",
+      hive: "昆虫棋",
+      game_2048: "星穹2048",
+      doudizhu: "斗地主",
+      mahjong: "星穹麻将",
+      splendor: "璀璨宝石",
+      love_letter: "星穹密信",
+      da_vinci_code: "达芬奇密码",
+      exploding_kittens: "超新星炸弹猫",
+      wavelength: "星盘波长",
+      micro_mystery: "迷你搜证推理",
     }[room?.game_type] || "棋类游戏";
   }
 
@@ -1917,6 +2098,18 @@
       uno: "色彩风暴 · 极速叠牌",
       draw_relay: "脑洞接力 · 演变影院",
       texas_holdem: "星曜牌桌 · 筹码博弈",
+      chess: "皇冠棋阵 · 纵横将军",
+      go: "天元纹枰 · 围地争锋",
+      hive: "六芒蜂阵 · 昆虫合围",
+      game_2048: "星核倍增 · 冰霜竞速",
+      doudizhu: "叫分抢庄 · 王炸争雄",
+      mahjong: "四风雀桌 · 立直听牌",
+      splendor: "星辉矿脉 · 宝石贵族",
+      love_letter: "黄铜密笺 · 宫廷心计",
+      da_vinci_code: "黑白密牌 · 连击破译",
+      exploding_kittens: "危星卡堆 · 拆弹求生",
+      wavelength: "黄铜星盘 · 心灵同频",
+      micro_mystery: "侦探案卷 · 搜证指凶",
     }[room?.game_type] || "雅室手谈 · 伴游对弈";
   }
 
@@ -1982,6 +2175,7 @@
     const uno = room.game_type === "uno";
     const drawRelay = room.game_type === "draw_relay";
     const texasHoldem = room.game_type === "texas_holdem";
+    const v13Game = V13_GAMES.includes(room.game_type);
     const isBoardGame = !(
       turtleSoup || pigDice || blackjack || drawGuess
       || liarsDice || battleship || mastermind || twentyQ
@@ -1989,6 +2183,7 @@
       || hanabi || bombDefusal || bossRaid || coopMinesweeper || codenamesDuet || theMind
       || laserChess || azul || chainReaction || tsuro || peggle
       || werewolf || avalon || undercover || uno || drawRelay || texasHoldem
+      || v13Game
     );
 
     document.title = `星光游戏台 · ${gameLabel()}`;
@@ -1996,7 +2191,23 @@
     const tagline = document.getElementById("gameTagline");
     if (tagline) tagline.textContent = gameTagline();
 
-    const iconName = turtleSoup
+    const v13IconMap = {
+      chess: "crown",
+      go: "circle-dot",
+      hive: "hexagon",
+      game_2048: "grid-2x2",
+      doudizhu: "spade",
+      mahjong: "layout-grid",
+      splendor: "gem",
+      love_letter: "mail",
+      da_vinci_code: "key-round",
+      exploding_kittens: "flame",
+      wavelength: "compass",
+      micro_mystery: "search",
+    };
+    const iconName = v13IconMap[room.game_type]
+      ? v13IconMap[room.game_type]
+      : turtleSoup
       ? "shell"
       : pigDice
       ? "dice-5"
@@ -2103,6 +2314,10 @@
     if (unoStage) unoStage.hidden = !uno;
     if (drawRelayStage) drawRelayStage.hidden = !drawRelay;
     if (texasHoldemStage) texasHoldemStage.hidden = !texasHoldem;
+    if (v13Stage) {
+      v13Stage.hidden = !v13Game;
+      if (v13Game) v13Stage.setAttribute("aria-label", gameLabel());
+    }
     if (!xiangqi) hideXiangqiSeal();
     const activeStageEl = isBoardGame
       ? boardColumn
@@ -2166,7 +2381,9 @@
       ? unoStage
       : drawRelay
       ? drawRelayStage
-      : texasHoldemStage;
+      : texasHoldem
+      ? texasHoldemStage
+      : v13Stage;
     triggerStageEnter(activeStageEl);
 
     if (!turtleSoup) soupStage.classList.remove("is-revealed");
@@ -2233,10 +2450,11 @@
 
     const modePill = document.getElementById("gameModePill");
     if (modePill) {
-      if (V10_GAMES.includes(room.game_type)) {
+      if (V10_GAMES.includes(room.game_type) || V13_MULTI_GAMES.includes(room.game_type)) {
         const seatedCount = room.player_numbers?.length || 0;
         const cap = Number(room.player_capacity || 8);
-        modePill.textContent = cap > 1 ? `多人派对 · ${seatedCount}/${cap}` : "多人派对";
+        const multiTag = V10_GAMES.includes(room.game_type) ? "多人派对" : "多人牌桌";
+        modePill.textContent = cap > 1 ? `${multiTag} · ${seatedCount}/${cap}` : multiTag;
         modePill.hidden = false;
       } else if (room.multiplayer_enabled && Number(room.player_capacity || 1) > 1) {
         modePill.textContent = `多人 · ${room.player_numbers?.length || 0}/${room.player_capacity}`;
@@ -2280,6 +2498,10 @@
       ? `和 ${bName} 交流配合，或随便聊聊`
       : V10_GAMES.includes(room.game_type)
       ? `在派对公共聊天区畅聊，或向 ${bName} 询问规则`
+      : room.game_type === "micro_mystery"
+      ? `在公共讨论区交流推理，或向 ${bName} 询问案情`
+      : V13_MULTI_GAMES.includes(room.game_type)
+      ? `在牌桌公共聊天区畅聊，或向 ${bName} 询问规则`
       : (room.game_type === "truth_or_dare" || room.game_type === "custom_board")
       ? `回复互动题目，或和 ${bName} 聊天`
       : (namedBot ? `和 ${bName} 说点什么` : "和 Bot 说点什么");
@@ -2317,6 +2539,9 @@
     const v5DuelGame = ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board"].includes(room.game_type);
     const v7CoopGame = V7_COOP_GAMES.includes(room.game_type);
     const v10PartyGame = V10_GAMES.includes(room.game_type);
+    const v13MultiGame = V13_MULTI_GAMES.includes(room.game_type);
+    const v13CoopGame = room.game_type === "wavelength" || room.game_type === "micro_mystery";
+    const isMultiParty = v10PartyGame || v13MultiGame;
     document.getElementById("difficulty").textContent = pigDice
       ? ({ easy: "稳健", normal: "均衡", hard: "大胆" }[room.difficulty] || "均衡")
       : difficultyLabel(room.difficulty);
@@ -2340,9 +2565,9 @@
       ? "破译"
       : truthOrDare
       ? "你打卡"
-      : v7CoopGame
+      : (v7CoopGame || v13CoopGame)
       ? "协作胜"
-      : v10PartyGame
+      : isMultiParty
       ? "真人胜"
       : "玩家";
     document.getElementById("drawScoreLabel").textContent = drawGuess
@@ -2351,7 +2576,7 @@
       ? "总题数"
       : truthOrDare
       ? "总场数"
-      : (pigDice || liarsDice || battleship || v5DuelGame || v7CoopGame || v10PartyGame)
+      : (pigDice || liarsDice || battleship || v5DuelGame || v7CoopGame || isMultiParty)
       ? "总局数"
       : "平局";
     document.getElementById("botScoreLabel").textContent = drawGuess
@@ -2362,12 +2587,12 @@
       ? (playerHostedTq ? `${bName} 猜中` : "放弃")
       : truthOrDare
       ? `${bName} 打卡`
-      : v7CoopGame
+      : (v7CoopGame || v13CoopGame)
       ? "惜败"
-      : v10PartyGame
+      : isMultiParty
       ? "AI 胜"
       : bName;
-    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship || v5DuelGame || truthOrDare || v7CoopGame || v10PartyGame) {
+    if (turtleSoup || pigDice || drawGuess || twentyQ || liarsDice || battleship || v5DuelGame || truthOrDare || v7CoopGame || isMultiParty) {
       document.getElementById("drawScore").textContent = room.score?.games ?? 0;
     }
 
@@ -2400,6 +2625,17 @@
     v9Games?.renderTsuro();
     v9Games?.renderPeggle();
     v10Games?.render();
+    if (v13Stage) v13Stage.hidden = !V13_GAMES.includes(room.game_type);
+    if (V13_GAMES_A.includes(room.game_type)) {
+      v13GamesB?.render?.(room);
+      v13GamesA?.render?.(room);
+    } else if (V13_GAMES_B.includes(room.game_type)) {
+      v13GamesA?.render?.(room);
+      v13GamesB?.render?.(room);
+    } else {
+      v13GamesA?.render?.(room);
+      v13GamesB?.render?.(room);
+    }
     v4Features?.syncReplayUi();
     v4Features?.syncMatchCardTrigger();
     v4Features?.checkNewBadges(room);
@@ -2431,6 +2667,7 @@
       || V7_COOP_GAMES.includes(room.game_type)
       || V9_GAMES.includes(room.game_type)
       || V10_GAMES.includes(room.game_type)
+      || V13_GAMES.includes(room.game_type)
       || !(["waiting", "setup", "finished"].includes(room.status));
     action.hidden = false;
     action.disabled = busy;
@@ -2543,9 +2780,21 @@
         ? '<i data-lucide="star"></i><span>开启星辉弹射</span>'
         : V10_GAMES.includes(room.game_type)
         ? '<i data-lucide="users"></i><span>开始发牌 · 开启派对</span>'
+        : room.game_type === "chess"
+        ? '<i data-lucide="crown"></i><span>开启国际象棋</span>'
+        : room.game_type === "go"
+        ? '<i data-lucide="circle-dot"></i><span>落子迷你围棋</span>'
+        : room.game_type === "hive"
+        ? '<i data-lucide="hexagon"></i><span>开启昆虫棋阵</span>'
+        : room.game_type === "game_2048"
+        ? '<i data-lucide="grid-2x2"></i><span>启动星穹2048</span>'
+        : V13_MULTI_GAMES.includes(room.game_type)
+        ? '<i data-lucide="users"></i><span>入座发牌 · 开启对局</span>'
         : '<i data-lucide="play"></i><span>开始新一局</span>';
-      note.textContent = V10_GAMES.includes(room.game_type)
-        ? "可在左侧派对大厅调整人数、AI 补位与专属玩法选项，点击即可开局。"
+      note.textContent = (V10_GAMES.includes(room.game_type) || V13_MULTI_GAMES.includes(room.game_type))
+        ? "可在左侧大厅调整人数、AI 补位与专属玩法选项，点击即可开局。"
+        : V13_DUEL_GAMES.includes(room.game_type)
+        ? "可在左侧选择执子或棋盘模式，点击即可开局。"
         : room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
       nextMarkup = room.game_type === "turtle_soup"
@@ -4410,7 +4659,91 @@
       );
       if (canAct) panel.classList.add("is-human-turn");
       else if (g.ai_speeches_pending) panel.classList.add("is-thinking");
-      label.textContent = g.summary ? String(g.summary).slice(0, 26) : `第 ${g.round || 1} 轮进行中`;
+      const rawSummary = g.summary ? String(g.summary).trim() : "";
+      label.textContent = rawSummary
+        ? (rawSummary.length > 24 ? `${rawSummary.slice(0, 24).replace(/[（([【，,、：:\s]+$/, "")}…` : rawSummary)
+        : `第 ${g.round || 1} 轮进行中`;
+      return;
+    }
+    if (V13_DUEL_GAMES.includes(room.game_type)) {
+      const g = room.game;
+      const bName = botDisplayName();
+      const glyphs = {
+        chess: "♔",
+        go: "●",
+        hive: "⬡",
+        game_2048: "⊞",
+      };
+      stone.classList.add(g?.turn === "bot" ? "x" : "o");
+      stone.textContent = glyphs[room.game_type] || "✦";
+      if (!g || room.status === "setup") {
+        label.textContent = statusLabel(room.status);
+        return;
+      }
+      if (g.finished) {
+        label.textContent = g.draw || g.winner === "draw"
+          ? "平局收官"
+          : g.winner === "human"
+          ? (room.game_type === "game_2048" && g.mode === "solo" ? "星穹挑战收官！" : "玩家获胜！")
+          : `${bName} 获胜`;
+        return;
+      }
+      const humanTurn = g.turn === "human" || (room.game_type === "game_2048" && g.mode === "solo");
+      panel.classList.add(humanTurn ? "is-human-turn" : "is-thinking");
+      if (room.game_type === "chess") {
+        label.textContent = `${humanTurn ? (g.in_check ? "将军！轮到你应将" : "轮到你行棋") : `${bName} 思考中`} · 第 ${g.move_count ?? 0} 步`;
+      } else if (room.game_type === "go") {
+        label.textContent = `${humanTurn ? "轮到你落子" : `${bName} 思考中`} · ${g.size ?? 9}×${g.size ?? 9}`;
+      } else if (room.game_type === "hive") {
+        label.textContent = `${humanTurn ? (g.must_place_queen ? "须落蜂后！" : "轮到你行虫") : `${bName} 思考中`} · 围后 ${g.queen_surrounded?.bot ?? 0}/6`;
+      } else if (room.game_type === "game_2048") {
+        label.textContent = g.mode === "solo"
+          ? `单人冲刺 · ${g.human_score ?? 0} 分`
+          : `${humanTurn ? "轮到你滑动" : `${bName} 滑块中`} · ${g.human_score ?? 0}:${g.bot_score ?? 0}`;
+      } else {
+        label.textContent = humanTurn ? "轮到你行动" : `${bName} 思考中`;
+      }
+      return;
+    }
+    if (V13_MULTI_GAMES.includes(room.game_type)) {
+      const g = room.game;
+      const glyphs = {
+        doudizhu: "♠",
+        mahjong: "發",
+        splendor: "◆",
+        love_letter: "✉",
+        da_vinci_code: "◈",
+        exploding_kittens: "✹",
+        wavelength: "◎",
+        micro_mystery: "⌕",
+      };
+      stone.classList.add("o");
+      stone.textContent = glyphs[room.game_type] || "✦";
+      if (!g || room.status === "setup") {
+        label.textContent = "多人大厅准备中";
+        return;
+      }
+      if (g.finished) {
+        label.textContent = g.winner_label || `${gameLabel()}收官`;
+        return;
+      }
+      const canAct = Boolean(
+        g.can_act
+        || (g.viewer_seat_id && g.current_seat_id && g.current_seat_id === g.viewer_seat_id),
+      );
+      if (canAct) {
+        panel.classList.add("is-human-turn");
+      } else if (
+        g.current_seat_id
+        && Array.isArray(g.seats)
+        && g.seats.some((s) => s.seat_id === g.current_seat_id && s.is_ai)
+      ) {
+        panel.classList.add("is-thinking");
+      }
+      const rawSummary = g.summary ? String(g.summary).trim() : "";
+      label.textContent = rawSummary
+        ? (rawSummary.length > 24 ? `${rawSummary.slice(0, 24).replace(/[（([【，,、：:\s]+$/, "")}…` : rawSummary)
+        : `第 ${g.round || 1} 轮进行中`;
       return;
     }
     if (!room.game) {
@@ -4469,6 +4802,7 @@
       ...V7_COOP_GAMES,
       ...V9_GAMES,
       ...V10_GAMES,
+      ...V13_GAMES,
     ].includes(room.game_type)) return;
     const primary = document.getElementById("boardHudPrimary");
     const secondary = document.getElementById("boardHudSecondary");
@@ -4672,6 +5006,7 @@
       ...V7_COOP_GAMES,
       ...V9_GAMES,
       ...V10_GAMES,
+      ...V13_GAMES,
     ].includes(room?.game_type)) return;
     animNow = now;
     resizeBoardCanvas();
@@ -5860,6 +6195,8 @@
       const extraStart = {
         ...(v9Games?.getStartPayload?.(room.game_type) || {}),
         ...(v10Games?.getStartPayload?.(room.game_type) || {}),
+        ...(v13GamesA?.getStartPayload?.(room.game_type) || {}),
+        ...(v13GamesB?.getStartPayload?.(room.game_type) || {}),
       };
       if (!room.is_player) {
         await request("POST", "claim", { visitor_token: visitorToken, side: selectedSide, ...extraStart });
@@ -5886,6 +6223,7 @@
       ...V7_COOP_GAMES,
       ...V9_GAMES,
       ...V10_GAMES,
+      ...V13_GAMES,
     ].includes(room.game_type)) return;
     if (room.game_type === "connect4") {
       const rect = board.getBoundingClientRect();
@@ -6210,6 +6548,8 @@
       if (room.game_type === "ludo") v5Games?.drawLudoCanvas?.();
       if (V9_GAMES.includes(room.game_type)) v9Games?.redrawActiveCanvas?.();
       if (V10_GAMES.includes(room.game_type)) v10Games?.redrawActiveCanvas?.();
+      if (V13_GAMES_A.includes(room.game_type)) v13GamesA?.redrawActiveCanvas?.();
+      if (V13_GAMES_B.includes(room.game_type)) v13GamesB?.redrawActiveCanvas?.();
     }
   });
 
@@ -6276,6 +6616,8 @@
   v7Games = window.GameCompanionV7Games?.create(v4Host) || null;
   v9Games = window.GameCompanionV9?.createModule?.(v4Host) || null;
   v10Games = window.GameCompanionV10?.createModule?.(v4Host) || null;
+  v13GamesA = window.GameCompanionV13A?.createModule?.(v4Host) || null;
+  v13GamesB = window.GameCompanionV13B?.createModule?.(v4Host) || null;
   v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 
   applyTheme(currentTheme, false);

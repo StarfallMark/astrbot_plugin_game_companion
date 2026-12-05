@@ -171,9 +171,9 @@ async def _setup_room(
 
 
 def test_v7_registry_aliases_assets_and_lean_tool_schema() -> None:
-    assert PLUGIN_VERSION == "0.12.2"
-    assert len(SUPPORTED_GAMES) == 36
-    assert len(GAME_CATALOG) == 36
+    assert PLUGIN_VERSION == "0.13.0"
+    assert len(SUPPORTED_GAMES) == 48
+    assert len(GAME_CATALOG) == 48
     assert "games_v7.js" in GameRoomServer.ASSETS
     assert "v7.css" in GameRoomServer.ASSETS
 
@@ -189,7 +189,7 @@ def test_v7_registry_aliases_assets_and_lean_tool_schema() -> None:
     assert v7_keys.issubset({item["game_type"] for item in GAME_CATALOG})
 
     doc = inspect.getdoc(GameCompanionPlugin.create_room_tool) or ""
-    assert len(doc) < 720
+    assert len(doc) < 860
     for key in v7_keys:
         assert key in doc
 

@@ -628,8 +628,53 @@ async def test_model_connectivity_test_all_targets_and_secret_masking() -> None:
     assert res_dec_err["ok"] is False
     assert "lsk_typed_secret_4321" not in res_dec_err["message"]
 
-    # 8. Invalid target / game_type rejected
+    # 8. Decision model 3-round speed benchmark (cold + warm keep-alive latency)
+    bench_calls = 0
+
+    async def handle_laya_bench(request: web.Request) -> web.Response:
+        nonlocal bench_calls
+        bench_calls += 1
+        return web.json_response(
+            {
+                "answers": {
+                    "answer": {
+                        "choice": "ok",
+                        "probabilities": {"ok": 0.97, "fail": 0.03},
+                        "confidence": 0.97,
+                    }
+                }
+            }
+        )
+
+    app_bench = web.Application()
+    app_bench.router.add_post("/v1/systemone", handle_laya_bench)
+    async with TestServer(app_bench) as srv_bench:
+        res_bench = await plugin._run_model_test(
+            {
+                "target": "decision",
+                "rounds": 3,
+                "decision": {
+                    "adapter": "laya",
+                    "api_base": str(srv_bench.make_url("/v1")),
+                    "api_key": "",
+                    "timeout_seconds": 5,
+                },
+            }
+        )
+    assert bench_calls == 3
+    assert res_bench["ok"] is True
+    assert res_bench["benchmark"] is True
+    assert res_bench["total_rounds"] == 3
+    assert res_bench["success_count"] == 3
+    assert len(res_bench["rounds_ms"]) == 3
+    assert res_bench["min_ms"] <= res_bench["avg_ms"] <= res_bench["max_ms"]
+    assert res_bench["grade"] in {"极速", "流畅", "一般", "较慢"}
+    assert "热连接" in res_bench["message"]
+
+    # 9. Invalid target / game_type / rounds rejected
     with pytest.raises(ValueError):
         await plugin._run_model_test({"target": "invalid"})
     with pytest.raises(ValueError):
         await plugin._run_model_test({"target": "game", "game_type": "unknown_game"})
+    with pytest.raises(ValueError):
+        await plugin._run_model_test({"target": "decision", "rounds": 99})

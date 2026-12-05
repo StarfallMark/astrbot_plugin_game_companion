@@ -107,7 +107,7 @@ def test_menu_sections_cover_all_supported_games_without_gaps_or_duplicates() ->
     listed = [g_key for sec in MENU_SECTIONS for g_key, _label, _desc in sec["games"]]
     assert len(listed) == len(set(listed)), "Duplicate game key in MENU_SECTIONS"
     assert set(listed) == set(SUPPORTED_GAMES)
-    assert len(listed) == 36
+    assert len(listed) == 48
 
 
 def test_card_renderer_menu_and_rooms_return_valid_pngs() -> None:
@@ -125,7 +125,7 @@ def test_card_renderer_menu_and_rooms_return_valid_pngs() -> None:
     )
     assert menu_png is not None and menu_png[:8] == b"\x89PNG\r\n\x1a\n"
     with Image.open(io.BytesIO(menu_png)) as img:
-        assert img.width == 1120
+        assert img.width == 1160
         assert img.height >= 800
 
     rooms_png = render_rooms_status_card(

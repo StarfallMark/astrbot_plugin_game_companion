@@ -60,7 +60,7 @@
         <button class="manager-tab" data-panel="settings" type="button" role="tab" aria-selected="false">
           <i data-lucide="sliders-horizontal"></i>
           <span>游戏配置</span>
-          <span id="tabGamesCount" class="tab-count">36/36</span>
+          <span id="tabGamesCount" class="tab-count">48/48</span>
         </button>
       </nav>
 
@@ -293,7 +293,7 @@
           <div class="settings-eyebrow-row">
             <span class="eyebrow">模型自由路由 · 即时热生效</span>
             <span id="modelsDefaultPill" class="count-pill">通用：对话主模型</span>
-            <span id="modelsOverrideSummary" class="count-pill">单独指定 0 / 36</span>
+            <span id="modelsOverrideSummary" class="count-pill">单独指定 0 / 48</span>
             <span id="modelsDirtyIndicator" class="dirty-badge" hidden>
               <span class="dirty-dot" aria-hidden="true"></span>
               <span id="modelsDirtyCountText">有未保存更改</span>
@@ -320,7 +320,7 @@
               <span id="providersDetectedPill" class="decision-status-pill">已检测 0 个 AstrBot 模型</span>
             </div>
             <h3>通用游戏模型</h3>
-            <p class="decision-desc">为全部 36 款游戏设置统一默认模型；选「无」则回退当前会话对话主模型。下方单款游戏可随时精确覆盖或强制回退对话主模型。</p>
+            <p class="decision-desc">为全部 48 款游戏设置统一默认模型；选「无」则回退当前会话对话主模型。下方单款游戏可随时精确覆盖或强制回退对话主模型。</p>
           </div>
           <span id="globalModelDirtyNote" class="card-dirty-note"></span>
         </div>
@@ -360,7 +360,7 @@
         </div>
 
         <div class="global-model-footer">
-          <span class="setting-hint">修改通用模型后，下方 36 款游戏的实时生效预览会同步刷新；点击右上角「保存模型配置」立即热生效。</span>
+          <span class="setting-hint">修改通用模型后，下方 48 款游戏的实时生效预览会同步刷新；点击右上角「保存模型配置」立即热生效。</span>
           <button id="resetAllGameModelsBtn" class="text-button" type="button">
             <i data-lucide="rotate-ccw"></i><span>全部游戏恢复跟随通用</span>
           </button>
@@ -380,7 +380,10 @@
           <div class="decision-head-actions">
             <span id="decisionDirtyNote" class="card-dirty-note"></span>
             <button id="testDecisionModelBtn" class="secondary-button model-test-btn" type="button" title="直接测试当前填写的决策模型 API 与密钥是否可用（无需先保存）">
-              <i data-lucide="zap"></i><span>测试决策接口</span>
+              <i data-lucide="zap"></i><span>测试接口</span>
+            </button>
+            <button id="benchmarkDecisionModelBtn" class="secondary-button model-test-btn" type="button" title="连续发送 3 次轻量判定请求，测量冷/热连接延迟（最低 / 均值 / 最高 ms）">
+              <i data-lucide="gauge"></i><span>测速</span>
             </button>
           </div>
         </div>
@@ -468,34 +471,34 @@
         <div class="settings-toolbar models-toolbar">
           <div class="filter-pills models-filter-pills" role="group" aria-label="按分类筛选单游戏模型">
             <button type="button" class="filter-pill models-filter-pill active" data-models-filter="all">
-              <span>全部</span><em data-models-count="all">36</em>
+              <span>全部</span><em data-models-count="all">48</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="custom">
               <span>已单独指定</span><em data-models-count="custom">0</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="board">
-              <span>棋类对战</span><em data-models-count="board">8</em>
+              <span>棋类对战</span><em data-models-count="board">11</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="strategy">
-              <span>博弈策略</span><em data-models-count="strategy">8</em>
+              <span>博弈策略</span><em data-models-count="strategy">9</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="deduction">
-              <span>推理互动</span><em data-models-count="deduction">4</em>
+              <span>推理互动</span><em data-models-count="deduction">7</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="party">
-              <span>派对自定义</span><em data-models-count="party">4</em>
+              <span>派对自定义</span><em data-models-count="party">7</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="coop">
               <span>双人协作</span><em data-models-count="coop">6</em>
             </button>
             <button type="button" class="filter-pill models-filter-pill" data-models-filter="multiplayer">
-              <span>多人派对</span><em data-models-count="multiplayer">6</em>
+              <span>多人派对</span><em data-models-count="multiplayer">8</em>
             </button>
           </div>
 
           <label class="search-box settings-search-box">
             <i data-lucide="search"></i>
-            <input id="modelsSearch" type="search" placeholder="搜索 36 款游戏或模型名…" aria-label="搜索单游戏模型配置" autocomplete="off" />
+            <input id="modelsSearch" type="search" placeholder="搜索 48 款游戏或模型名…" aria-label="搜索单游戏模型配置" autocomplete="off" />
             <button id="clearModelsSearch" class="search-clear" type="button" title="清除搜索" aria-label="清除搜索" hidden>
               <i data-lucide="x"></i>
             </button>
@@ -520,7 +523,7 @@
         <div class="settings-title-block">
           <div class="settings-eyebrow-row">
             <span class="eyebrow">新房间与新一局</span>
-            <span id="settingsEnabledSummary" class="count-pill">已开放 36 / 36</span>
+            <span id="settingsEnabledSummary" class="count-pill">已开放 48 / 48</span>
             <span id="dirtyIndicator" class="dirty-badge" hidden>
               <span class="dirty-dot" aria-hidden="true"></span>
               <span id="dirtyCountText">有未保存更改</span>
@@ -545,28 +548,31 @@
       <div class="settings-toolbar">
         <div class="filter-pills settings-filter-pills" role="group" aria-label="按分类筛选游戏配置">
           <button type="button" class="filter-pill settings-filter-pill active" data-settings-filter="all">
-            <span>全部</span><em data-settings-count="all">36</em>
+            <span>全部</span><em data-settings-count="all">48</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="board">
-            <span>棋类对战</span><em data-settings-count="board">8</em>
+            <span>棋类对战</span><em data-settings-count="board">11</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="strategy">
-            <span>博弈策略</span><em data-settings-count="strategy">8</em>
+            <span>博弈策略</span><em data-settings-count="strategy">9</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="deduction">
-            <span>推理互动</span><em data-settings-count="deduction">4</em>
+            <span>推理互动</span><em data-settings-count="deduction">7</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="party">
-            <span>派对自定义</span><em data-settings-count="party">4</em>
+            <span>派对自定义</span><em data-settings-count="party">7</em>
           </button>
           <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="coop">
             <span>双人协作</span><em data-settings-count="coop">6</em>
+          </button>
+          <button type="button" class="filter-pill settings-filter-pill" data-settings-filter="multiplayer">
+            <span>多人派对</span><em data-settings-count="multiplayer">8</em>
           </button>
         </div>
 
         <label class="search-box settings-search-box">
           <i data-lucide="search"></i>
-          <input id="settingsSearch" type="search" placeholder="筛选 36 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
+          <input id="settingsSearch" type="search" placeholder="筛选 48 款游戏配置…" aria-label="筛选游戏配置" autocomplete="off" />
           <button id="clearSettingsSearch" class="search-clear" type="button" title="清除搜索" aria-label="清除搜索" hidden>
             <i data-lucide="x"></i>
           </button>

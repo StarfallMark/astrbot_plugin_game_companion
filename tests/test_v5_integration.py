@@ -599,5 +599,5 @@ def test_v5_19_game_registry_aliases_assets_and_tool_budget(tmp_path: Path) -> N
 
     assert {"games_v5.js", "v5.css"}.issubset(GameRoomServer.ASSETS)
     doc = inspect.getdoc(GameCompanionPlugin.create_room_tool) or ""
-    assert len(doc) < 720
+    assert len(doc) < 860
     assert "fate_roulette" in doc and "truth_or_dare" in doc
