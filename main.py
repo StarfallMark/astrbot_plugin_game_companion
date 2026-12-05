@@ -151,8 +151,12 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.12.1"
+PLUGIN_VERSION = "0.12.2"
 FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
+_VISION_PROBE_PNG_DATA_URL = (
+    "data:image/png;base64,"
+    "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAO0lEQVR4nO3RsREAMAjDQJP968yWRegzgmjo9AOYO1H9bjad1fV4YMAfIBMhEyETIRMhEyETIRMhE4V8fdsCoz6787IAAAAASUVORK5CYII="
+)
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -7522,6 +7526,12 @@ class GameCompanionPlugin(Star):
             ["POST"],
             "Update game settings",
         )
+        register_api(
+            f"{PAGE_API_PREFIX}/models/test",
+            self.page_models_test,
+            ["POST"],
+            "Test configured model connectivity",
+        )
 
     async def page_rooms(self) -> dict[str, Any]:
         return {
@@ -7619,6 +7629,384 @@ class GameCompanionPlugin(Star):
             "status": "ok",
             "message": "游戏配置已保存；新房间和新一局将使用最新设置",
             "data": self._game_settings_snapshot(),
+        }
+
+    async def page_models_test(self) -> dict[str, Any]:
+        payload = await request.json(default={}) or {}
+        try:
+            result = await self._run_model_test(payload)
+        except (TypeError, ValueError) as exc:
+            return {"status": "error", "message": str(exc), "data": {}}
+        return {"status": "ok", "data": result}
+
+    def _get_default_chat_provider(self) -> Any:
+        ctx = getattr(self, "context", None)
+        using = getattr(ctx, "get_using_provider", None) if ctx is not None else None
+        if not callable(using):
+            return None
+        try:
+            return using("")
+        except TypeError:
+            try:
+                return using()
+            except Exception:
+                return None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _provider_display_info(provider: Any, *, fallback_id: str = "") -> tuple[str, str]:
+        pid = ""
+        model = ""
+        meta_fn = getattr(provider, "meta", None)
+        if callable(meta_fn):
+            try:
+                meta = meta_fn()
+                pid = str(getattr(meta, "id", "") or "").strip()
+                model = str(getattr(meta, "model", "") or "").strip()
+            except Exception:
+                pass
+        if not pid:
+            cfg = getattr(provider, "provider_config", None)
+            if isinstance(cfg, dict):
+                pid = str(cfg.get("id", "") or "").strip()
+        if not model:
+            get_model = getattr(provider, "get_model", None)
+            if callable(get_model):
+                try:
+                    model = str(get_model() or "").strip()
+                except Exception:
+                    pass
+        pid = pid or fallback_id
+        if pid and model and model != pid:
+            return pid, f"{pid}（{model}）"
+        return pid, pid or model or "对话主模型"
+
+    async def _run_model_test(self, payload: Any) -> dict[str, Any]:
+        if not isinstance(payload, dict):
+            raise TypeError("测试请求格式无效")
+        target = str(payload.get("target") or "").strip().lower()
+        if target not in {"global", "vision", "game", "decision"}:
+            raise ValueError("不支持的模型测试目标")
+
+        if target == "decision":
+            raw_decision = payload.get("decision")
+            if raw_decision is None:
+                raw_decision = {}
+            changes = self._validated_decision_settings(raw_decision)
+            adapter = str(
+                changes.get(
+                    "decision.adapter",
+                    self._cfg_str("decision.adapter", "none").lower() or "none",
+                )
+            ).strip().lower()
+            if adapter == "none":
+                return {
+                    "ok": False,
+                    "skipped": True,
+                    "target": "decision",
+                    "message": "当前决策模型为「无」，不会调用决策接口（默认回退对话主模型）",
+                }
+            api_base = str(
+                changes.get("decision.api_base", self._cfg_str("decision.api_base", ""))
+            ).strip()
+            clear_key = bool(raw_decision.get("clear_api_key", False))
+            typed_key = str(changes.get("decision.api_key", "")).strip()
+            effective_key = (
+                ""
+                if clear_key
+                else (typed_key or self._cfg_str("decision.api_key", ""))
+            )
+            model = str(
+                changes.get("decision.model", self._cfg_str("decision.model", ""))
+            ).strip()
+            provider_id = str(
+                changes.get(
+                    "decision.provider_id", self._cfg_str("decision.provider_id", "")
+                )
+            ).strip()
+            timeout_seconds = float(
+                changes.get(
+                    "decision.timeout_seconds",
+                    self._cfg_int("decision.timeout_seconds", 6, minimum=2, maximum=30),
+                )
+            )
+            proxy = str(
+                changes.get("decision.proxy", self._cfg_str("decision.proxy", ""))
+            ).strip()
+
+            probe = DecisionClient(
+                self.context,
+                enabled=True,
+                adapter=adapter,
+                provider_id=provider_id,
+                api_base=api_base,
+                api_key=effective_key,
+                model=model,
+                timeout_seconds=timeout_seconds,
+                proxy=proxy,
+            )
+            active_adapter = probe.active_adapter() or adapter
+            if not probe.is_configured():
+                if adapter == "astrbot":
+                    return {
+                        "ok": False,
+                        "target": "decision",
+                        "adapter": active_adapter,
+                        "message": "当前 AstrBot 版本未内置决策服务，请改选 Laya / Jev / Gemini 直连",
+                    }
+                return {
+                    "ok": False,
+                    "target": "decision",
+                    "adapter": active_adapter,
+                    "message": "尚未配置 API Key 或本地 API 地址，请填写后再测试",
+                }
+            t0 = time.perf_counter()
+            try:
+                ans = await probe.choose(
+                    "连通性测试：请选 ok",
+                    {"ok": "正常", "fail": "异常"},
+                    state={"probe": True},
+                )
+                latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                return {
+                    "ok": True,
+                    "target": "decision",
+                    "adapter": active_adapter,
+                    "latency_ms": latency_ms,
+                    "choice": ans.value,
+                    "confidence": round(float(ans.confidence), 3),
+                    "message": f"决策接口正常 · {active_adapter}（{latency_ms}ms，返回 {ans.value}）",
+                }
+            except Exception as exc:
+                latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                err_text = str(exc).strip() or type(exc).__name__
+                if effective_key:
+                    err_text = err_text.replace(effective_key, "****")
+                err_text = re.sub(r"\s+", " ", err_text)[:160]
+                return {
+                    "ok": False,
+                    "target": "decision",
+                    "adapter": active_adapter,
+                    "latency_ms": latency_ms,
+                    "message": f"决策接口测试失败（{latency_ms}ms）：{err_text}",
+                }
+            finally:
+                await probe.close()
+
+        ctx = getattr(self, "context", None)
+        getter = getattr(ctx, "get_provider_by_id", None) if ctx is not None else None
+
+        def _lookup(pid: str) -> Any:
+            if not pid or not callable(getter):
+                return None
+            try:
+                return getter(pid)
+            except Exception:
+                return None
+
+        game_type = ""
+        provider = None
+        source_label = "对话主模型"
+        expected_pid = ""
+
+        if target == "global":
+            pid = str(payload.get("provider_id") or "").strip()
+            if pid == FORCE_MAIN_PROVIDER_SENTINEL:
+                pid = ""
+            if pid:
+                source_label = "通用游戏模型"
+                expected_pid = pid
+                provider = _lookup(pid)
+                if provider is None:
+                    return {
+                        "ok": False,
+                        "target": target,
+                        "provider_id": pid,
+                        "source": source_label,
+                        "message": f"未找到模型「{pid}」，请检查 AstrBot 提供商列表",
+                    }
+            else:
+                source_label = "默认对话主模型"
+                provider = self._get_default_chat_provider()
+        elif target == "game":
+            game_type = str(payload.get("game_type") or "").strip()
+            if game_type not in SUPPORTED_GAMES:
+                raise ValueError("不支持的游戏类型")
+            pid = str(payload.get("provider_id") or "").strip()
+            default_pid = str(payload.get("default_provider_id") or "").strip()
+            if default_pid == FORCE_MAIN_PROVIDER_SENTINEL:
+                default_pid = ""
+            if pid == FORCE_MAIN_PROVIDER_SENTINEL:
+                source_label = "强制回退对话主模型"
+                provider = self._get_default_chat_provider()
+            elif pid:
+                source_label = "单游戏专属模型"
+                expected_pid = pid
+                provider = _lookup(pid)
+                if provider is None:
+                    return {
+                        "ok": False,
+                        "target": target,
+                        "game_type": game_type,
+                        "provider_id": pid,
+                        "source": source_label,
+                        "message": f"未找到专属模型「{pid}」，请检查 AstrBot 提供商列表",
+                    }
+            elif default_pid:
+                source_label = "跟随通用模型"
+                expected_pid = default_pid
+                provider = _lookup(default_pid)
+                if provider is None:
+                    return {
+                        "ok": False,
+                        "target": target,
+                        "game_type": game_type,
+                        "provider_id": default_pid,
+                        "source": source_label,
+                        "message": f"未找到通用模型「{default_pid}」，请检查 AstrBot 提供商列表",
+                    }
+            else:
+                source_label = "默认对话主模型"
+                provider = self._get_default_chat_provider()
+        else:  # target == "vision"
+            vpid = str(payload.get("provider_id") or "").strip()
+            dg_pid = str(payload.get("draw_guess_provider_id") or "").strip()
+            default_pid = str(payload.get("default_provider_id") or "").strip()
+            if vpid == FORCE_MAIN_PROVIDER_SENTINEL:
+                vpid = ""
+            if default_pid == FORCE_MAIN_PROVIDER_SENTINEL:
+                default_pid = ""
+            if vpid:
+                source_label = "专用视觉模型"
+                expected_pid = vpid
+                provider = _lookup(vpid)
+                if provider is None:
+                    return {
+                        "ok": False,
+                        "target": target,
+                        "provider_id": vpid,
+                        "source": source_label,
+                        "message": f"未找到视觉模型「{vpid}」，请检查 AstrBot 提供商列表",
+                    }
+            elif dg_pid == FORCE_MAIN_PROVIDER_SENTINEL:
+                source_label = "回退对话主模型"
+                provider = self._get_default_chat_provider()
+            elif dg_pid:
+                source_label = "跟随你画我猜模型"
+                expected_pid = dg_pid
+                provider = _lookup(dg_pid)
+                if provider is None:
+                    return {
+                        "ok": False,
+                        "target": target,
+                        "provider_id": dg_pid,
+                        "source": source_label,
+                        "message": f"未找到你画我猜模型「{dg_pid}」",
+                    }
+            elif default_pid:
+                source_label = "跟随通用模型"
+                expected_pid = default_pid
+                provider = _lookup(default_pid)
+                if provider is None:
+                    return {
+                        "ok": False,
+                        "target": target,
+                        "provider_id": default_pid,
+                        "source": source_label,
+                        "message": f"未找到通用模型「{default_pid}」",
+                    }
+            else:
+                source_label = "回退对话主模型"
+                provider = self._get_default_chat_provider()
+
+        if provider is None or not callable(getattr(provider, "text_chat", None)):
+            return {
+                "ok": False,
+                "target": target,
+                "game_type": game_type,
+                "source": source_label,
+                "message": f"未检测到可用的{source_label}，请先在 AstrBot 中启用对话模型",
+            }
+
+        prov_id, prov_label = self._provider_display_info(
+            provider, fallback_id=expected_pid
+        )
+        t0 = time.perf_counter()
+        try:
+            if target == "vision":
+                resp = await asyncio.wait_for(
+                    provider.text_chat(
+                        prompt="这是连通性测试图片，请仅回复 OK。",
+                        system_prompt="你是视觉模型连通性测试助手，请仅回复 OK。",
+                        image_urls=[_VISION_PROBE_PNG_DATA_URL],
+                    ),
+                    timeout=15.0,
+                )
+            else:
+                resp = await asyncio.wait_for(
+                    provider.text_chat(
+                        prompt="请仅回复 OK",
+                        system_prompt="你是连通性测试助手，请仅回复 OK。",
+                    ),
+                    timeout=15.0,
+                )
+        except asyncio.TimeoutError:
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+            return {
+                "ok": False,
+                "target": target,
+                "game_type": game_type,
+                "provider_id": prov_id,
+                "provider_label": prov_label,
+                "source": source_label,
+                "latency_ms": latency_ms,
+                "message": f"响应超时（>15s）· {prov_label}",
+            }
+        except Exception as exc:
+            latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+            err_text = re.sub(r"\s+", " ", str(exc).strip() or type(exc).__name__)[:140]
+            hint = "（该模型可能不支持图片输入）" if target == "vision" else ""
+            return {
+                "ok": False,
+                "target": target,
+                "game_type": game_type,
+                "provider_id": prov_id,
+                "provider_label": prov_label,
+                "source": source_label,
+                "latency_ms": latency_ms,
+                "message": f"调用失败 · {prov_label}：{err_text}{hint}",
+            }
+
+        latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+        raw_reply = str(getattr(resp, "completion_text", resp) or "").strip()
+        preview = (
+            re.sub(r"\s+", " ", raw_reply.splitlines()[0]).strip()[:48]
+            if raw_reply
+            else ""
+        )
+        if not preview:
+            return {
+                "ok": False,
+                "target": target,
+                "game_type": game_type,
+                "provider_id": prov_id,
+                "provider_label": prov_label,
+                "source": source_label,
+                "latency_ms": latency_ms,
+                "message": f"返回内容为空 · {prov_label}（{latency_ms}ms）",
+            }
+        ok_prefix = "视觉识图正常" if target == "vision" else "连接正常"
+        return {
+            "ok": True,
+            "target": target,
+            "game_type": game_type,
+            "provider_id": prov_id,
+            "provider_label": prov_label,
+            "source": source_label,
+            "latency_ms": latency_ms,
+            "preview": preview,
+            "message": f"{ok_prefix} · {prov_label}（{latency_ms}ms）",
         }
 
     @staticmethod

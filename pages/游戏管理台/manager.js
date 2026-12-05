@@ -1934,6 +1934,7 @@
         if (el.id === "decisionApiKey" && String(el.value || "").trim()) {
           decisionClearApiKey = false;
         }
+        clearModelTestResult(document.getElementById("decisionTestResult"));
         refreshDecisionFormState();
         updateModelsDirtyState();
       };
@@ -2112,11 +2113,144 @@
     updateModelsDirtyState();
   }
 
+  function setModelTestResult(el, { state = "clear", text = "", title = "" } = {}) {
+    if (!el) return;
+    el.classList.remove("is-loading", "is-ok", "is-error", "is-info");
+    if (state === "clear" || !text) {
+      el.textContent = "";
+      el.removeAttribute("title");
+      el.hidden = true;
+      return;
+    }
+    el.classList.add(`is-${state}`);
+    el.textContent = text;
+    if (title) el.title = title;
+    else el.removeAttribute("title");
+    el.hidden = false;
+  }
+
+  function clearModelTestResult(el) {
+    setModelTestResult(el, { state: "clear" });
+  }
+
+  async function runModelTest(btn, resultEl, payload) {
+    if (!btn || btn.disabled) return;
+    const labelSpan = btn.querySelector("span");
+    const prevLabel = labelSpan ? labelSpan.textContent : "";
+    btn.disabled = true;
+    btn.classList.add("is-testing");
+    if (labelSpan) labelSpan.textContent = "测试中…";
+    setModelTestResult(resultEl, { state: "loading", text: "正在发送连通性探针…" });
+    try {
+      const res = await endpoint("POST", "models/test", payload);
+      const msg = String(res?.message || (res?.ok ? "模型连接正常" : "模型测试未通过"));
+      const preview = String(res?.preview || "").trim();
+      const tooltip = preview ? `${msg}｜模型回复：${preview}` : msg;
+      if (res?.ok) {
+        setModelTestResult(resultEl, { state: "ok", text: `✓ ${msg}`, title: tooltip });
+        showToast(msg, "success");
+      } else if (res?.skipped) {
+        setModelTestResult(resultEl, { state: "info", text: `ℹ ${msg}`, title: msg });
+        showToast(msg, "info");
+      } else {
+        setModelTestResult(resultEl, { state: "error", text: `✕ ${msg}`, title: msg });
+        showToast(msg, "error");
+      }
+    } catch (error) {
+      const msg = error?.message || "模型测试请求失败";
+      setModelTestResult(resultEl, { state: "error", text: `✕ ${msg}`, title: msg });
+      showToast(msg, "error");
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("is-testing");
+      if (labelSpan) labelSpan.textContent = prevLabel;
+    }
+  }
+
+  function testGlobalModel() {
+    const providerId = String(document.getElementById("defaultGameProvider")?.value || "").trim();
+    return runModelTest(
+      document.getElementById("testGlobalModelBtn"),
+      document.getElementById("globalModelTestResult"),
+      { target: "global", provider_id: providerId },
+    );
+  }
+
+  function testVisionModel() {
+    const providerId = String(document.getElementById("drawGuessVisionProvider")?.value || "").trim();
+    const defaultPid = String(document.getElementById("defaultGameProvider")?.value || "").trim();
+    const drawGuessPid = String(
+      document.querySelector('#gameModelsGrid select[data-model-game="draw_guess"]')?.value || ""
+    ).trim();
+    return runModelTest(
+      document.getElementById("testVisionModelBtn"),
+      document.getElementById("visionModelTestResult"),
+      {
+        target: "vision",
+        provider_id: providerId,
+        draw_guess_provider_id: drawGuessPid,
+        default_provider_id: defaultPid,
+      },
+    );
+  }
+
+  function testDecisionModel() {
+    const dec = snapshotDecisionSettings();
+    const resultEl = document.getElementById("decisionTestResult");
+    if (!dec) return;
+    const timeoutEl = document.getElementById("decisionTimeout");
+    if (timeoutEl && !timeoutEl.closest("[hidden]") && !timeoutEl.reportValidity()) {
+      showToast("请先修正决策模型超时时间（2–30 秒）", "error");
+      return;
+    }
+    const decisionPayload = {
+      adapter: dec.adapter,
+      api_base: dec.api_base,
+      model: dec.model,
+      provider_id: dec.provider_id,
+      timeout_seconds: Number(dec.timeout_seconds || 6),
+      proxy: dec.proxy,
+    };
+    if (dec.clear_api_key) {
+      decisionPayload.clear_api_key = true;
+    } else if (dec.api_key) {
+      decisionPayload.api_key = dec.api_key;
+    }
+    return runModelTest(
+      document.getElementById("testDecisionModelBtn"),
+      resultEl,
+      { target: "decision", decision: decisionPayload },
+    );
+  }
+
+  function testGameModel(gameType, btn, resultEl) {
+    const sel = document.querySelector(`#gameModelsGrid select[data-model-game="${gameType}"]`);
+    const providerId = String(sel?.value || "").trim();
+    const defaultPid = String(document.getElementById("defaultGameProvider")?.value || "").trim();
+    return runModelTest(btn, resultEl, {
+      target: "game",
+      game_type: gameType,
+      provider_id: providerId,
+      default_provider_id: defaultPid,
+    });
+  }
+
   function bindModelsControlsOnce() {
     if (modelsControlsBound) return;
     modelsControlsBound = true;
-    document.getElementById("defaultGameProvider")?.addEventListener("change", syncGameModelOptionsForGlobalChange);
-    document.getElementById("drawGuessVisionProvider")?.addEventListener("change", updateModelsDirtyState);
+    document.getElementById("defaultGameProvider")?.addEventListener("change", () => {
+      clearModelTestResult(document.getElementById("globalModelTestResult"));
+      clearModelTestResult(document.getElementById("visionModelTestResult"));
+      document.querySelectorAll("#gameModelsGrid .model-test-result").forEach((el) => clearModelTestResult(el));
+      syncGameModelOptionsForGlobalChange();
+    });
+    document.getElementById("drawGuessVisionProvider")?.addEventListener("change", () => {
+      clearModelTestResult(document.getElementById("visionModelTestResult"));
+      updateModelsDirtyState();
+    });
+    document.getElementById("testGlobalModelBtn")?.addEventListener("click", testGlobalModel);
+    document.getElementById("testVisionModelBtn")?.addEventListener("click", testVisionModel);
+    document.getElementById("testDecisionModelBtn")?.addEventListener("click", testDecisionModel);
   }
 
   function updateModelsFilterCounts(currentGamesMap = null) {
@@ -2336,6 +2470,9 @@
     const visionPid = String(modelsSettings.draw_guess_vision_provider_id || "").trim();
     populateProviderSelect(document.getElementById("defaultGameProvider"), defaultPid, { mode: "global" });
     populateProviderSelect(document.getElementById("drawGuessVisionProvider"), visionPid, { mode: "vision" });
+    clearModelTestResult(document.getElementById("globalModelTestResult"));
+    clearModelTestResult(document.getElementById("visionModelTestResult"));
+    clearModelTestResult(document.getElementById("decisionTestResult"));
 
     const grid = document.getElementById("gameModelsGrid");
     if (grid) {
@@ -2383,14 +2520,35 @@
         metaRow.className = "game-model-meta-row";
         metaRow.append(effectivePill, createText("span", "", "card-dirty-note"));
 
-        const fieldWrap = document.createElement("label");
+        const fieldWrap = document.createElement("div");
         fieldWrap.className = "setting-field setting-provider game-model-select-wrap";
-        const srLabel = createText("span", `${game.label}使用模型`, "sr-only");
+        const selectRow = document.createElement("div");
+        selectRow.className = "provider-select-row is-compact";
         const select = document.createElement("select");
         select.dataset.modelGame = game.game_type;
+        select.setAttribute("aria-label", `${game.label}使用模型`);
         populateProviderSelect(select, pid, { mode: "game", defaultPid });
-        select.addEventListener("change", updateModelsDirtyState);
-        fieldWrap.append(srLabel, select);
+
+        const testBtn = document.createElement("button");
+        testBtn.type = "button";
+        testBtn.className = "secondary-button model-test-btn compact-test-btn";
+        testBtn.dataset.testGame = game.game_type;
+        testBtn.title = `测试「${game.label}」当前生效模型`;
+        testBtn.innerHTML = '<i data-lucide="zap"></i><span>测试</span>';
+
+        const testResult = document.createElement("p");
+        testResult.className = "model-test-result is-compact";
+        testResult.dataset.testResult = game.game_type;
+        testResult.hidden = true;
+
+        select.addEventListener("change", () => {
+          clearModelTestResult(testResult);
+          updateModelsDirtyState();
+        });
+        testBtn.addEventListener("click", () => testGameModel(game.game_type, testBtn, testResult));
+
+        selectRow.append(select, testBtn);
+        fieldWrap.append(selectRow, testResult);
 
         controlRow.append(metaRow, fieldWrap);
         card.append(head, controlRow);

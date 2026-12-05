@@ -173,7 +173,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.12.1"
+    assert metadata["version"] == "0.12.2"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:
@@ -287,6 +287,10 @@ def test_management_page_can_switch_games_and_install_engine() -> None:
     assert 'id="gameModelsGrid"' in page
     assert 'id="saveModelsAction"' in page
     assert 'id="jumpToModelsAction"' in page
+    assert 'id="testGlobalModelBtn"' in page
+    assert 'id="testVisionModelBtn"' in page
+    assert 'id="testDecisionModelBtn"' in page
+    assert 'endpoint("POST", "models/test"' in script
 
 
 def test_webui_uses_one_room_chat_composer_for_turtle_soup_and_controls() -> None:

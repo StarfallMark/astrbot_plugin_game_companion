@@ -334,17 +334,29 @@
         </div>
 
         <div class="global-model-grid">
-          <label class="setting-field setting-provider">
-            <span class="setting-label">通用游戏模型（覆盖全部未单独指定的游戏）</span>
-            <select id="defaultGameProvider" data-global-model="default_provider_id"></select>
+          <div class="setting-field setting-provider">
+            <label class="setting-label" for="defaultGameProvider">通用游戏模型（覆盖全部未单独指定的游戏）</label>
+            <div class="provider-select-row">
+              <select id="defaultGameProvider" data-global-model="default_provider_id"></select>
+              <button id="testGlobalModelBtn" class="secondary-button model-test-btn" type="button" title="发送轻量探针测试当前所选通用模型是否连通">
+                <i data-lucide="zap"></i><span>测试</span>
+              </button>
+            </div>
+            <p id="globalModelTestResult" class="model-test-result" hidden></p>
             <small class="setting-hint">选「无」表示不启用通用覆盖，全部未单独指定的游戏均直接使用当前会话对话主模型。</small>
-          </label>
+          </div>
 
-          <label class="setting-field setting-provider">
-            <span class="setting-label">你画我猜 · 专用视觉模型（看图猜词优先）</span>
-            <select id="drawGuessVisionProvider" data-global-model="draw_guess_vision_provider_id"></select>
+          <div class="setting-field setting-provider">
+            <label class="setting-label" for="drawGuessVisionProvider">你画我猜 · 专用视觉模型（看图猜词优先）</label>
+            <div class="provider-select-row">
+              <select id="drawGuessVisionProvider" data-global-model="draw_guess_vision_provider_id"></select>
+              <button id="testVisionModelBtn" class="secondary-button model-test-btn" type="button" title="发送极小测试图验证视觉模型识图是否正常">
+                <i data-lucide="zap"></i><span>测试</span>
+              </button>
+            </div>
+            <p id="visionModelTestResult" class="model-test-result" hidden></p>
             <small class="setting-hint">选「无」时优先使用你画我猜专属模型 → 通用模型 → 对话主模型；主模型不支持识图时请在此指定多模态模型。</small>
-          </label>
+          </div>
         </div>
 
         <div class="global-model-footer">
@@ -365,7 +377,12 @@
             <h3>决策模型加速（Laya / Jev / gemini-decision-1）</h3>
             <p class="decision-desc">默认选择「无」并回退当前游戏模型或对话主模型；老版本 AstrBot 无需升级即可直接填入 Laya、Jev 或 Gemini Decisions 的 API 地址与密钥。</p>
           </div>
-          <span id="decisionDirtyNote" class="card-dirty-note"></span>
+          <div class="decision-head-actions">
+            <span id="decisionDirtyNote" class="card-dirty-note"></span>
+            <button id="testDecisionModelBtn" class="secondary-button model-test-btn" type="button" title="直接测试当前填写的决策模型 API 与密钥是否可用（无需先保存）">
+              <i data-lucide="zap"></i><span>测试决策接口</span>
+            </button>
+          </div>
         </div>
 
         <p id="decisionCompatNote" class="decision-compat-banner" hidden></p>
@@ -436,6 +453,8 @@
             <small class="setting-hint">仅在 AstrBot 4.29+ 原生模式或自动兼容模式下使用。</small>
           </label>
         </div>
+
+        <p id="decisionTestResult" class="model-test-result" hidden></p>
       </section>
 
       <section id="gameModelsSection" class="game-models-section" aria-label="单游戏精确模型配置">

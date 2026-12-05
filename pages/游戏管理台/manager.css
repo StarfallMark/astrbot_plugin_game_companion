@@ -4228,7 +4228,125 @@ html[data-perf="lite"] .latency-pill:hover {
   color: var(--gc-muted);
 }
 
+.decision-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.provider-select-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+}
+
+.provider-select-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-test-btn {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 11px !important;
+  border-radius: 2px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+  gap: 5px !important;
+}
+
+.model-test-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.model-test-btn.compact-test-btn {
+  height: 34px;
+  min-height: 34px;
+  padding: 0 9px !important;
+  font-size: 11.5px !important;
+}
+
+.model-test-btn.is-testing {
+  border-color: var(--gc-gold-border) !important;
+  color: var(--gc-gold) !important;
+}
+
+.model-test-result {
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-radius: 2px;
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+  color: var(--gc-text-secondary);
+  font-family: var(--gc-font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.model-test-result[hidden] {
+  display: none !important;
+}
+
+.model-test-result.is-compact {
+  margin-top: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.model-test-result.is-loading {
+  border-color: var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+}
+
+.model-test-result.is-ok {
+  border-color: rgba(46, 194, 126, 0.42);
+  background: rgba(46, 194, 126, 0.12);
+  color: #7ee3b0;
+}
+
+[data-theme="light"] .model-test-result.is-ok {
+  border-color: rgba(26, 127, 75, 0.38);
+  background: rgba(26, 127, 75, 0.09);
+  color: #16653d;
+}
+
+.model-test-result.is-error {
+  border-color: var(--gc-danger-border);
+  background: var(--gc-danger-soft);
+  color: var(--gc-danger);
+}
+
+[data-theme="light"] .model-test-result.is-error {
+  color: #9c3422;
+}
+
+.model-test-result.is-info {
+  border-color: var(--gc-gold-border);
+  background: var(--gc-gold-soft);
+  color: var(--gc-text-secondary);
+}
+
 @media (max-width: 780px) {
+  .decision-card-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .decision-head-actions {
+    justify-content: flex-end;
+  }
+
   .decision-primary-row,
   .decision-detail-grid,
   .global-model-grid,

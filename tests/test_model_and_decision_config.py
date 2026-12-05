@@ -461,3 +461,175 @@ async def test_dedicated_models_panel_snapshot_save_and_validation() -> None:
     ):
         with pytest.raises(ValueError):
             plugin._validated_game_settings(bad)
+
+
+class _FailingProvider(_StubProvider):
+    async def text_chat(
+        self,
+        *,
+        prompt: str = "",
+        system_prompt: str = "",
+        image_urls: list[str] | None = None,
+    ) -> SimpleNamespace:
+        raise RuntimeError("401 Unauthorized: invalid token")
+
+
+@pytest.mark.asyncio
+async def test_model_connectivity_test_all_targets_and_secret_masking() -> None:
+    main_p = _StubProvider("main_chat", "gpt-4o", reply="OK")
+    global_p = _StubProvider("deepseek_v3", "deepseek-chat", reply="OK")
+    wolf_p = _StubProvider("claude_rp", "claude-sonnet-4", reply="OK")
+    vl_p = _StubProvider("qwen_vl", "qwen2.5-vl", reply="OK")
+    bad_p = _FailingProvider("broken_p", "broken-model")
+
+    plugin = _make_plugin_with_providers(
+        {
+            "main_chat": main_p,
+            "deepseek_v3": global_p,
+            "claude_rp": wolf_p,
+            "qwen_vl": vl_p,
+            "broken_p": bad_p,
+        },
+        default_provider=main_p,
+        config={
+            "decision": {
+                "adapter": "laya",
+                "api_key": "lsk_saved_secret_7788",
+            }
+        },
+    )
+
+    # 1. Global model test (specific + none fallback)
+    res_global = await plugin._run_model_test({"target": "global", "provider_id": "deepseek_v3"})
+    assert res_global["ok"] is True
+    assert res_global["provider_id"] == "deepseek_v3"
+    assert res_global["latency_ms"] >= 1
+    assert len(global_p.calls) == 1
+
+    res_global_none = await plugin._run_model_test({"target": "global", "provider_id": ""})
+    assert res_global_none["ok"] is True
+    assert res_global_none["provider_id"] == "main_chat"
+    assert res_global_none["source"] == "默认对话主模型"
+
+    # 2. Vision model test actually sends a real PNG data URL in image_urls
+    res_vis = await plugin._run_model_test(
+        {"target": "vision", "provider_id": "qwen_vl", "default_provider_id": "deepseek_v3"}
+    )
+    assert res_vis["ok"] is True
+    assert "视觉识图正常" in res_vis["message"]
+    assert len(vl_p.calls) == 1
+    assert vl_p.calls[0]["image_urls"] is not None
+    assert str(vl_p.calls[0]["image_urls"][0]).startswith("data:image/png;base64,")
+
+    # 3. Per-game tests honor 3-tier priority including __main__ override
+    res_wolf = await plugin._run_model_test(
+        {
+            "target": "game",
+            "game_type": "werewolf",
+            "provider_id": "claude_rp",
+            "default_provider_id": "deepseek_v3",
+        }
+    )
+    assert res_wolf["ok"] is True
+    assert res_wolf["provider_id"] == "claude_rp"
+
+    res_gomoku_main = await plugin._run_model_test(
+        {
+            "target": "game",
+            "game_type": "gomoku",
+            "provider_id": FORCE_MAIN_PROVIDER_SENTINEL,
+            "default_provider_id": "deepseek_v3",
+        }
+    )
+    assert res_gomoku_main["ok"] is True
+    assert res_gomoku_main["provider_id"] == "main_chat"
+    assert res_gomoku_main["source"] == "强制回退对话主模型"
+
+    res_soup_follow = await plugin._run_model_test(
+        {
+            "target": "game",
+            "game_type": "turtle_soup",
+            "provider_id": "",
+            "default_provider_id": "deepseek_v3",
+        }
+    )
+    assert res_soup_follow["ok"] is True
+    assert res_soup_follow["provider_id"] == "deepseek_v3"
+    assert res_soup_follow["source"] == "跟随通用模型"
+
+    # 4. Failing provider & missing provider report clean ok=False diagnostics
+    res_fail = await plugin._run_model_test({"target": "global", "provider_id": "broken_p"})
+    assert res_fail["ok"] is False
+    assert "401 Unauthorized" in res_fail["message"]
+
+    res_missing = await plugin._run_model_test({"target": "global", "provider_id": "does_not_exist"})
+    assert res_missing["ok"] is False
+    assert "未找到模型" in res_missing["message"]
+
+    # 5. Decision model test: adapter='none' returns skipped=True
+    res_dec_none = await plugin._run_model_test({"target": "decision", "decision": {"adapter": "none"}})
+    assert res_dec_none["ok"] is False
+    assert res_dec_none["skipped"] is True
+
+    # 6. Decision model test: live Laya HTTP roundtrip using saved key when input is blank
+    auth_seen: list[str] = []
+
+    async def handle_laya(request: web.Request) -> web.Response:
+        auth_seen.append(request.headers.get("Authorization", ""))
+        return web.json_response(
+            {
+                "answers": {
+                    "answer": {
+                        "choice": "ok",
+                        "probabilities": {"ok": 0.99, "fail": 0.01},
+                        "confidence": 0.99,
+                    }
+                }
+            }
+        )
+
+    app = web.Application()
+    app.router.add_post("/v1/systemone", handle_laya)
+    async with TestServer(app) as srv:
+        res_dec_ok = await plugin._run_model_test(
+            {
+                "target": "decision",
+                "decision": {
+                    "adapter": "laya",
+                    "api_base": str(srv.make_url("/v1")),
+                    "api_key": "",
+                    "timeout_seconds": 5,
+                },
+            }
+        )
+    assert res_dec_ok["ok"] is True
+    assert res_dec_ok["choice"] == "ok"
+    assert res_dec_ok["adapter"] == "laya"
+    assert auth_seen == ["Bearer lsk_saved_secret_7788"]
+
+    # 7. Decision model failure masks secret key if echoed in error text
+    async def handle_laya_err(request: web.Request) -> web.Response:
+        return web.Response(status=401, text="bad key lsk_typed_secret_4321 rejected")
+
+    app_err = web.Application()
+    app_err.router.add_post("/v1/systemone", handle_laya_err)
+    async with TestServer(app_err) as srv_err:
+        res_dec_err = await plugin._run_model_test(
+            {
+                "target": "decision",
+                "decision": {
+                    "adapter": "laya",
+                    "api_base": str(srv_err.make_url("/v1")),
+                    "api_key": "lsk_typed_secret_4321",
+                    "timeout_seconds": 5,
+                },
+            }
+        )
+    assert res_dec_err["ok"] is False
+    assert "lsk_typed_secret_4321" not in res_dec_err["message"]
+
+    # 8. Invalid target / game_type rejected
+    with pytest.raises(ValueError):
+        await plugin._run_model_test({"target": "invalid"})
+    with pytest.raises(ValueError):
+        await plugin._run_model_test({"target": "game", "game_type": "unknown_game"})
