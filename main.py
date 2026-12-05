@@ -151,7 +151,8 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.12.0"
+PLUGIN_VERSION = "0.12.1"
+FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
 PAGE_API_PREFIX = f"/{PLUGIN_NAME}/page"
 COOP_V7_GAME_TYPES: frozenset[str] = frozenset(
     {
@@ -900,6 +901,10 @@ class GameCompanionPlugin(Star):
             game_type: self._cfg_bool(f"{game_type}.enabled", True)
             for game_type in SUPPORTED_GAMES
         }
+        raw_default_pid = self._cfg_str("models.default_provider_id", "")
+        self.default_game_provider_id = (
+            "" if raw_default_pid == FORCE_MAIN_PROVIDER_SENTINEL else raw_default_pid
+        )
         self.game_provider_ids: dict[GameType, str] = {
             game_type: self._cfg_str(f"{game_type}.provider_id", "")
             for game_type in SUPPORTED_GAMES
@@ -6327,14 +6332,17 @@ class GameCompanionPlugin(Star):
         ctx = getattr(self, "context", None)
         if ctx is None:
             return None
+        getter = getattr(ctx, "get_provider_by_id", None)
         provider_map = getattr(self, "game_provider_ids", None)
         override_id = (
             str(provider_map.get(room.game_type, "") or "").strip()
             if isinstance(provider_map, dict)
             else ""
         )
+        if override_id == FORCE_MAIN_PROVIDER_SENTINEL:
+            using = getattr(ctx, "get_using_provider", None)
+            return using(room.session_id) if callable(using) else None
         if override_id:
-            getter = getattr(ctx, "get_provider_by_id", None)
             if callable(getter):
                 try:
                     override = getter(override_id)
@@ -6345,9 +6353,24 @@ class GameCompanionPlugin(Star):
                 ):
                     return override
             logger.warning(
-                "[GameCompanion] 游戏 %s 配置的专属模型 Provider '%s' 不可用，已自动回退对话主模型",
+                "[GameCompanion] 游戏 %s 配置的专属模型 Provider '%s' 不可用，尝试回退通用/对话主模型",
                 room.game_type,
                 override_id,
+            )
+        default_id = str(getattr(self, "default_game_provider_id", "") or "").strip()
+        if default_id and default_id != FORCE_MAIN_PROVIDER_SENTINEL:
+            if callable(getter):
+                try:
+                    default_prov = getter(default_id)
+                except Exception:
+                    default_prov = None
+                if default_prov is not None and callable(
+                    getattr(default_prov, "text_chat", None)
+                ):
+                    return default_prov
+            logger.warning(
+                "[GameCompanion] 通用游戏模型 Provider '%s' 不可用，已自动回退对话主模型",
+                default_id,
             )
         using = getattr(ctx, "get_using_provider", None)
         if callable(using):
@@ -7746,6 +7769,31 @@ class GameCompanionPlugin(Star):
             "hint": "选「无」默认回退当前会话对话主模型；支持为本游戏单独指定 AstrBot 模型 Provider。",
         }
 
+    def _models_settings_snapshot(self) -> dict[str, Any]:
+        default_pid = self._cfg_str("models.default_provider_id", "")
+        if default_pid == FORCE_MAIN_PROVIDER_SENTINEL:
+            default_pid = ""
+        game_models: list[dict[str, Any]] = []
+        for definition in GAME_CATALOG:
+            game_type = str(definition["game_type"])
+            game_models.append(
+                {
+                    "game_type": game_type,
+                    "label": definition["label"],
+                    "description": definition["description"],
+                    "enabled": self._cfg_bool(f"{game_type}.enabled", True),
+                    "provider_id": self._cfg_str(f"{game_type}.provider_id", ""),
+                }
+            )
+        return {
+            "default_provider_id": default_pid,
+            "draw_guess_vision_provider_id": self._cfg_str(
+                "draw_guess.vision_provider_id", ""
+            ),
+            "force_main_value": FORCE_MAIN_PROVIDER_SENTINEL,
+            "games": game_models,
+        }
+
     def _game_settings_snapshot(self) -> dict[str, Any]:
         games: list[dict[str, Any]] = []
         for definition in GAME_CATALOG:
@@ -7778,8 +7826,9 @@ class GameCompanionPlugin(Star):
             "version": PLUGIN_VERSION,
             "games": games,
             "available_providers": self._available_chat_providers(),
+            "models": self._models_settings_snapshot(),
             "decision": self._decision_settings_snapshot(),
-            "notice": "支持为每款游戏单独指定模型（选无则回退对话主模型）与直连决策模型 API；保存后立即热生效。",
+            "notice": "设置立即用于新房间和新一局；正在进行的对局保持原参数。",
         }
 
     @classmethod
@@ -7881,12 +7930,61 @@ class GameCompanionPlugin(Star):
 
         return changes
 
+    def _validated_models_settings(self, submitted: Any) -> dict[str, Any]:
+        if not isinstance(submitted, dict):
+            raise TypeError("模型配置格式无效")
+        allowed = {"default_provider_id", "draw_guess_vision_provider_id", "games"}
+        if set(submitted) - allowed:
+            raise ValueError("模型配置包含未知配置项")
+
+        changes: dict[str, Any] = {}
+        if "default_provider_id" in submitted:
+            pid = str(submitted["default_provider_id"] or "").strip()
+            if len(pid) > 200:
+                raise ValueError("通用游戏模型 Provider 不能超过 200 个字符")
+            if pid == FORCE_MAIN_PROVIDER_SENTINEL:
+                pid = ""
+            changes["models.default_provider_id"] = pid
+
+        if "draw_guess_vision_provider_id" in submitted:
+            vpid = str(submitted["draw_guess_vision_provider_id"] or "").strip()
+            if len(vpid) > 200:
+                raise ValueError("你画我猜视觉模型 Provider 不能超过 200 个字符")
+            if vpid == FORCE_MAIN_PROVIDER_SENTINEL:
+                vpid = ""
+            changes["draw_guess.vision_provider_id"] = vpid
+
+        if "games" in submitted:
+            submitted_games = submitted["games"]
+            if not isinstance(submitted_games, dict):
+                raise TypeError("单游戏模型映射格式无效")
+            unknown_games = set(submitted_games) - set(SUPPORTED_GAMES)
+            if unknown_games:
+                raise ValueError("包含不支持的游戏模型配置")
+            for game_type, raw_pid in submitted_games.items():
+                if isinstance(raw_pid, dict):
+                    if set(raw_pid) - {"provider_id"}:
+                        raise ValueError(
+                            f"{self._game_label(game_type)}模型配置包含未知字段"
+                        )
+                    pid = str(raw_pid.get("provider_id") or "").strip()
+                else:
+                    pid = str(raw_pid or "").strip()
+                if len(pid) > 200:
+                    raise ValueError(
+                        f"{self._game_label(game_type)}专属模型不能超过 200 个字符"
+                    )
+                changes[f"{game_type}.provider_id"] = pid
+
+        return changes
+
     def _validated_game_settings(self, payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict):
             raise TypeError("游戏配置格式无效")
         has_games = "games" in payload
+        has_models = "models" in payload
         has_decision = "decision" in payload
-        if not has_games and not has_decision:
+        if not has_games and not has_models and not has_decision:
             raise TypeError("游戏配置格式无效")
         changes: dict[str, Any] = {}
         if has_games:
@@ -7916,6 +8014,8 @@ class GameCompanionPlugin(Star):
                     changes[str(field["config_key"])] = self._validated_setting_value(
                         field, value
                     )
+        if has_models:
+            changes.update(self._validated_models_settings(payload.get("models")))
         if has_decision:
             changes.update(self._validated_decision_settings(payload.get("decision")))
         if not changes:
@@ -7992,6 +8092,10 @@ class GameCompanionPlugin(Star):
             game_type: self._cfg_bool(f"{game_type}.enabled", True)
             for game_type in SUPPORTED_GAMES
         }
+        raw_default_pid = self._cfg_str("models.default_provider_id", "")
+        self.default_game_provider_id = (
+            "" if raw_default_pid == FORCE_MAIN_PROVIDER_SENTINEL else raw_default_pid
+        )
         self.game_provider_ids = {
             game_type: self._cfg_str(f"{game_type}.provider_id", "")
             for game_type in SUPPORTED_GAMES

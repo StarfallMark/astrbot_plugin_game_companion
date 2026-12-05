@@ -17,7 +17,10 @@ from astrbot_plugin_game_companion.decision_client import (
     DecisionUnavailableError,
     _resolve_laya_url,
 )
-from astrbot_plugin_game_companion.main import GameCompanionPlugin
+from astrbot_plugin_game_companion.main import (
+    FORCE_MAIN_PROVIDER_SENTINEL,
+    GameCompanionPlugin,
+)
 from astrbot_plugin_game_companion.room_manager import SUPPORTED_GAMES, RoomManager
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +60,7 @@ def _make_plugin_with_providers(
     plugin.config = config if config is not None else {}
     plugin.manager = RoomManager()
     plugin.blackjack_max_players = 1
+    plugin.default_game_provider_id = ""
     plugin.draw_guess_vision_provider_id = ""
     plugin.game_provider_ids = {g: "" for g in SUPPORTED_GAMES}
     plugin.xiangqi_engine = SimpleNamespace(allow_download=True, auto_download=False)
@@ -90,6 +94,10 @@ def test_schema_has_per_game_provider_id_and_decision_defaults_to_none() -> None
         assert items["provider_id"]["type"] == "string"
         assert items["provider_id"]["default"] == ""
         assert items["provider_id"]["_special"] == "select_provider"
+
+    assert schema["models"]["items"]["default_provider_id"]["type"] == "string"
+    assert schema["models"]["items"]["default_provider_id"]["default"] == ""
+    assert schema["models"]["items"]["default_provider_id"]["_special"] == "select_provider"
 
     dec = schema["decision"]["items"]
     assert dec["adapter"]["default"] == "none"
@@ -326,6 +334,130 @@ async def test_admin_settings_snapshot_masks_secret_and_hot_reloads_models_and_d
         {"decision": {"api_base": "javascript:alert(1)"}},
         {"decision": {"timeout_seconds": 99}},
         {"decision": {"proxy": "ftp://invalid"}},
+    ):
+        with pytest.raises(ValueError):
+            plugin._validated_game_settings(bad)
+
+
+@pytest.mark.asyncio
+async def test_three_tier_global_model_and_force_main_override() -> None:
+    main_p = _StubProvider("main_chat", "gpt-4o", reply="from-main")
+    global_p = _StubProvider("deepseek_v3", "deepseek-chat", reply="from-global")
+    wolf_p = _StubProvider("claude_rp", "claude-3.7-sonnet", reply="from-wolf")
+    plugin = _make_plugin_with_providers(
+        {"main_chat": main_p, "deepseek_v3": global_p, "claude_rp": wolf_p},
+        default_provider=main_p,
+        config={
+            "models": {"default_provider_id": "deepseek_v3"},
+            "werewolf": {"provider_id": "claude_rp"},
+            "gomoku": {"provider_id": FORCE_MAIN_PROVIDER_SENTINEL},
+            "turtle_soup": {"provider_id": ""},
+            "xiangqi": {"provider_id": "deleted_game_provider"},
+        },
+    )
+
+    # 1. Per-game exact override beats global default
+    assert plugin._resolve_room_provider(SimpleNamespace(game_type="werewolf", session_id="s1")) is wolf_p
+
+    # 2. Explicit '__main__' bypasses global default and forces main chat model
+    out_gomoku = await plugin._call_room_model(
+        SimpleNamespace(game_type="gomoku", session_id="s1"),
+        system_prompt="sys",
+        prompt="hi",
+        timeout=10,
+    )
+    assert out_gomoku == "from-main"
+    assert len(main_p.calls) == 1
+    assert len(global_p.calls) == 0
+
+    # 3. Blank per-game provider inherits global default
+    out_soup = await plugin._call_room_model(
+        SimpleNamespace(game_type="turtle_soup", session_id="s1"),
+        system_prompt="sys",
+        prompt="hi",
+        timeout=10,
+    )
+    assert out_soup == "from-global"
+    assert len(global_p.calls) == 1
+
+    # 4. Missing per-game provider cascades down to global default
+    assert plugin._resolve_room_provider(SimpleNamespace(game_type="xiangqi", session_id="s1")) is global_p
+
+    # 5. Missing global default cascades all the way down to main chat model
+    plugin.default_game_provider_id = "deleted_global_provider"
+    assert plugin._resolve_room_provider(SimpleNamespace(game_type="turtle_soup", session_id="s1")) is main_p
+
+    # 6. Clearing global default causes blank per-game to fall back to main chat model
+    plugin.default_game_provider_id = ""
+    assert plugin._resolve_room_provider(SimpleNamespace(game_type="turtle_soup", session_id="s1")) is main_p
+
+
+@pytest.mark.asyncio
+async def test_dedicated_models_panel_snapshot_save_and_validation() -> None:
+    main_p = _StubProvider("main_chat", "gpt-4o")
+    global_p = _StubProvider("deepseek_v3", "deepseek-chat")
+    wolf_p = _StubProvider("claude_rp", "claude-3.7-sonnet")
+    vl_p = _StubProvider("qwen_vl", "qwen2.5-vl")
+    plugin = _make_plugin_with_providers(
+        {
+            "main_chat": main_p,
+            "deepseek_v3": global_p,
+            "claude_rp": wolf_p,
+            "qwen_vl": vl_p,
+        },
+        default_provider=main_p,
+    )
+
+    snap0 = plugin._game_settings_snapshot()
+    assert "models" in snap0
+    assert snap0["models"]["default_provider_id"] == ""
+    assert snap0["models"]["draw_guess_vision_provider_id"] == ""
+    assert snap0["models"]["force_main_value"] == FORCE_MAIN_PROVIDER_SENTINEL
+    assert len(snap0["models"]["games"]) == len(SUPPORTED_GAMES)
+
+    # Save via dedicated 'models' payload (as submitted by the new 模型配置 tab)
+    changes = plugin._validated_game_settings(
+        {
+            "models": {
+                "default_provider_id": "deepseek_v3",
+                "draw_guess_vision_provider_id": "qwen_vl",
+                "games": {
+                    "werewolf": "claude_rp",
+                    "gomoku": FORCE_MAIN_PROVIDER_SENTINEL,
+                    "turtle_soup": "",
+                },
+            }
+        }
+    )
+    await plugin._persist_game_settings(plugin._game_settings_config_patch(changes))
+    plugin._apply_game_settings_runtime()
+
+    assert plugin.default_game_provider_id == "deepseek_v3"
+    assert plugin.draw_guess_vision_provider_id == "qwen_vl"
+    assert plugin.game_provider_ids["werewolf"] == "claude_rp"
+    assert plugin.game_provider_ids["gomoku"] == FORCE_MAIN_PROVIDER_SENTINEL
+    assert plugin.game_provider_ids["turtle_soup"] == ""
+
+    snap1 = plugin._game_settings_snapshot()
+    assert snap1["models"]["default_provider_id"] == "deepseek_v3"
+    assert snap1["models"]["draw_guess_vision_provider_id"] == "qwen_vl"
+    by_gt = {item["game_type"]: item["provider_id"] for item in snap1["models"]["games"]}
+    assert by_gt["werewolf"] == "claude_rp"
+    assert by_gt["gomoku"] == FORCE_MAIN_PROVIDER_SENTINEL
+    assert by_gt["turtle_soup"] == ""
+
+    # Sentinel passed to global default normalizes cleanly to ""
+    changes_reset = plugin._validated_game_settings(
+        {"models": {"default_provider_id": FORCE_MAIN_PROVIDER_SENTINEL}}
+    )
+    assert changes_reset["models.default_provider_id"] == ""
+
+    # Reject unknown top-level field, unknown game, or overlong provider ID
+    for bad in (
+        {"models": {"unknown_key": "x"}},
+        {"models": {"games": {"nonexistent_game": "deepseek_v3"}}},
+        {"models": {"default_provider_id": "a" * 201}},
+        {"models": {"games": {"werewolf": "b" * 201}}},
     ):
         with pytest.raises(ValueError):
             plugin._validated_game_settings(bad)

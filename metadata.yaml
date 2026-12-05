@@ -1,7 +1,7 @@
 name: astrbot_plugin_game_companion
 display_name: 星光游戏伴侣
 author: StarfallMark
-version: 0.12.0
+version: 0.12.1
 description: 让 Bot 与用户通过安全的可视化房间自然地一起玩游戏，并延续现有陪伴人格与长期记忆。
 desc: 支持月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒、星曜德州扑克等 6 款多人派对游戏，以及星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、双人协作、棋类与派对 DIY 等共 36 款游戏。
 repo: https://github.com/StarfallMark/astrbot_plugin_game_companion

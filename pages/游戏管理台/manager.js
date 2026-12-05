@@ -18,6 +18,9 @@
   const settingsSearchInput = document.getElementById("settingsSearch");
   const clearSettingsSearchBtn = document.getElementById("clearSettingsSearch");
   const settingsFilterEmpty = document.getElementById("settingsFilterEmpty");
+  const modelsSearchInput = document.getElementById("modelsSearch");
+  const clearModelsSearchBtn = document.getElementById("clearModelsSearch");
+  const modelsFilterEmpty = document.getElementById("modelsFilterEmpty");
   const servicesDock = document.getElementById("servicesDock");
   const servicesCollapse = document.getElementById("servicesCollapse");
   const latencyPill = document.getElementById("latencyPill");
@@ -118,15 +121,22 @@
   let enabledGames = {};
   let gameSettings = [];
   let availableProviders = [];
+  let modelsSettings = null;
+  let forceMainValue = "__main__";
   let decisionSettings = null;
   let decisionClearApiKey = false;
   let decisionControlsBound = false;
+  let modelsControlsBound = false;
   let savedSettingsSnapshot = {};
+  let savedModelsSnapshot = null;
   let savedDecisionSnapshot = null;
   let activeFilter = "all";
   let searchQuery = "";
   let activeSettingsFilter = "all";
   let settingsSearchQuery = "";
+  let activeModelsFilter = "all";
+  let modelsSearchQuery = "";
+  let activePanel = "rooms";
   let lastRenderedSignature = "";
   let activeAssignRoom = null;
   let toastTimer = 0;
@@ -1925,7 +1935,7 @@
           decisionClearApiKey = false;
         }
         refreshDecisionFormState();
-        updateSettingsDirtyState();
+        updateModelsDirtyState();
       };
       el.addEventListener("input", onChange);
       el.addEventListener("change", onChange);
@@ -1948,7 +1958,7 @@
         decisionClearApiKey = !decisionClearApiKey;
         if (decisionClearApiKey && keyInput) keyInput.value = "";
         refreshDecisionFormState();
-        updateSettingsDirtyState();
+        updateModelsDirtyState();
       });
     }
   }
@@ -1998,6 +2008,468 @@
     savedDecisionSnapshot = snapshotDecisionSettings();
   }
 
+  function providerLabel(pid) {
+    const clean = String(pid || "").trim();
+    if (!clean) return "";
+    const match = availableProviders.find((item) => item.id === clean);
+    return match ? (match.label || match.id) : clean;
+  }
+
+  function populateProviderSelect(selectEl, currentVal, { mode = "game", defaultPid = "" } = {}) {
+    if (!selectEl) return;
+    const val = String(currentVal || "").trim();
+    const globalPid = String(defaultPid || "").trim();
+    selectEl.replaceChildren();
+
+    const addOpt = (optVal, label) => {
+      const opt = document.createElement("option");
+      opt.value = optVal;
+      opt.textContent = label;
+      opt.selected = optVal === val;
+      selectEl.appendChild(opt);
+    };
+
+    if (mode === "global") {
+      addOpt("", "无（默认回退对话主模型）");
+    } else if (mode === "vision") {
+      addOpt("", "无（跟随你画我猜 / 通用 / 对话主模型）");
+    } else if (globalPid) {
+      addOpt("", `跟随通用模型（${globalPid}）`);
+      addOpt(forceMainValue, "无（强制回退对话主模型）");
+    } else {
+      addOpt("", "无（默认回退对话主模型）");
+      if (val === forceMainValue) {
+        addOpt(forceMainValue, "无（强制回退对话主模型）");
+      }
+    }
+
+    let matched = !val || (mode === "game" && val === forceMainValue);
+    availableProviders.forEach((prov) => {
+      const pid = String(prov.id || "").trim();
+      if (!pid) return;
+      addOpt(pid, prov.label || pid);
+      if (pid === val) matched = true;
+    });
+
+    if (!matched && val) {
+      addOpt(val, `已配置（当前未加载）：${val}`);
+    }
+    selectEl.value = val;
+  }
+
+  function resolveEffectiveModelInfo(gamePid, defaultPid) {
+    const pid = String(gamePid || "").trim();
+    const globalPid = String(defaultPid || "").trim();
+    if (pid === forceMainValue) {
+      return {
+        kind: "force-main",
+        badgeText: "无 · 强制主模型",
+        tooltip: "已显式选择无：跳过通用游戏模型，直接回退当前会话对话主模型",
+      };
+    }
+    if (pid) {
+      return {
+        kind: "custom",
+        badgeText: `✦ 专属：${pid}`,
+        tooltip: `单游戏精确指定：${providerLabel(pid)}`,
+      };
+    }
+    if (globalPid) {
+      return {
+        kind: "global",
+        badgeText: `通用：${globalPid}`,
+        tooltip: `跟随通用游戏模型：${providerLabel(globalPid)}`,
+      };
+    }
+    return {
+      kind: "default",
+      badgeText: "对话主模型",
+      tooltip: "未配置覆盖，默认回退当前会话对话主模型",
+    };
+  }
+
+  function snapshotModelsSettings() {
+    const defaultEl = document.getElementById("defaultGameProvider");
+    const visionEl = document.getElementById("drawGuessVisionProvider");
+    if (!defaultEl) return null;
+    const games = {};
+    document.querySelectorAll("#gameModelsGrid select[data-model-game]").forEach((sel) => {
+      games[sel.dataset.modelGame] = String(sel.value || "").trim();
+    });
+    return {
+      default_provider_id: String(defaultEl.value || "").trim(),
+      draw_guess_vision_provider_id: String(visionEl?.value || "").trim(),
+      games,
+    };
+  }
+
+  function syncGameModelOptionsForGlobalChange() {
+    const defaultPid = String(document.getElementById("defaultGameProvider")?.value || "").trim();
+    document.querySelectorAll("#gameModelsGrid select[data-model-game]").forEach((sel) => {
+      const prevVal = String(sel.value || "").trim();
+      populateProviderSelect(sel, prevVal, { mode: "game", defaultPid });
+    });
+    updateModelsDirtyState();
+  }
+
+  function bindModelsControlsOnce() {
+    if (modelsControlsBound) return;
+    modelsControlsBound = true;
+    document.getElementById("defaultGameProvider")?.addEventListener("change", syncGameModelOptionsForGlobalChange);
+    document.getElementById("drawGuessVisionProvider")?.addEventListener("change", updateModelsDirtyState);
+  }
+
+  function updateModelsFilterCounts(currentGamesMap = null) {
+    const list = Array.isArray(modelsSettings?.games) ? modelsSettings.games : [];
+    const counts = {
+      all: list.length,
+      custom: 0,
+      board: 0,
+      strategy: 0,
+      deduction: 0,
+      party: 0,
+      coop: 0,
+      multiplayer: 0,
+    };
+    list.forEach((game) => {
+      const cat = gameCategory(game.game_type);
+      if (cat in counts) counts[cat] += 1;
+      const pid = currentGamesMap
+        ? String(currentGamesMap[game.game_type] || "").trim()
+        : String(game.provider_id || "").trim();
+      if (pid) counts.custom += 1;
+    });
+    Object.entries(counts).forEach(([key, count]) => {
+      const node = document.querySelector(`[data-models-count="${key}"]`);
+      if (node) node.textContent = String(count);
+    });
+  }
+
+  function applyModelsVisibility({ animate = false } = {}) {
+    const curr = snapshotModelsSettings();
+    updateModelsFilterCounts(curr?.games || null);
+    const grid = document.getElementById("gameModelsGrid");
+    if (!grid) return;
+    const list = Array.isArray(modelsSettings?.games) ? modelsSettings.games : [];
+    const query = modelsSearchQuery.trim().toLowerCase();
+    const defaultPid = String(curr?.default_provider_id || "").trim();
+    let visibleCount = 0;
+
+    grid.querySelectorAll(".game-model-card").forEach((card) => {
+      const gameType = card.dataset.game || "";
+      const category = gameCategory(gameType);
+      const game = list.find((item) => item.game_type === gameType);
+      const sel = card.querySelector("select[data-model-game]");
+      const pid = String(sel?.value || "").trim();
+      const effective = resolveEffectiveModelInfo(pid, defaultPid);
+      const matchesFilter = activeModelsFilter === "all"
+        || (activeModelsFilter === "custom" ? Boolean(pid) : category === activeModelsFilter);
+      const haystack = [
+        gameType,
+        game?.label || "",
+        game?.description || "",
+        gameCategoryLabel(gameType),
+        pid,
+        providerLabel(pid),
+        effective.badgeText,
+      ].join(" ").toLowerCase();
+      const matchesQuery = !query || haystack.includes(query);
+      const visible = matchesFilter && matchesQuery;
+      card.hidden = !visible;
+      if (visible) {
+        if (animate && shouldAnimate()) {
+          card.classList.remove("is-card-enter");
+          for (let i = 1; i <= 13; i += 1) card.classList.remove(`stagger-${i}`);
+          void card.offsetWidth;
+          applyCardStagger(card, visibleCount);
+        }
+        visibleCount += 1;
+      }
+    });
+
+    grid.hidden = visibleCount === 0;
+    if (modelsFilterEmpty) {
+      modelsFilterEmpty.hidden = visibleCount > 0 || list.length === 0;
+    }
+  }
+
+  function setActiveModelsFilter(filter) {
+    activeModelsFilter = filter;
+    document.querySelectorAll(".models-filter-pill[data-models-filter]").forEach((pill) => {
+      pill.classList.toggle("active", pill.dataset.modelsFilter === filter);
+    });
+    applyModelsVisibility({ animate: true });
+  }
+
+  function updateModelsDirtyState() {
+    const curr = snapshotModelsSettings();
+    if (!curr) return;
+    const saved = savedModelsSnapshot || { default_provider_id: "", draw_guess_vision_provider_id: "", games: {} };
+    const defaultPid = curr.default_provider_id;
+    let globalDirty = 0;
+    if (curr.default_provider_id !== saved.default_provider_id) globalDirty += 1;
+    if (curr.draw_guess_vision_provider_id !== saved.draw_guess_vision_provider_id) globalDirty += 1;
+
+    const globalCard = document.getElementById("globalModelCard");
+    if (globalCard) {
+      globalCard.classList.toggle("is-dirty", globalDirty > 0);
+      const note = document.getElementById("globalModelDirtyNote");
+      if (note) note.textContent = globalDirty > 0 ? `${globalDirty} 项未保存` : "";
+    }
+
+    let gameDirty = 0;
+    let customCount = 0;
+    const gameEntries = Object.entries(curr.games);
+    const totalGames = gameEntries.length;
+
+    gameEntries.forEach(([gameType, pid]) => {
+      if (pid) customCount += 1;
+      const isDirty = (saved.games?.[gameType] ?? "") !== pid;
+      if (isDirty) gameDirty += 1;
+
+      const effective = resolveEffectiveModelInfo(pid, defaultPid);
+      const card = document.querySelector(`.game-model-card[data-game="${gameType}"]`);
+      if (card) {
+        card.classList.toggle("is-dirty", isDirty);
+        card.classList.toggle("is-custom", effective.kind === "custom");
+        card.classList.toggle("is-force-main", effective.kind === "force-main");
+        const pill = card.querySelector(".model-effective-pill");
+        if (pill) {
+          pill.className = `model-effective-pill is-${effective.kind}`;
+          pill.textContent = effective.badgeText;
+          pill.title = effective.tooltip;
+        }
+        const dirtyNote = card.querySelector(".card-dirty-note");
+        if (dirtyNote) dirtyNote.textContent = isDirty ? "未保存" : "";
+      }
+    });
+
+    const currDec = snapshotDecisionSettings();
+    let decDirty = 0;
+    if (currDec && savedDecisionSnapshot) {
+      Object.entries(currDec).forEach(([key, val]) => {
+        if (savedDecisionSnapshot[key] !== val) decDirty += 1;
+      });
+    }
+    const decCard = document.getElementById("decisionSettingsCard");
+    if (decCard) {
+      decCard.classList.toggle("is-dirty", decDirty > 0);
+      const decNote = document.getElementById("decisionDirtyNote");
+      if (decNote) decNote.textContent = decDirty > 0 ? `${decDirty} 项未保存` : "";
+    }
+
+    const totalDirty = globalDirty + gameDirty + decDirty;
+
+    const defaultPill = document.getElementById("modelsDefaultPill");
+    if (defaultPill) {
+      defaultPill.textContent = defaultPid ? `通用：${defaultPid}` : "通用：对话主模型";
+      defaultPill.classList.toggle("is-accent", Boolean(defaultPid));
+      defaultPill.title = defaultPid ? `通用游戏模型：${providerLabel(defaultPid)}` : "未设通用模型，默认回退对话主模型";
+    }
+
+    const overrideSummary = document.getElementById("modelsOverrideSummary");
+    if (overrideSummary && totalGames) {
+      overrideSummary.textContent = `单独指定 ${customCount} / ${totalGames}`;
+    }
+
+    const tabModelsBadge = document.getElementById("tabModelsBadge");
+    if (tabModelsBadge) {
+      if (defaultPid && customCount > 0) {
+        tabModelsBadge.textContent = `通用+${customCount}`;
+      } else if (customCount > 0) {
+        tabModelsBadge.textContent = `专属 ${customCount}`;
+      } else if (defaultPid) {
+        tabModelsBadge.textContent = "通用";
+      } else if (currDec && currDec.adapter && currDec.adapter !== "none") {
+        tabModelsBadge.textContent = "决策";
+      } else {
+        tabModelsBadge.textContent = "默认";
+      }
+    }
+
+    const dirtyIndicator = document.getElementById("modelsDirtyIndicator");
+    const dirtyCountText = document.getElementById("modelsDirtyCountText");
+    if (dirtyIndicator && dirtyCountText) {
+      dirtyIndicator.hidden = totalDirty === 0;
+      dirtyCountText.textContent = `有 ${totalDirty} 项未保存更改`;
+    }
+
+    const saveBtn = document.getElementById("saveModelsAction");
+    if (saveBtn) saveBtn.classList.toggle("has-dirty", totalDirty > 0);
+
+    updateModelsFilterCounts(curr.games);
+    if (activeModelsFilter === "custom") {
+      applyModelsVisibility({ animate: false });
+    }
+  }
+
+  function renderModelsPanel(data, { animate = false } = {}) {
+    modelsSettings = data?.models && typeof data.models === "object"
+      ? data.models
+      : {
+        default_provider_id: "",
+        draw_guess_vision_provider_id: "",
+        force_main_value: "__main__",
+        games: gameSettings.map((g) => ({
+          game_type: g.game_type,
+          label: g.label,
+          description: g.description,
+          enabled: g.enabled,
+          provider_id: String((g.fields || []).find((f) => f.key === "provider_id")?.value || "").trim(),
+        })),
+      };
+    forceMainValue = String(modelsSettings.force_main_value || "__main__");
+    bindModelsControlsOnce();
+
+    const detectedPill = document.getElementById("providersDetectedPill");
+    if (detectedPill) {
+      if (availableProviders.length > 0) {
+        detectedPill.textContent = `已检测 ${availableProviders.length} 个 AstrBot 模型`;
+        detectedPill.classList.add("is-active");
+      } else {
+        detectedPill.textContent = "未检测到可选 Provider（将回退对话主模型）";
+        detectedPill.classList.remove("is-active");
+      }
+    }
+
+    const defaultPid = String(modelsSettings.default_provider_id || "").trim();
+    const visionPid = String(modelsSettings.draw_guess_vision_provider_id || "").trim();
+    populateProviderSelect(document.getElementById("defaultGameProvider"), defaultPid, { mode: "global" });
+    populateProviderSelect(document.getElementById("drawGuessVisionProvider"), visionPid, { mode: "vision" });
+
+    const grid = document.getElementById("gameModelsGrid");
+    if (grid) {
+      grid.replaceChildren();
+      const list = Array.isArray(modelsSettings.games) ? modelsSettings.games : [];
+      list.forEach((game) => {
+        const pid = String(game.provider_id || "").trim();
+        const effective = resolveEffectiveModelInfo(pid, defaultPid);
+
+        const card = document.createElement("article");
+        card.className = "game-model-card";
+        card.dataset.game = game.game_type;
+        if (!game.enabled) card.classList.add("is-game-disabled");
+
+        const head = document.createElement("div");
+        head.className = "game-model-head";
+
+        const badge = document.createElement("span");
+        badge.className = `game-badge game-${game.game_type}`;
+        badge.setAttribute("aria-hidden", "true");
+        badge.innerHTML = `<i data-lucide="${gameIcon(game.game_type)}"></i>`;
+
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "game-model-title-wrap";
+        const titleRow = document.createElement("div");
+        titleRow.className = "game-model-title-row";
+        titleRow.append(
+          createText("h4", game.label),
+          createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
+        );
+        if (!game.enabled) {
+          titleRow.append(createText("span", "已关闭", "game-disabled-chip"));
+        }
+        titleWrap.append(titleRow, createText("p", game.description, "game-model-desc"));
+
+        const effectivePill = createText("span", effective.badgeText, `model-effective-pill is-${effective.kind}`);
+        effectivePill.title = effective.tooltip;
+
+        head.append(badge, titleWrap);
+
+        const controlRow = document.createElement("div");
+        controlRow.className = "game-model-control";
+
+        const metaRow = document.createElement("div");
+        metaRow.className = "game-model-meta-row";
+        metaRow.append(effectivePill, createText("span", "", "card-dirty-note"));
+
+        const fieldWrap = document.createElement("label");
+        fieldWrap.className = "setting-field setting-provider game-model-select-wrap";
+        const srLabel = createText("span", `${game.label}使用模型`, "sr-only");
+        const select = document.createElement("select");
+        select.dataset.modelGame = game.game_type;
+        populateProviderSelect(select, pid, { mode: "game", defaultPid });
+        select.addEventListener("change", updateModelsDirtyState);
+        fieldWrap.append(srLabel, select);
+
+        controlRow.append(metaRow, fieldWrap);
+        card.append(head, controlRow);
+        grid.appendChild(card);
+      });
+    }
+
+    renderDecisionSettings(data?.decision || null);
+    savedModelsSnapshot = snapshotModelsSettings();
+    updateModelsDirtyState();
+    applyModelsVisibility({ animate });
+  }
+
+  function resetAllGameModels() {
+    let changed = 0;
+    document.querySelectorAll("#gameModelsGrid select[data-model-game]").forEach((sel) => {
+      if (String(sel.value || "").trim() !== "") {
+        sel.value = "";
+        changed += 1;
+      }
+    });
+    updateModelsDirtyState();
+    applyModelsVisibility({ animate: false });
+    if (changed > 0) {
+      showToast(`已重置 ${changed} 款游戏恢复跟随通用模型，点击保存后生效`, "info");
+    } else {
+      showToast("全部游戏当前均已跟随通用模型", "info");
+    }
+  }
+
+  function collectModelsPayload() {
+    const models = snapshotModelsSettings();
+    if (!models) throw new Error("模型配置尚未加载完成");
+    const payload = {
+      models: {
+        default_provider_id: models.default_provider_id,
+        draw_guess_vision_provider_id: models.draw_guess_vision_provider_id,
+        games: models.games,
+      },
+    };
+    const dec = snapshotDecisionSettings();
+    if (dec) {
+      const timeoutEl = document.getElementById("decisionTimeout");
+      if (timeoutEl && !timeoutEl.closest("[hidden]") && !timeoutEl.reportValidity()) {
+        throw new Error("请修正决策模型超时时间（2–30 秒）");
+      }
+      const decisionPayload = {
+        adapter: dec.adapter,
+        api_base: dec.api_base,
+        model: dec.model,
+        provider_id: dec.provider_id,
+        timeout_seconds: Number(dec.timeout_seconds || 6),
+        proxy: dec.proxy,
+      };
+      if (dec.clear_api_key) {
+        decisionPayload.clear_api_key = true;
+      } else if (dec.api_key) {
+        decisionPayload.api_key = dec.api_key;
+      }
+      payload.decision = decisionPayload;
+    }
+    return payload;
+  }
+
+  async function saveModels() {
+    const action = document.getElementById("saveModelsAction");
+    if (action) action.disabled = true;
+    try {
+      const data = await endpoint("POST", "settings/update", collectModelsPayload());
+      renderSettings(data, { animate: false });
+      showToast("模型配置已保存并即时热生效", "success");
+      await loadRooms({ force: true });
+    } catch (error) {
+      showToast(error?.message || "模型配置保存失败", "error");
+    } finally {
+      if (action) action.disabled = false;
+    }
+  }
+
   function updateSettingsDirtyState() {
     const current = snapshotCurrentSettings();
     let totalDirty = 0;
@@ -2018,29 +2490,8 @@
         card.classList.toggle("is-dirty", cardDirtyCount > 0);
         const note = card.querySelector(".card-dirty-note");
         if (note) note.textContent = cardDirtyCount > 0 ? `${cardDirtyCount} 项未保存` : "";
-        const modelTag = card.querySelector(".game-model-tag");
-        if (modelTag) {
-          const pid = String(values.provider_id || "").trim();
-          modelTag.hidden = !pid;
-          modelTag.textContent = pid ? `✦ ${pid}` : "";
-        }
       }
     });
-
-    const currDec = snapshotDecisionSettings();
-    let decDirty = 0;
-    if (currDec && savedDecisionSnapshot) {
-      Object.entries(currDec).forEach(([key, val]) => {
-        if (savedDecisionSnapshot[key] !== val) decDirty += 1;
-      });
-      totalDirty += decDirty;
-    }
-    const decCard = document.getElementById("decisionSettingsCard");
-    if (decCard) {
-      decCard.classList.toggle("is-dirty", decDirty > 0);
-      const decNote = document.getElementById("decisionDirtyNote");
-      if (decNote) decNote.textContent = decDirty > 0 ? `${decDirty} 项未保存` : "";
-    }
 
     const summary = document.getElementById("settingsEnabledSummary");
     if (summary && totalGames) summary.textContent = `已开放 ${enabledCount} / ${totalGames}`;
@@ -2142,10 +2593,10 @@
     return wrapper;
   }
 
-  function renderSettings(data, { animate = false } = {}) {
+  function renderSettings(data, { animate = false, target = "all" } = {}) {
     gameSettings = Array.isArray(data.games) ? data.games : [];
     availableProviders = Array.isArray(data.available_providers) ? data.available_providers : [];
-    renderDecisionSettings(data.decision || null);
+    renderModelsPanel(data, { animate: animate && (target === "models" || target === "all") });
 
     const grid = document.getElementById("gameSettingsGrid");
     grid.replaceChildren();
@@ -2170,8 +2621,16 @@
       titleRow.className = "game-setting-title-row";
       const providerField = (game.fields || []).find((f) => f.key === "provider_id");
       const currentPid = String(providerField?.value || "").trim();
-      const modelTag = createText("span", currentPid ? `✦ ${currentPid}` : "", "game-model-tag");
-      modelTag.hidden = !currentPid;
+      const modelTagText = currentPid === forceMainValue
+        ? "无 · 主模型"
+        : (currentPid ? `✦ ${currentPid}` : "");
+      const modelTag = createText("span", modelTagText, "game-model-tag");
+      modelTag.hidden = !modelTagText;
+      if (modelTagText) {
+        modelTag.title = currentPid === forceMainValue
+          ? "已在「模型配置」中强制回退对话主模型"
+          : `已在「模型配置」中指定专属模型：${providerLabel(currentPid)}`;
+      }
       titleRow.append(
         createText("h3", game.label),
         createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
@@ -2203,13 +2662,14 @@
       header.append(headLeft, toggle);
       card.appendChild(header);
 
+      const ruleFields = (game.fields || []).filter((field) => field.type !== "provider");
       const fields = document.createElement("div");
       fields.className = "setting-fields";
-      (game.fields || []).forEach((field) => fields.appendChild(settingInput(game, field)));
-      if (!(game.fields || []).length) {
+      ruleFields.forEach((field) => fields.appendChild(settingInput(game, field)));
+      if (!ruleFields.length) {
         const empty = document.createElement("p");
         empty.className = "no-settings";
-        empty.innerHTML = '<i data-lucide="sparkles"></i><span>此游戏当前没有额外数值设置，难度策略由 Bot 人格自动决定。</span>';
+        empty.innerHTML = '<i data-lucide="sparkles"></i><span>此游戏暂无额外规则参数；如需指定专属 AI 模型请前往「模型配置」页。</span>';
         fields.appendChild(empty);
       }
       card.appendChild(fields);
@@ -2232,7 +2692,7 @@
     document.getElementById("settingsNotice").textContent = data.notice || "";
     savedSettingsSnapshot = snapshotCurrentSettings();
     updateSettingsDirtyState();
-    applySettingsVisibility({ animate });
+    applySettingsVisibility({ animate: animate && (target === "settings" || target === "all") });
     icons();
   }
 
@@ -2345,42 +2805,27 @@
       }
       games[gameType][input.dataset.setting] = value;
     });
-    const payload = { games };
-    const dec = snapshotDecisionSettings();
-    if (dec) {
-      const timeoutEl = document.getElementById("decisionTimeout");
-      if (timeoutEl && !timeoutEl.closest("[hidden]") && !timeoutEl.reportValidity()) {
-        throw new Error("请修正决策模型超时时间（2–30 秒）");
-      }
-      const decisionPayload = {
-        adapter: dec.adapter,
-        api_base: dec.api_base,
-        model: dec.model,
-        provider_id: dec.provider_id,
-        timeout_seconds: Number(dec.timeout_seconds || 6),
-        proxy: dec.proxy,
-      };
-      if (dec.clear_api_key) {
-        decisionPayload.clear_api_key = true;
-      } else if (dec.api_key) {
-        decisionPayload.api_key = dec.api_key;
-      }
-      payload.decision = decisionPayload;
-    }
-    return payload;
+    return { games };
   }
 
-  async function loadSettings({ animate = false } = {}) {
-    const action = document.getElementById("reloadSettingsAction");
-    action.disabled = true;
-    action.classList.add("is-loading");
+  async function loadSettings({ animate = false, target = "all", silent = false } = {}) {
+    const actions = [
+      document.getElementById("reloadSettingsAction"),
+      document.getElementById("reloadModelsAction"),
+    ].filter(Boolean);
+    actions.forEach((btn) => {
+      btn.disabled = true;
+      btn.classList.add("is-loading");
+    });
     try {
-      renderSettings(await endpoint("GET", "settings"), { animate });
+      renderSettings(await endpoint("GET", "settings"), { animate, target });
     } catch (error) {
-      showToast(error?.message || "无法读取游戏配置", "error");
+      if (!silent) showToast(error?.message || "无法读取配置", "error");
     } finally {
-      action.disabled = false;
-      action.classList.remove("is-loading");
+      actions.forEach((btn) => {
+        btn.disabled = false;
+        btn.classList.remove("is-loading");
+      });
     }
   }
 
@@ -2389,7 +2834,7 @@
     action.disabled = true;
     try {
       const data = await endpoint("POST", "settings/update", collectSettings());
-      renderSettings(data, { animate: false });
+      renderSettings(data, { animate: false, target: "none" });
       showToast("游戏配置已保存", "success");
       await loadRooms({ force: true });
     } catch (error) {
@@ -2400,20 +2845,33 @@
   }
 
   function showPanel(panel) {
-    const settings = panel === "settings";
+    const valid = panel === "models" || panel === "settings" ? panel : "rooms";
     const roomsPanel = document.getElementById("roomsPanel");
+    const modelsPanel = document.getElementById("modelsPanel");
     const settingsPanel = document.getElementById("settingsPanel");
-    const changed = roomsPanel.hidden !== settings;
-    roomsPanel.hidden = settings;
-    settingsPanel.hidden = !settings;
+    const changed = activePanel !== valid;
+    activePanel = valid;
+
+    if (roomsPanel) roomsPanel.hidden = valid !== "rooms";
+    if (modelsPanel) modelsPanel.hidden = valid !== "models";
+    if (settingsPanel) settingsPanel.hidden = valid !== "settings";
+
     document.querySelectorAll(".manager-tab").forEach((tab) => {
-      tab.classList.toggle("active", tab.dataset.panel === panel);
-      tab.setAttribute("aria-selected", String(tab.dataset.panel === panel));
+      const isActive = tab.dataset.panel === valid;
+      tab.classList.toggle("active", isActive);
+      tab.setAttribute("aria-selected", String(isActive));
     });
+
     if (changed) {
-      animatePanelEnter(settings ? settingsPanel : roomsPanel);
+      const targetPanel = valid === "models"
+        ? modelsPanel
+        : (valid === "settings" ? settingsPanel : roomsPanel);
+      if (targetPanel) animatePanelEnter(targetPanel);
     }
-    if (settings) loadSettings({ animate: true });
+
+    if (valid === "models" || valid === "settings") {
+      loadSettings({ animate: true, target: valid });
+    }
   }
 
   function setActiveFilter(filter) {
@@ -2433,7 +2891,11 @@
   document.getElementById("engineAction").addEventListener("click", installEngine);
   document.getElementById("cloudflaredAction").addEventListener("click", installCloudflared);
   document.getElementById("saveSettingsAction").addEventListener("click", saveSettings);
-  document.getElementById("reloadSettingsAction").addEventListener("click", () => loadSettings({ animate: false }));
+  document.getElementById("reloadSettingsAction").addEventListener("click", () => loadSettings({ animate: false, target: "settings" }));
+  document.getElementById("saveModelsAction")?.addEventListener("click", saveModels);
+  document.getElementById("reloadModelsAction")?.addEventListener("click", () => loadSettings({ animate: false, target: "models" }));
+  document.getElementById("resetAllGameModelsBtn")?.addEventListener("click", resetAllGameModels);
+  document.getElementById("jumpToModelsAction")?.addEventListener("click", () => showPanel("models"));
 
   document.getElementById("toggleServices").addEventListener("click", () => {
     const next = !servicesDock.classList.contains("is-collapsed");
@@ -2456,6 +2918,35 @@
 
   document.querySelectorAll(".settings-filter-pill[data-settings-filter]").forEach((pill) => {
     pill.addEventListener("click", () => setActiveSettingsFilter(pill.dataset.settingsFilter));
+  });
+
+  document.querySelectorAll(".models-filter-pill[data-models-filter]").forEach((pill) => {
+    pill.addEventListener("click", () => setActiveModelsFilter(pill.dataset.modelsFilter));
+  });
+
+  if (modelsSearchInput) {
+    modelsSearchInput.addEventListener("input", () => {
+      modelsSearchQuery = modelsSearchInput.value;
+      if (clearModelsSearchBtn) clearModelsSearchBtn.hidden = !modelsSearchQuery;
+      applyModelsVisibility({ animate: true });
+    });
+  }
+
+  if (clearModelsSearchBtn) {
+    clearModelsSearchBtn.addEventListener("click", () => {
+      modelsSearchInput.value = "";
+      modelsSearchQuery = "";
+      clearModelsSearchBtn.hidden = true;
+      modelsSearchInput.focus();
+      applyModelsVisibility({ animate: true });
+    });
+  }
+
+  document.getElementById("resetModelsFilters")?.addEventListener("click", () => {
+    if (modelsSearchInput) modelsSearchInput.value = "";
+    modelsSearchQuery = "";
+    if (clearModelsSearchBtn) clearModelsSearchBtn.hidden = true;
+    setActiveModelsFilter("all");
   });
 
   if (settingsSearchInput) {
@@ -2544,4 +3035,5 @@
   initServicesDock();
   icons();
   loadRooms({ force: true });
+  loadSettings({ animate: false, target: "none", silent: true });
 })();
