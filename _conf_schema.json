@@ -1539,5 +1539,42 @@
         "hint": "开启后优先由房间模型以嫌疑人口吻沉浸式答辩；模型不可用或关闭时自动 0-Token 确定性兜底。"
       }
     }
+  },
+  "guest_bots": {
+    "description": "客座 Bot 与跨实例联机",
+    "type": "object",
+    "hint": "支持同机多模型/人格 AI 嘉宾，以及外部 AstrBot、OpenClaw、Agent 凭一次性邀请码加入对局与房内聊天（严格按席位隔离私密信息）。",
+    "items": {
+      "enabled": {
+        "description": "启用客座 Bot 联机功能",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后，房间内与管理台可邀请同机多模型 AI 嘉宾或生成外部 Bot 联机码。"
+      },
+      "allow_external_api": {
+        "description": "允许外部 Bot 跨实例联机接口",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后开放 /api/bot/* 开放联机协议，允许其他 AstrBot 实例或外部 Agent 凭邀请码入座。"
+      },
+      "max_guest_bots_per_room": {
+        "description": "单房间最多客座 Bot 数量",
+        "type": "int",
+        "default": 4,
+        "hint": "范围 1-8；包含同机多模型 AI 嘉宾与外部联机 Bot 的合计上限。"
+      },
+      "allow_guest_chat": {
+        "description": "允许客座 Bot 在房内聊天",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后客座 Bot 可在房间聊天室发表符合人设的短吐槽（带防刷屏与防死循环保护）。"
+      },
+      "local_guest_auto_chat_probability": {
+        "description": "同机 AI 嘉宾主动聊天概率（%）",
+        "type": "int",
+        "default": 35,
+        "hint": "范围 0-100；0 表示仅安静下棋打牌不主动发言，推荐 25-45。"
+      }
+    }
   }
 }

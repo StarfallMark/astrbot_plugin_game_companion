@@ -223,6 +223,13 @@ class Visitor:
     binding_expires_at: float = 0.0
     trusted_browser_enrollment_pending: bool = False
     last_chat_at: float = 0.0
+    last_chat_text: str = ""
+    recent_chat_timestamps: list[float] = field(default_factory=list, repr=False)
+    is_bot_guest: bool = False
+    bot_kind: Literal["", "external", "local_guest"] = ""
+    bot_provider_id: str = ""
+    bot_persona: str = ""
+    bot_model_label: str = ""
 
     BINDING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -243,6 +250,14 @@ class Visitor:
     def is_online(self, *, now: float | None = None) -> bool:
         """Return whether this visitor has recently polled while connected."""
         current = time.time() if now is None else float(now)
+        if self.is_bot_guest and self.bot_kind == "local_guest":
+            return bool(self.connected and self.left_at is None)
+        if self.is_bot_guest and self.bot_kind == "external":
+            return bool(
+                self.connected
+                and self.left_at is None
+                and current - self.last_seen_at < 60
+            )
         return bool(self.connected and current - self.last_seen_at < 15)
 
     def is_departed(
@@ -254,6 +269,10 @@ class Visitor:
     ) -> bool:
         """Return whether this visitor explicitly left or silently timed out."""
         current = time.time() if now is None else float(now)
+        if self.is_bot_guest and self.bot_kind == "local_guest":
+            return self.left_at is not None
+        if self.is_bot_guest and self.bot_kind == "external":
+            return (self.left_at is not None) or (current - self.last_seen_at >= 90)
         if self.left_at is not None and current - self.left_at >= leave_grace:
             return True
         return current - self.last_seen_at >= heartbeat_timeout
@@ -275,6 +294,9 @@ class Visitor:
             "is_current_player": is_current_player,
             "display_name": self.display_name if self.identity_confirmed else "",
             "identity_confirmed": self.identity_confirmed,
+            "is_bot_guest": self.is_bot_guest,
+            "bot_kind": self.bot_kind,
+            "bot_model_label": self.bot_model_label,
         }
 
 
@@ -426,6 +448,12 @@ class GameRoom:
     bot_name: str = "Bot"
     close_reason: str = ""
     last_commentary_at: float = 0.0
+    bot_chat_chain_count: int = 0
+    consecutive_bot_chats: int = 0
+    state_seq: int = 0
+    last_human_chat_seq: int = 0
+    guest_bots_enabled: bool = True
+    _state_waiters: list[asyncio.Event] = field(default_factory=list, repr=False)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     chat_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
@@ -493,14 +521,34 @@ class GameRoom:
         *,
         visitor: Visitor | None = None,
         message_type: str = "chat",
+        speaker_name: str = "",
+        bot_kind: str = "",
+        bot_model_label: str = "",
+        count_bot_chat: bool = False,
     ) -> None:
         """Append one bounded room message without exposing private identity fields."""
         cleaned = str(content or "").strip()
         if not cleaned:
             return
+        resolved_msg_type = (
+            "event"
+            if role == "system" and message_type == "chat"
+            else str(message_type or "chat")[:30]
+        )
+        is_human_actor = role == "user" and (
+            visitor is None or not visitor.is_bot_guest
+        )
+        if is_human_actor:
+            self.bot_chat_chain_count = 0
+            self.consecutive_bot_chats = 0
+        elif role == "guest_bot" or count_bot_chat:
+            self.consecutive_bot_chats += 1
         sender_name = ""
         sender_number: int | None = None
         sender_bound = False
+        resolved_speaker = str(speaker_name or "").strip()[:40]
+        resolved_bot_kind = str(bot_kind or "").strip()
+        resolved_model_label = str(bot_model_label or "").strip()[:64]
         if visitor is not None:
             sender_number = visitor.number
             sender_bound = visitor.identity_confirmed
@@ -509,31 +557,50 @@ class GameRoom:
                 if visitor.identity_confirmed and visitor.display_name.strip()
                 else "匿名观众"
             )
+            if role == "guest_bot" or visitor.is_bot_guest:
+                if not resolved_bot_kind:
+                    resolved_bot_kind = str(visitor.bot_kind or "").strip()
+                if not resolved_model_label:
+                    resolved_model_label = str(visitor.bot_model_label or "").strip()[:64]
+                if not resolved_speaker:
+                    resolved_speaker = sender_name if sender_name != "匿名观众" else f"{visitor.number}号"
+                sender_name = resolved_speaker
         elif role == "bot":
             sender_name = str(self.bot_name or "").strip()[:32] or "Bot"
-        self.messages.append(
-            {
-                "id": self.next_message_id,
-                "role": role,
-                "content": cleaned[:800],
-                "at": time.time(),
-                "game_type": self.game_type,
-                "message_type": (
-                    "event"
-                    if role == "system" and message_type == "chat"
-                    else str(message_type or "chat")[:30]
-                ),
-                "sender_name": sender_name,
-                "sender_number": sender_number,
-                "sender_bound": sender_bound,
-            }
-        )
+        elif role == "guest_bot":
+            resolved_speaker = resolved_speaker or "客座 Bot"
+            sender_name = resolved_speaker
+        entry_id = self.next_message_id
+        entry: dict[str, object] = {
+            "id": entry_id,
+            "role": role,
+            "content": cleaned[:800],
+            "at": time.time(),
+            "game_type": self.game_type,
+            "message_type": resolved_msg_type,
+            "sender_name": sender_name,
+            "sender_number": sender_number,
+            "sender_bound": sender_bound,
+        }
+        if (
+            role == "guest_bot"
+            or resolved_bot_kind
+            or resolved_model_label
+            or resolved_speaker
+        ):
+            entry["speaker_name"] = resolved_speaker or sender_name
+            entry["bot_kind"] = resolved_bot_kind
+            entry["bot_model_label"] = resolved_model_label
+        self.messages.append(entry)
         self.next_message_id += 1
         del self.messages[:-80]
+        if is_human_actor and resolved_msg_type == "chat":
+            self.last_human_chat_seq = entry_id
+            self.notify_waiters()
 
     def record_chat_memory(self, visitor: Visitor, role: str, content: str) -> None:
-        """Retain private per-QQ chat excerpts only for confirmed identities."""
-        if not visitor.identity_confirmed or not visitor.qq:
+        """Retain private per-QQ chat excerpts only for confirmed human identities."""
+        if visitor.is_bot_guest or not visitor.identity_confirmed or not visitor.qq:
             return
         qq = visitor.qq
         self.confirmed_participant_qqs.add(qq)
@@ -547,9 +614,45 @@ class GameRoom:
         )
         del transcript[:-24]
 
-    def touch(self) -> None:
-        """Mark a meaningful room operation."""
+    def notify_waiters(self) -> None:
+        """Wake all active long-poll waiters for this room."""
+        if not self._state_waiters:
+            return
+        for event in list(self._state_waiters):
+            try:
+                event.set()
+            except Exception:
+                continue
+
+    def register_waiter(self) -> asyncio.Event:
+        """Register an asyncio.Event woken on meaningful room transitions."""
+        event = asyncio.Event()
+        self._state_waiters.append(event)
+        return event
+
+    def unregister_waiter(self, event: asyncio.Event) -> None:
+        try:
+            self._state_waiters.remove(event)
+        except ValueError:
+            pass
+
+    def touch(
+        self, *, reset_chat_chain: bool = True, bump_state: bool = True
+    ) -> None:
+        """Mark a meaningful room operation and optionally wake long-pollers."""
         self.last_activity_at = time.time()
+        if reset_chat_chain:
+            self.bot_chat_chain_count = 0
+        if bump_state:
+            self.state_seq += 1
+            self.notify_waiters()
+
+    def _active_guest_bot_count(self) -> int:
+        return sum(
+            1
+            for item in self.visitors.values()
+            if item.is_bot_guest and item.left_at is None
+        )
 
     def public_snapshot(self, visitor_token: str = "") -> dict[str, object]:
         """Return room state without QQ identities or management secrets."""
@@ -806,6 +909,8 @@ class GameRoom:
             },
             "messages": self.messages[-60:],
             "close_reason": self.close_reason,
+            "guest_bots_enabled": bool(self.guest_bots_enabled),
+            "guest_bot_count": self._active_guest_bot_count(),
         }
 
     def admin_snapshot(self) -> dict[str, object]:
@@ -905,6 +1010,8 @@ class GameRoom:
             ),
             "player_qq": self.player_qq,
             "player_confirmed": self.player_identity_confirmed,
+            "guest_bots_enabled": bool(self.guest_bots_enabled),
+            "guest_bot_count": self._active_guest_bot_count(),
             "visitors": [
                 {
                     **item.public_snapshot(

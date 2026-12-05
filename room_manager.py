@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import math
 import re
 import secrets
@@ -14,6 +15,12 @@ from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
+from .bot_guest import (
+    BotGuestRegistry,
+    BotKind,
+    sanitize_bot_name,
+    sanitize_bot_text,
+)
 from .chain_reaction import ChainReactionGame
 from .chess_game import ChessGame
 from .codenames_duet import CodenamesDuetGame
@@ -340,6 +347,11 @@ class RoomManager:
     ACTIVE_PLAYER_HEARTBEAT_TIMEOUT_SECONDS = 30
     IDENTITY_TOKEN_TTL_SECONDS = 300
     CHAT_COOLDOWN_SECONDS = 0.8
+    GUEST_BOT_CHAT_COOLDOWN_SECONDS = 2.0
+    MAX_CONSECUTIVE_BOT_CHATS = 3
+    GUEST_BOT_CHAT_WINDOW_SECONDS = 60.0
+    GUEST_BOT_CHAT_MAX_PER_WINDOW = 6
+    GUEST_BOT_DUPLICATE_CHAT_WINDOW_SECONDS = 30.0
 
     def __init__(
         self,
@@ -382,6 +394,13 @@ class RoomManager:
         mahjong_default_players: int = 2,
         wavelength_target_score: int = 10,
         micro_mystery_ai_interrogation: bool = True,
+        guest_bots_enabled: bool = True,
+        allow_external_bot_api: bool = True,
+        max_guest_bots_per_room: int = 4,
+        allow_guest_bot_chat: bool = True,
+        local_guest_auto_chat_probability: int = 35,
+        bot_registry: BotGuestRegistry | None = None,
+        on_guest_bot_stop: Callable[[str, str], Any] | None = None,
         enabled_games: Mapping[GameType, bool] | None = None,
         xiangqi_engine: PikafishService | None = None,
         event_callback: RoomCallback | None = None,
@@ -466,6 +485,17 @@ class RoomManager:
         self.mahjong_default_players = max(2, min(int(mahjong_default_players), 4))
         self.wavelength_target_score = max(6, min(int(wavelength_target_score), 20))
         self.micro_mystery_ai_interrogation = bool(micro_mystery_ai_interrogation)
+        self.guest_bots_enabled = bool(guest_bots_enabled)
+        self.allow_external_bot_api = bool(allow_external_bot_api)
+        self.max_guest_bots_per_room = max(1, min(int(max_guest_bots_per_room), 8))
+        self.allow_guest_bot_chat = bool(allow_guest_bot_chat)
+        self.local_guest_auto_chat_probability = max(
+            0, min(int(local_guest_auto_chat_probability), 100)
+        )
+        self.bot_registry: BotGuestRegistry = (
+            bot_registry if bot_registry is not None else BotGuestRegistry()
+        )
+        self.on_guest_bot_stop = on_guest_bot_stop
         configured_games = enabled_games or {}
         self.enabled_games: dict[GameType, bool] = {
             game_type: bool(configured_games.get(game_type, True))
@@ -525,11 +555,16 @@ class RoomManager:
                 twenty_questions_mode=twenty_questions_mode,
                 bot_name=str(bot_name or "").strip()[:32] or "Bot",
                 party_defaults=self._party_defaults_dict(),
+                guest_bots_enabled=self.guest_bots_enabled,
             )
             self._configure_multiplayer(room)
             self.rooms[room_id] = room
             self._access_index[access_token] = room_id
             return room
+
+    def get_room(self, room_id: str) -> GameRoom | None:
+        """Resolve an active room by its room_id."""
+        return self.rooms.get(str(room_id or ""))
 
     def by_access_token(self, access_token: str) -> GameRoom | None:
         """Resolve an unguessable public room token."""
@@ -675,10 +710,17 @@ class RoomManager:
 
     async def leave(self, room: GameRoom, visitor_token: str) -> None:
         """Record a browser departure without extending meaningful activity."""
+        was_guest = False
+        token_key = ""
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
             visitor.connected = False
             visitor.left_at = time.time()
+            was_guest = visitor.is_bot_guest
+            token_key = visitor.token
+        if was_guest and token_key:
+            self.bot_registry.revoke_visitor(room.room_id, token_key)
+            await self._notify_guest_bot_stop(room.room_id, token_key)
 
     async def begin_room_chat(
         self, room: GameRoom, visitor_token: str, text: str
@@ -692,6 +734,10 @@ class RoomManager:
         now = time.time()
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
+            if visitor.is_bot_guest:
+                raise PermissionError(
+                    "客座 Bot 请使用专用 /api/bot/{bot_token}/chat 接口发言"
+                )
             if now - visitor.last_chat_at < self.CHAT_COOLDOWN_SECONDS:
                 raise ValueError("发送得太快了，请稍后再试")
             visitor.last_chat_at = now
@@ -715,6 +761,348 @@ class RoomManager:
                 return
             room.add_message("bot", text, message_type=message_type)
             room.record_chat_memory(visitor, "bot", text)
+
+    async def _notify_guest_bot_stop(
+        self, room_id: str, visitor_token: str = ""
+    ) -> None:
+        callback = getattr(self, "on_guest_bot_stop", None)
+        if not callable(callback):
+            return
+        try:
+            result = callback(str(room_id or ""), str(visitor_token or ""))
+            if inspect.isawaitable(result):
+                await result
+        except Exception:
+            pass
+
+    def list_guest_bots(self, room: GameRoom) -> list[dict[str, Any]]:
+        """Return public metadata for all active Guest Bots in one room."""
+        now = time.time()
+        player_tokens = (
+            {seat.visitor_token for seat in room.multiplayer.seats}
+            if room.multiplayer.enabled
+            else ({room.player_token} if room.player_token else set())
+        )
+        items: list[dict[str, Any]] = []
+        for visitor in sorted(room.visitors.values(), key=lambda v: v.number):
+            if not visitor.is_bot_guest or visitor.left_at is not None:
+                continue
+            items.append(
+                {
+                    "number": visitor.number,
+                    "name": visitor.display_name or f"{visitor.number}号",
+                    "bot_kind": visitor.bot_kind or "local_guest",
+                    "provider_id": visitor.bot_provider_id,
+                    "bot_model_label": visitor.bot_model_label,
+                    "bot_persona": visitor.bot_persona,
+                    "online": visitor.is_online(now=now),
+                    "is_player": visitor.token in player_tokens,
+                }
+            )
+        return items
+
+    async def add_guest_bot_visitor(
+        self,
+        room: GameRoom,
+        *,
+        name: str,
+        bot_kind: BotKind | str,
+        provider_id: str = "",
+        persona: str = "",
+        model_label: str = "",
+        auto_seat: bool = True,
+        now: float | None = None,
+    ) -> tuple[Visitor, bool]:
+        """Add an external or same-AstrBot Guest Bot visitor and optionally claim an open seat."""
+        if not self.guest_bots_enabled:
+            raise PermissionError("客座 Bot 功能已在插件配置中关闭")
+        kind: Literal["external", "local_guest"] = (
+            "local_guest"
+            if str(bot_kind or "").strip().lower() == "local_guest"
+            else "external"
+        )
+        if kind == "external" and not self.allow_external_bot_api:
+            raise PermissionError("外部 Bot 跨实例联机接口未开启")
+        clean_name = sanitize_bot_name(
+            name, default="星澜" if kind == "local_guest" else "外部Bot"
+        )
+        clean_provider_id = str(provider_id or "").strip()[:80]
+        clean_persona = sanitize_bot_text(persona, max_len=240)
+        clean_model_label = sanitize_bot_text(model_label, max_len=64)
+        current = time.time() if now is None else float(now)
+
+        seated = False
+        async with room.lock:
+            if room.status == "closed" or room.room_id not in self.rooms:
+                raise ValueError("房间已结束或不存在")
+            active_guests = [
+                item
+                for item in room.visitors.values()
+                if item.is_bot_guest and item.left_at is None
+            ]
+            if len(active_guests) >= self.max_guest_bots_per_room:
+                raise ValueError(
+                    f"当前房间客座 Bot 已达上限（{self.max_guest_bots_per_room} 位）"
+                )
+            visitor = Visitor(
+                number=room.next_visitor_number,
+                joined_at=current,
+                last_seen_at=current,
+                left_at=None,
+                connected=True,
+                qq="",
+                display_name=clean_name,
+                identity_confirmed=True,
+                is_bot_guest=True,
+                bot_kind=kind,
+                bot_provider_id=clean_provider_id,
+                bot_persona=clean_persona,
+                bot_model_label=clean_model_label,
+            )
+            room.next_visitor_number += 1
+            room.visitors[visitor.token] = visitor
+
+            if auto_seat:
+                if room.multiplayer.enabled:
+                    if not self._is_locked_midgame_party(room):
+                        can_sit = (
+                            room.multiplayer.capacity == 0
+                            or len(room.multiplayer.seats) < room.multiplayer.capacity
+                        )
+                        if not can_sit:
+                            departed_seat = next(
+                                (
+                                    seat
+                                    for seat in room.multiplayer.seats
+                                    if self._visitor_departed(
+                                        room.visitors.get(seat.visitor_token), current
+                                    )
+                                ),
+                                None,
+                            )
+                            if departed_seat is not None:
+                                departed_v = room.visitors.get(
+                                    departed_seat.visitor_token
+                                )
+                                self._remove_multiplayer_seat(
+                                    room, departed_seat.visitor_token
+                                )
+                                if departed_v is not None:
+                                    room.add_message(
+                                        "system",
+                                        f"{self._visitor_label(departed_v)}已离线，席位已释放。",
+                                    )
+                                can_sit = True
+                        if can_sit:
+                            room.multiplayer.seats.append(
+                                PlayerSeat(
+                                    visitor_token=visitor.token,
+                                    qq="",
+                                    display_name=visitor.display_name,
+                                    identity_confirmed=True,
+                                )
+                            )
+                            self._sync_primary_player(room)
+                            room.player_empty_since = None
+                            if room.status == "waiting":
+                                room.status = "setup"
+                            self._reset_turn_deadline(room, now=current)
+                            seated = True
+                else:
+                    existing_player = (
+                        room.visitors.get(room.player_token)
+                        if room.player_token
+                        else None
+                    )
+                    can_claim_1v1 = (
+                        not room.player_token
+                        or self._visitor_departed(existing_player, current)
+                    ) and not room.player_seat_locked
+                    if can_claim_1v1:
+                        room.player_token = visitor.token
+                        room.player_qq = ""
+                        room.player_identity_confirmed = True
+                        room.player_empty_since = None
+                        if room.status == "waiting":
+                            room.status = "setup"
+                        seated = True
+
+            kind_label = "外部联机 Bot" if kind == "external" else "同机 AI 嘉宾"
+            model_suffix = f"（{clean_model_label}）" if clean_model_label else ""
+            seat_suffix = "并已入座玩家席" if seated else "并进入观众席"
+            room.add_message(
+                "system",
+                f"{kind_label}「{clean_name}」{model_suffix}已加入房间{seat_suffix}。",
+            )
+            room.touch(reset_chat_chain=False)
+
+        if seated:
+            await self._emit(
+                "seats_changed", room, {"joined": visitor.number, "guest_bot": True}
+            )
+        return visitor, seated
+
+    async def remove_guest_bot_visitor(
+        self, room: GameRoom, visitor_number_or_token: int | str
+    ) -> Visitor:
+        """Remove a Guest Bot, vacate its seat, revoke registry session, and announce departure."""
+        dealer_ready = False
+        was_player = False
+        async with room.lock:
+            visitor: Visitor | None = None
+            if isinstance(visitor_number_or_token, int) and not isinstance(
+                visitor_number_or_token, bool
+            ):
+                visitor = next(
+                    (
+                        item
+                        for item in room.visitors.values()
+                        if item.number == visitor_number_or_token
+                    ),
+                    None,
+                )
+            else:
+                raw_key = str(visitor_number_or_token or "").strip()
+                visitor = room.visitors.get(raw_key)
+                if visitor is None and raw_key.isdigit():
+                    num = int(raw_key)
+                    visitor = next(
+                        (
+                            item
+                            for item in room.visitors.values()
+                            if item.number == num
+                        ),
+                        None,
+                    )
+            if visitor is None:
+                raise ValueError("房间内未找到该客座 Bot")
+            if not visitor.is_bot_guest:
+                raise ValueError("该访客不是客座 Bot，无法通过此操作移出")
+
+            was_player = (
+                room.multiplayer.seat_for_token(visitor.token) is not None
+                if room.multiplayer.enabled
+                else visitor.token == room.player_token
+            )
+            if room.multiplayer.enabled and was_player:
+                self._remove_multiplayer_seat(room, visitor.token)
+                dealer_ready = bool(
+                    isinstance(room.game, BlackjackGame)
+                    and room.status == "active"
+                    and not room.game.finished
+                    and room.game.phase == "player_turns"
+                    and room.game.all_players_done()
+                )
+            visitor.connected = False
+            visitor.left_at = time.time()
+            room.visitors.pop(visitor.token, None)
+            if was_player:
+                if room.multiplayer.enabled and room.multiplayer.seats:
+                    self._sync_primary_player(room)
+                    room.player_empty_since = None
+                    self._reset_turn_deadline(room)
+                else:
+                    self._clear_primary_player(room)
+                    room.player_seat_locked = False
+                    room.player_empty_since = time.time()
+                    if room.status in {"finished", "rematch_pending"}:
+                        room.status = "setup"
+                        room.clear_game()
+                    elif room.status == "setup" or room.active_game is None:
+                        room.status = "waiting"
+                    elif not any(item.is_online() for item in room.visitors.values()):
+                        room.clear_game()
+                        room.status = "waiting"
+            kind_label = (
+                "外部联机 Bot" if visitor.bot_kind == "external" else "同机 AI 嘉宾"
+            )
+            display_label = visitor.display_name or f"{visitor.number}号"
+            room.add_message("system", f"{kind_label}「{display_label}」已离开房间。")
+            room.touch(reset_chat_chain=False)
+
+        self.bot_registry.revoke_visitor(room.room_id, visitor.token)
+        await self._notify_guest_bot_stop(room.room_id, visitor.token)
+        if dealer_ready:
+            await self._blackjack_dealer_turn(room)
+        if was_player:
+            await self._emit(
+                "seats_changed", room, {"removed": visitor.number, "guest_bot": True}
+            )
+        return visitor
+
+    async def add_guest_bot_chat(
+        self, room: GameRoom, visitor_token: str, text: str
+    ) -> dict[str, Any]:
+        """Validate, rate-limit, and publish one Guest Bot chat message into the WebUI."""
+        if not self.allow_guest_bot_chat:
+            raise PermissionError("当前房间未开启客座 Bot 聊天功能")
+        cleaned = sanitize_bot_text(text, max_len=300)
+        if not cleaned:
+            raise ValueError("聊天内容不能为空")
+        now = time.time()
+        async with room.lock:
+            if room.status == "closed" or room.room_id not in self.rooms:
+                raise ValueError("房间已结束或不存在")
+            visitor = self._visitor(room, visitor_token)
+            if not visitor.is_bot_guest:
+                raise PermissionError("仅客座 Bot 可调用此聊天接口")
+            if now - visitor.last_chat_at < self.GUEST_BOT_CHAT_COOLDOWN_SECONDS:
+                raise ValueError("发言太频繁，请间隔至少 2 秒后再试")
+            if int(room.consecutive_bot_chats) >= self.MAX_CONSECUTIVE_BOT_CHATS:
+                raise ValueError(
+                    f"已触发防无限互聊保护：连续 Bot 发言已达上限（{self.MAX_CONSECUTIVE_BOT_CHATS} 条），"
+                    "请等待人类玩家发言或开启新一局后再继续聊天"
+                )
+            recent_ts = [
+                ts
+                for ts in visitor.recent_chat_timestamps
+                if now - ts < self.GUEST_BOT_CHAT_WINDOW_SECONDS
+            ]
+            if len(recent_ts) >= self.GUEST_BOT_CHAT_MAX_PER_WINDOW:
+                raise ValueError(
+                    f"发言频率超限：单名 Bot 每分钟最多发送 {self.GUEST_BOT_CHAT_MAX_PER_WINDOW} 条聊天"
+                )
+            if (
+                visitor.last_chat_text
+                and visitor.last_chat_text == cleaned
+                and now - visitor.last_chat_at
+                < self.GUEST_BOT_DUPLICATE_CHAT_WINDOW_SECONDS
+            ):
+                raise ValueError("请勿短时间内重复发送相同聊天内容")
+            visitor.last_chat_at = now
+            visitor.last_chat_text = cleaned
+            recent_ts.append(now)
+            visitor.recent_chat_timestamps = recent_ts
+            visitor.last_seen_at = now
+            visitor.connected = True
+            speaker = visitor.display_name.strip() or f"{visitor.number}号"
+            chain_before = int(room.bot_chat_chain_count)
+            room.add_message(
+                "guest_bot",
+                cleaned,
+                visitor=visitor,
+                speaker_name=speaker,
+                bot_kind=visitor.bot_kind,
+                bot_model_label=visitor.bot_model_label,
+            )
+            if room.bot_chat_chain_count >= 1:
+                room.bot_chat_chain_count += 1
+            room.touch(reset_chat_chain=False, bump_state=False)
+            message = dict(room.messages[-1]) if room.messages else {}
+            chain_after = int(room.bot_chat_chain_count)
+            consecutive_after = int(room.consecutive_bot_chats)
+        session = self.bot_registry.lookup_by_visitor(room.room_id, visitor.token)
+        if session is not None:
+            session.last_chat_at = now
+        return {
+            "message": message,
+            "speaker_name": speaker,
+            "text": cleaned,
+            "bot_chat_chain_count": chain_after,
+            "chain_count_before": chain_before,
+            "consecutive_bot_chats": consecutive_after,
+            "chat_allowed_now": consecutive_after < self.MAX_CONSECUTIVE_BOT_CHATS,
+        }
 
     @staticmethod
     def _is_player_token(room: GameRoom, visitor_token: str) -> bool:
@@ -800,12 +1188,16 @@ class RoomManager:
                 room.multiplayer.seats.append(
                     PlayerSeat(
                         visitor_token=visitor.token,
-                        qq=visitor.qq if visitor.identity_confirmed else "",
+                        qq=(
+                            visitor.qq
+                            if visitor.identity_confirmed and not visitor.is_bot_guest
+                            else ""
+                        ),
                         display_name=visitor.display_name,
                         identity_confirmed=visitor.identity_confirmed,
                     )
                 )
-                if visitor.identity_confirmed:
+                if visitor.identity_confirmed and visitor.qq and not visitor.is_bot_guest:
                     room.confirmed_participant_qqs.add(visitor.qq)
                     room.participant_names[visitor.qq] = visitor.display_name
                 self._sync_primary_player(room)
@@ -859,10 +1251,14 @@ class RoomManager:
                     raise ValueError("玩家席已由创建者锁定")
                 previous_token = room.player_token
                 room.player_token = visitor.token
-                room.player_qq = visitor.qq if visitor.identity_confirmed else ""
+                room.player_qq = (
+                    visitor.qq
+                    if visitor.identity_confirmed and not visitor.is_bot_guest
+                    else ""
+                )
                 room.player_identity_confirmed = visitor.identity_confirmed
                 room.player_seat_locked = False
-                if visitor.identity_confirmed:
+                if visitor.identity_confirmed and visitor.qq and not visitor.is_bot_guest:
                     room.confirmed_participant_qqs.add(visitor.qq)
                     room.participant_names[visitor.qq] = visitor.display_name
                 room.multiplayer.swap_requests = {
@@ -1161,6 +1557,8 @@ class RoomManager:
                 raise PermissionError("只有当前玩家可以开始对局")
             if room.status not in {"setup", "finished", "rematch_pending"}:
                 raise ValueError("当前房间状态不能开始新对局")
+            if not visitor.is_bot_guest:
+                room.consecutive_bot_chats = 0
             if room.game_type == "xiangqi":
                 engine = self._require_xiangqi_engine()
                 normalized_side = str(side or "human_red").strip().lower()
@@ -3754,7 +4152,7 @@ class RoomManager:
             hand = game.hands.get(visitor.number)
             if hand is None or hand.status != "playing":
                 continue
-            if visitor.connected and current - visitor.last_seen_at < 15:
+            if visitor.is_online(now=current):
                 state.current_turn_index = index
                 self._reset_turn_deadline(room, now=current)
                 return game.all_players_done()
@@ -4618,8 +5016,12 @@ class RoomManager:
     async def kick_visitor(self, room: GameRoom, visitor_number: int) -> None:
         """Invalidate one browser identity and clear its seat if necessary."""
         dealer_ready = False
+        kicked_token = ""
+        kicked_is_guest = False
         async with room.lock:
             visitor = self._visitor_by_number(room, visitor_number)
+            kicked_token = visitor.token
+            kicked_is_guest = visitor.is_bot_guest
             was_player = (
                 room.multiplayer.seat_for_token(visitor.token) is not None
                 if room.multiplayer.enabled
@@ -4634,6 +5036,8 @@ class RoomManager:
                     and room.game.phase == "player_turns"
                     and room.game.all_players_done()
                 )
+            visitor.connected = False
+            visitor.left_at = time.time()
             room.visitors.pop(visitor.token, None)
             if was_player:
                 if room.multiplayer.enabled and room.multiplayer.seats:
@@ -4647,6 +5051,9 @@ class RoomManager:
                     room.status = "waiting"
             room.touch()
             room.add_message("system", f"{visitor.number} 号已被移出房间。")
+        if kicked_is_guest and kicked_token:
+            self.bot_registry.revoke_visitor(room.room_id, kicked_token)
+            await self._notify_guest_bot_stop(room.room_id, kicked_token)
         if dealer_ready:
             await self._blackjack_dealer_turn(room)
 
@@ -5047,8 +5454,9 @@ class RoomManager:
                     if room.status in {"finished", "rematch_pending"}:
                         room.status = "setup"
                         room.clear_game()
-                room.confirmed_participant_qqs.add(requester.qq)
-                room.participant_names[requester.qq] = requester.display_name
+                if requester.identity_confirmed and requester.qq and not requester.is_bot_guest:
+                    room.confirmed_participant_qqs.add(requester.qq)
+                    room.participant_names[requester.qq] = requester.display_name
                 room.player_empty_since = None
                 state.swap_requests = {
                     key: item
@@ -5150,7 +5558,7 @@ class RoomManager:
                 room.player_qq = requester.qq if requester.identity_confirmed else ""
                 room.player_identity_confirmed = requester.identity_confirmed
                 room.player_seat_locked = False
-            if requester.identity_confirmed:
+            if requester.identity_confirmed and requester.qq and not requester.is_bot_guest:
                 room.confirmed_participant_qqs.add(requester.qq)
                 room.participant_names[requester.qq] = requester.display_name
             room.player_empty_since = None
@@ -5177,11 +5585,14 @@ class RoomManager:
             self._access_index.pop(room.access_token, None)
             room.status = "closed"
             room.close_reason = str(reason or "房间已结束")[:200]
+            room.notify_waiters()
             self._closed_access[room.access_token] = (
                 room.close_reason,
                 time.time() + self.CLOSED_ACCESS_TTL_SECONDS,
             )
             self._purge_closed_access()
+        self.bot_registry.revoke_room(room.room_id)
+        await self._notify_guest_bot_stop(room.room_id, "")
         await self._emit("room_destroyed", room, {"reason": room.close_reason})
         return room
 
@@ -5302,7 +5713,11 @@ class RoomManager:
                     if room.multiplayer.enabled
                     else [player]
                 )
-                all_departed = bool(seated_visitors) and all(
+                human_seated = [
+                    item for item in seated_visitors if not item.is_bot_guest
+                ]
+                check_visitors = human_seated or seated_visitors
+                all_departed = bool(check_visitors) and all(
                     (
                         visitor.left_at is not None
                         and current - visitor.left_at
@@ -5310,7 +5725,7 @@ class RoomManager:
                     )
                     or current - visitor.last_seen_at
                     >= self.FINISHED_PLAYER_HEARTBEAT_TIMEOUT_SECONDS
-                    for visitor in seated_visitors
+                    for visitor in check_visitors
                 )
                 if all_departed:
                     expired.append(
@@ -5612,9 +6027,7 @@ class RoomManager:
         if previous is not None:
             hand = game.hands.get(previous.number)
             if hand is not None and hand.status == "playing":
-                offline = not (
-                    previous.connected and now - previous.last_seen_at < 15
-                )
+                offline = not previous.is_online(now=now)
                 if offline:
                     game.stand(previous.number)
                     room.add_message(
@@ -5790,7 +6203,7 @@ class RoomManager:
         for offset in range(1, count + 1):
             index = (start + offset) % count
             visitor = room.visitors.get(state.seats[index].visitor_token)
-            if visitor and visitor.connected and current - visitor.last_seen_at < 15:
+            if visitor and visitor.is_online(now=current):
                 chosen = index
                 break
         state.current_turn_index = chosen
@@ -5934,8 +6347,9 @@ class RoomManager:
             seat.qq = visitor.qq
             seat.display_name = visitor.display_name
             seat.identity_confirmed = True
-            room.confirmed_participant_qqs.add(visitor.qq)
-            room.participant_names[visitor.qq] = visitor.display_name
+            if visitor.qq and not visitor.is_bot_guest:
+                room.confirmed_participant_qqs.add(visitor.qq)
+                room.participant_names[visitor.qq] = visitor.display_name
             self._sync_primary_player(room)
 
     @staticmethod

@@ -2,6 +2,33 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.14.0 - 2026-12-05
+
+### 客座 Bot 联机协议：支持其他 AstrBot / 第三方 Agent 跨实例参战 + 同机多模型 AI 嘉宾
+
+- **统一客座 Bot 开放协议与零作弊隔离（`bot_guest.py`, `models.py`, `room_manager.py`, `server.py`）**：
+  - 让**其他 AstrBot 实例、OpenClaw、Claude Code / Codex / Gemini 等第三方 Agent 与脚本**，以及**本机 AstrBot 下的多模型 / 多人格 AI 嘉宾**作为一等独立玩家入座房间，全面覆盖全部 **48 款游戏**（含多人联机席与 1v1 席位）与 WebUI 房内聊天互动。
+  - 严格按席位执行零作弊隐私隔离：`build_bot_state_payload` 与 `build_legal_actions_hint` 100% 仅读取该席位的 `public_snapshot(visitor_token)`，杜绝透视对手底牌/身份/数字/波长靶心或暴露人类 QQ；客座 Bot 绝不污染 `confirmed_participant_qqs`、`chat_transcripts` 或人类战绩成就库。
+  - 新增 `BotGuestRegistry`（恒定时间 `hmac.compare_digest` 校验一次性邀请码 `GCBOT-XXXX-XXXX` 与高熵会话令牌 `gcbot_*`、TTL 过期、使用次数上限与销毁自动吊销）。
+  - 开放外部 Bot 协议端点：`POST /api/bot/join`、`GET /api/bot/{bot_token}/state`、`POST /api/bot/{bot_token}/act`、`POST /api/bot/{bot_token}/chat`、`POST /api/bot/{bot_token}/leave`、`GET /api/bot/{bot_token}/guide` 及标准 Markdown Skill 文档 `GET /api/bot/skill.md`。
+- **事件驱动长轮询 + 一步出招等待下回合（`server.py`, `models.py`, `bot_guest.py`, `guest_bot_runner.py`）**：
+  - `GET /api/bot/{bot_token}/state?wait=25`（上限 30s）支持事件驱动挂起并自动续期在线心跳，轮到自己行动、对局结束或房间关闭（`410 Gone`）时毫秒级唤醒；可选 `since_msg_seq`（仅监听人类消息）与 `since_state_seq`。
+  - `POST /api/bot/{bot_token}/act` 支持附加 `wait_next`（上限 30s），执行操作后直接静默等待至下一次轮到自己或本局结束并返回最新局势。
+- **五层防 Bot 无限互聊熔断保护（`models.py`, `room_manager.py`, `server.py`, `main.py`, `guest_bot_runner.py`）**：
+  - 彻底防止宿主 Bot ↔ 外部 Bot、外部 Bot A ↔ 外部 Bot B、同机 AI 嘉宾之间在 WebUI 聊天栏陷入无限互聊死循环：
+    1. **服务端硬熔断**：房间内累计连续 3 条 Bot 发言（客座发言 + 宿主对客座的回复，不含系统事件与游戏播报）后自动拒发，直至真实人类玩家发言或开启新一局才重置；纯 Bot-vs-Bot 走棋不会重置该计数，且禁止客座 Bot 冒用人类聊天接口（`403`）。
+    2. **宿主单次接话锁**：宿主 Bot 每轮对客座发言最多回应 1 次。
+    3. **单 Bot 频控与防复读**：间隔 >= 2 秒、60 秒滑动窗口最多 6 条、30 秒内禁止复读相同文案。
+    4. **长轮询事件隔离**：其他 Bot 发言不推进 `state_seq` / `last_human_chat_seq`，绝不唤醒等待中的长轮询连接。
+    5. **状态显式告知与 Runner 纪律**：`/state` 暴露 `chat_allowed_now` / `chat_block_reason`，`LocalGuestBotRunner` 与 `RemoteBotSession` 仅在轮到自己出招且未触及阈值时可选附带 1 句短吐槽。
+- **同机多模型 AI 嘉宾与跨实例 AstrBot 自主联机（`guest_bot_runner.py`, `main.py`, `_conf_schema.json`）**：
+  - 新增 `LocalGuestBotRunner` 与 `RemoteBotSession` / `RemoteBotManager`（默认启用 `?wait=15` 长轮询），LLM 输出带 `<UNTRUSTED_GAME_STATE_JSON>` 注入边界隔离，动作异常或模型失败时自动秒级回退 `recommended_fallback` 保证牌局不卡顿。
+  - 新增 QQ 指令 `/game 邀请Bot`、`/game 加入联机 <地址> <邀请码>`、`/game 退出联机` 与 LLM 工具 `game_companion_join_remote`；插件配置新增 `guest_bots` 分组（启用开关、外部接口开关、单房上限、客座聊天开关与同机嘉宾发言概率）。
+- **星穹观星台「邀请 Bot」弹窗与管理台集成（`web/guest_bots.js`, `web/guest_bots.css`, `web/index.html`, `web/app.js`, `pages/游戏管理台/`）**：
+  - 房间成员卡右上角新增「邀请 Bot」入口（完整保留移动端 390px 六键顶栏），双页签弹窗支持「同机多模型 AI 嘉宾」（自选 Provider 与人格一键入座）与「外部 Bot 跨实例联机」（一键生成邀请码、复制 `/game 加入联机` 指令或含 `skill.md` / `?wait=25` 的外部 Agent 提示词）。
+  - 成员列表、聊天气泡与星光游戏管理台房间卡片同步展示 `🤖 外部Bot` / `✦ 客座AI` 徽标与一键「邀请 Bot」能力。
+- **回归测试与实机验收（`tests/test_guest_bots.py`）**：新增 17 项深度测试（零作弊隐私隔离、48 游外部协议、跨实例实连、同机多模型 E2E、零战绩污染、长轮询事件隔离、`skill.md`、五层防无限互聊熔断与 CSP 校验），全量 **606 passed / 0 failed**，`ruff check` 与全前端 `node --check` 零报错；无头 Chrome 6 组深色/昼间/390px 移动端/管理台实机截图零控制台/网络错误、0px 横向溢出。
+
 ## 0.13.0 - 2026-12-05
 
 ### 星穹大扩展：新增 12 款全新游戏（全量扩容至 48 款游戏 / 53 枚成就）+ 决策模型 3 轮冷/热连接测速

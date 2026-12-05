@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="../../assets/v10.css" />
   <link rel="stylesheet" href="../../assets/v13_a.css" />
   <link rel="stylesheet" href="../../assets/v13_b.css" />
+  <link rel="stylesheet" href="../../assets/guest_bots.css" />
   <link rel="stylesheet" href="../../assets/starlight.css" />
 </head>
 <body data-sky-act="3">
@@ -3244,7 +3245,10 @@
                   <span class="label">房间成员</span>
                   <strong id="peopleCount">0 人</strong>
                 </div>
-                <span class="panel-icon-badge"><i data-lucide="users"></i></span>
+                <div class="gb-roster-meta">
+                  <button id="inviteBotBtn" class="gb-invite-trigger" type="button" title="邀请同机多模型 AI 或外部 Bot 加入房间" hidden><i data-lucide="bot"></i><span>邀请 Bot</span></button>
+                  <span class="panel-icon-badge"><i data-lucide="users"></i></span>
+                </div>
               </div>
               <div id="peopleList" class="people-list"></div>
             </section>
@@ -3517,6 +3521,7 @@
   <script src="../../assets/games_v10.js"></script>
   <script src="../../assets/games_v13_a.js"></script>
   <script src="../../assets/games_v13_b.js"></script>
+  <script src="../../assets/guest_bots.js"></script>
   <script src="../../assets/features_v4.js"></script>
   <script src="../../assets/starlight_sky.js"></script>
   <script src="../../assets/app.js"></script>

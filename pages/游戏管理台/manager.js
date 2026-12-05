@@ -839,6 +839,8 @@
         String(v.number || ""),
         v.display_name || "",
         v.player_qq || "",
+        v.bot_model_label || "",
+        v.is_bot_guest ? (v.bot_kind === "external" ? "外部bot" : "客座ai") : "",
       ]),
     ].filter(Boolean).join(" ").toLowerCase();
     return haystack.includes(query);
@@ -875,6 +877,7 @@
       visitor.online ? "online" : "",
       visitor.is_player ? "player" : "",
       visitor.is_current_player ? "current" : "",
+      visitor.is_bot_guest ? "guest-bot" : "",
     ].filter(Boolean).join(" ");
 
     const dot = document.createElement("span");
@@ -886,6 +889,23 @@
       ? `${visitor.display_name}（${visitor.number}号）`
       : `${visitor.number}号`;
     chip.appendChild(createText("span", visitorLabel, "visitor-name"));
+
+    if (visitor.is_bot_guest) {
+      const isExternal = String(visitor.bot_kind || "").trim().toLowerCase() === "external";
+      const guestBadge = createText(
+        "span",
+        isExternal ? "🤖 外部Bot" : "✦ 客座AI",
+        `visitor-role-tag gb-badge ${isExternal ? "is-external" : "is-local"}`,
+      );
+      const modelLabel = String(visitor.bot_model_label || "").trim();
+      guestBadge.title = isExternal
+        ? (modelLabel ? `外部联机 Bot · ${modelLabel}` : "外部跨实例联机 Bot")
+        : (modelLabel ? `同机多模型 AI · ${modelLabel}` : "同机多模型 AI 嘉宾");
+      chip.appendChild(guestBadge);
+      if (modelLabel) {
+        chip.appendChild(createText("span", modelLabel, "visitor-qq"));
+      }
+    }
 
     if (visitor.player_qq) {
       chip.appendChild(createText("span", `QQ ${visitor.player_qq}`, "visitor-qq"));
@@ -902,7 +922,7 @@
     const tools = document.createElement("span");
     tools.className = "visitor-tools";
 
-    if (!visitor.is_player || !visitor.player_qq) {
+    if (!visitor.is_bot_guest && (!visitor.is_player || !visitor.player_qq)) {
       const assignBtn = document.createElement("button");
       assignBtn.type = "button";
       assignBtn.className = "visitor-kick is-assign";
@@ -1193,6 +1213,17 @@
     assign.disabled = !visitors.length;
     assign.addEventListener("click", () => openAssign(room));
     actionList.appendChild(assign);
+
+    if (room.status !== "closed" && room.guest_bots_enabled !== false) {
+      const inviteBotBtn = document.createElement("button");
+      inviteBotBtn.type = "button";
+      inviteBotBtn.className = "row-button is-accent";
+      inviteBotBtn.title = "生成外部 Bot 跨实例联机邀请码并复制指令";
+      inviteBotBtn.setAttribute("aria-label", `邀请 Bot 加入房间 ${room.room_id}`);
+      inviteBotBtn.innerHTML = '<i data-lucide="bot"></i><span>邀请 Bot</span>';
+      inviteBotBtn.addEventListener("click", () => inviteGuestBotForRoom(room, inviteBotBtn));
+      actionList.appendChild(inviteBotBtn);
+    }
 
     if (room.status === "active") {
       actionList.appendChild(actionButton("pause", "暂停", "pause", room));
@@ -1702,6 +1733,86 @@
       showToast(error?.message || "安排失败", "error");
     } finally {
       submitBtn.disabled = false;
+    }
+  }
+
+  async function copyQuietly(text) {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fall through to execCommand fallback below.
+    }
+    try {
+      const helper = document.createElement("textarea");
+      helper.value = text;
+      helper.setAttribute("readonly", "");
+      helper.className = "sr-only";
+      document.body.appendChild(helper);
+      helper.focus();
+      helper.select();
+      const copied = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
+      document.body.removeChild(helper);
+      return Boolean(copied);
+    } catch {
+      return false;
+    }
+  }
+
+  async function inviteGuestBotForRoom(room, button) {
+    if (!room?.room_id) return;
+    if (button) button.disabled = true;
+    try {
+      const result = await endpoint("POST", "room/action", {
+        room_id: room.room_id,
+        action: "bot_invite",
+      });
+      const invite = (result && typeof result.invite === "object" && result.invite)
+        ? result.invite
+        : (result || {});
+      const inviteCode = String(invite.invite_code || invite.code || "").trim();
+      const baseUrl = String(
+        invite.base_url
+        || (invite.join_url ? String(invite.join_url).replace(/\/api\/bot\/join\/?$/i, "") : "")
+        || serverInfo.public_base_url
+        || serverInfo.external_base_url
+        || tunnel.url
+        || "",
+      ).trim().replace(/\/+$/, "");
+      const astrbotCommand = String(
+        invite.astrbot_command
+        || (inviteCode
+          ? (baseUrl ? `/game 加入联机 ${baseUrl} ${inviteCode}` : `/game 加入联机 ${inviteCode}`)
+          : ""),
+      ).trim();
+      const copyPayload = astrbotCommand || inviteCode;
+      if (!copyPayload) {
+        showToast("已触发 Bot 邀请，但未返回有效邀请码", "error");
+        return;
+      }
+      const copied = await copyQuietly(copyPayload);
+      if (copied) {
+        showToast(
+          inviteCode
+            ? `已生成 Bot 邀请码 ${inviteCode}，联机指令已复制`
+            : "已生成 Bot 联机指令并复制到剪贴板",
+          "success",
+        );
+      } else {
+        showToast(
+          inviteCode
+            ? `已生成 Bot 邀请码 ${inviteCode}（请手动复制：${copyPayload}）`
+            : `已生成 Bot 联机指令：${copyPayload}`,
+          "info",
+        );
+      }
+    } catch (error) {
+      showToast(error?.message || "生成 Bot 邀请码失败", "error");
+    } finally {
+      if (button) button.disabled = false;
     }
   }
 

@@ -1,7 +1,7 @@
 name: astrbot_plugin_game_companion
 display_name: 星光游戏伴侣
 author: StarfallMark
-version: 0.13.0
+version: 0.14.0
 description: 让 Bot 与用户通过安全的可视化房间自然地一起玩游戏，并延续现有陪伴人格与长期记忆。
 desc: 支持斗地主、星穹麻将、国际象棋、迷你围棋、昆虫棋、璀璨宝石、星穹密信、达芬奇密码、超新星炸弹猫、星盘波长、迷你搜证推理、星穹2048、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、星曜德州扑克等共 48 款游戏。
 repo: https://github.com/StarfallMark/astrbot_plugin_game_companion

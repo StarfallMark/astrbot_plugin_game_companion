@@ -192,7 +192,7 @@ async def _get_state(
 def test_v10_registry_aliases_tool_doc_admin_console_and_strict_csp(
     tmp_path: Path,
 ) -> None:
-    assert PLUGIN_VERSION == "0.13.0"
+    assert PLUGIN_VERSION == "0.14.0"
     assert PARTY_V10_GAMES == (
         "werewolf",
         "avalon",

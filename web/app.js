@@ -117,6 +117,7 @@
   let v10Games = null;
   let v13GamesA = null;
   let v13GamesB = null;
+  let guestBots = null;
   let v4Features = null;
 
   let visitorToken = accessToken
@@ -2598,6 +2599,13 @@
 
     renderSeat();
     renderPeople();
+    guestBots?.syncRoom?.(room);
+    const inviteBotBtn = document.getElementById("inviteBotBtn");
+    if (inviteBotBtn) {
+      const canInviteBots = Boolean(room && room.status !== "closed" && room.guest_bots_enabled !== false);
+      inviteBotBtn.hidden = !canInviteBots;
+      if (!canInviteBots) guestBots?.closeDialog?.();
+    }
     renderMessages();
     renderTurtleSoup();
     renderPigDice();
@@ -2819,6 +2827,23 @@
     }
   }
 
+  function createGuestBotBadge(entry) {
+    if (!entry) return null;
+    const fromModule = guestBots?.renderGuestBadge?.(entry);
+    if (fromModule) return fromModule;
+    const kind = String(entry.bot_kind || "").trim().toLowerCase();
+    const isExternal = kind === "external";
+    const badge = document.createElement("span");
+    badge.className = `gb-badge ${isExternal ? "is-external" : "is-local"}`;
+    badge.textContent = isExternal ? "🤖 外部Bot" : "✦ 客座AI";
+    const modelLabel = String(entry.bot_model_label || "").trim();
+    badge.title = isExternal
+      ? (modelLabel ? `外部联机 Bot · ${modelLabel}` : "外部跨实例联机 Bot")
+      : (modelLabel ? `同机多模型 AI · ${modelLabel}` : "同机多模型 AI 嘉宾");
+    badge.setAttribute("data-bot-kind", isExternal ? "external" : "local_guest");
+    return badge;
+  }
+
   function renderPeople() {
     const visitors = Array.isArray(room.visitors) ? room.visitors : [];
     document.getElementById("peopleCount").textContent = `${visitors.length} 人`;
@@ -2849,11 +2874,15 @@
     visitors.forEach((visitor) => {
       const chip = document.createElement("span");
       const isOfflinePlayer = visitor.is_player && !visitor.online;
-      chip.className = `person-chip ${visitor.online ? "online" : "offline"} ${visitor.is_player ? "player" : ""} ${visitor.is_current_player ? "current-turn" : ""}`;
+      chip.className = `person-chip ${visitor.online ? "online" : "offline"} ${visitor.is_player ? "player" : ""} ${visitor.is_current_player ? "current-turn" : ""} ${visitor.is_bot_guest ? "guest-bot" : ""}`.trim();
       const label = visitor.display_name ? `${visitor.display_name}（${visitor.number}号）` : `${visitor.number}号`;
       const mainText = document.createElement("span");
       mainText.textContent = `${label}${visitor.is_player ? " · 玩家" : ""}`;
       chip.appendChild(mainText);
+      if (visitor.is_bot_guest) {
+        const guestBadge = createGuestBotBadge(visitor);
+        if (guestBadge) chip.appendChild(guestBadge);
+      }
       if (isOfflinePlayer) {
         const offTag = document.createElement("span");
         offTag.className = "person-offline-tag";
@@ -2969,7 +2998,7 @@
   function renderMessages() {
     const messages = Array.isArray(room.messages) ? room.messages.slice(-60) : [];
     const bName = botDisplayName();
-    const key = `${bName}\n` + messages.map((m) => `${m.id || ""}|${m.role}|${m.sender_name || ""}|${m.message_type}|${m.content}`).join("\n");
+    const key = `${bName}\n` + messages.map((m) => `${m.id || ""}|${m.role}|${m.speaker_name || ""}|${m.sender_name || ""}|${m.bot_kind || ""}|${m.bot_model_label || ""}|${m.message_type}|${m.content}`).join("\n");
     if (key === lastMessagesKey) return;
     lastMessagesKey = key;
 
@@ -2993,6 +3022,22 @@
         if (role === "bot") {
           const botSender = String(message.sender_name || "").trim();
           meta.textContent = botSender || bName;
+        } else if (role === "guest_bot") {
+          const speaker = String(message.speaker_name || message.sender_name || "").trim()
+            || (message.sender_number ? `客座 Bot（${message.sender_number}号）` : "客座 Bot");
+          const speakerNode = document.createElement("span");
+          speakerNode.className = "gb-speaker-name";
+          speakerNode.textContent = speaker;
+          meta.appendChild(speakerNode);
+          const guestBadge = createGuestBotBadge(message);
+          if (guestBadge) meta.appendChild(guestBadge);
+          const modelLabel = String(message.bot_model_label || "").trim();
+          if (modelLabel) {
+            const modelPill = document.createElement("span");
+            modelPill.className = "gb-model-tag guide-tag";
+            modelPill.textContent = modelLabel;
+            meta.appendChild(modelPill);
+          }
         } else {
           const sender = String(message.sender_name || "匿名观众");
           meta.textContent = message.sender_number
@@ -6618,6 +6663,7 @@
   v10Games = window.GameCompanionV10?.createModule?.(v4Host) || null;
   v13GamesA = window.GameCompanionV13A?.createModule?.(v4Host) || null;
   v13GamesB = window.GameCompanionV13B?.createModule?.(v4Host) || null;
+  guestBots = window.GameCompanionGuestBots?.createModule?.(v4Host) || null;
   v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 
   applyTheme(currentTheme, false);

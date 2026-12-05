@@ -32,7 +32,13 @@ def test_module_counts_and_time_clamping(
     assert BombDefusalGame(time_limit_seconds=9999).time_limit_seconds == 600
 
 
-def test_privacy_snapshot_never_exposes_module_solutions_while_armed() -> None:
+def test_privacy_snapshot_never_exposes_module_solutions_while_armed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "astrbot_plugin_game_companion.bomb_defusal.time.time",
+        lambda: 1_700_000_000.0,
+    )
     game = BombDefusalGame(difficulty="normal")
     snap = game.snapshot(viewer_is_player=True)
     spec_snap = game.snapshot(viewer_is_player=False)

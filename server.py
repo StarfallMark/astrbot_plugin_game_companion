@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import mimetypes
 import re
 import time
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -11,7 +14,17 @@ from urllib.parse import urlsplit
 from aiohttp import web
 from astrbot.api import logger
 
-from .models import GameRoom
+from .bot_guest import (
+    BotSessionRecord,
+    build_agent_guide_payload,
+    build_bot_skill_markdown,
+    build_bot_state_payload,
+    build_invite_prompt,
+    dispatch_bot_action,
+    game_label,
+)
+from .guest_bot_runner import LocalGuestBotRunner
+from .models import GameRoom, Visitor
 from .room_manager import V13_ALL_GAMES, V13_DUEL_GAMES, RoomManager
 
 
@@ -37,6 +50,8 @@ class GameRoomServer:
         "v13_b.css",
         "starlight_sky.js",
         "starlight.css",
+        "guest_bots.js",
+        "guest_bots.css",
     }
     TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_-]{24,80}")
     TRUSTED_BROWSER_COOKIE = "game_companion_device"
@@ -49,6 +64,11 @@ class GameRoomServer:
         host: str,
         port: int,
         web_root: Path,
+        providers_fn: Any = None,
+        personas_fn: Any = None,
+        spawn_local_bot_fn: Any = None,
+        stop_local_bot_fn: Any = None,
+        host_reply_guest_chat_fn: Any = None,
     ) -> None:
         self.plugin = plugin
         self.manager = manager
@@ -56,6 +76,12 @@ class GameRoomServer:
         self.requested_port = max(1, min(int(port), 65535))
         self.port = self.requested_port
         self.web_root = Path(web_root)
+        self._providers_fn = providers_fn
+        self._personas_fn = personas_fn
+        self._spawn_local_bot_fn = spawn_local_bot_fn
+        self._stop_local_bot_fn = stop_local_bot_fn
+        self._host_reply_guest_chat_fn = host_reply_guest_chat_fn
+        self._fallback_local_runners: dict[tuple[str, str], LocalGuestBotRunner] = {}
         self._runner: web.AppRunner | None = None
         self._site: web.BaseSite | None = None
 
@@ -298,10 +324,37 @@ class GameRoomServer:
         app.router.add_post("/api/room/{access_token}/rematch", self._rematch)
         app.router.add_post("/api/room/{access_token}/chat", self._chat)
         app.router.add_post("/api/room/{access_token}/leave", self._leave)
+        # Room Guest-Bot management endpoints
+        app.router.add_get(
+            "/api/room/{access_token}/bots/options", self._bots_options
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/bots/invite", self._bots_invite
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/bots/local/add", self._bots_local_add
+        )
+        app.router.add_post(
+            "/api/room/{access_token}/bots/remove", self._bots_remove
+        )
+        # External Bot Open Protocol endpoints
+        app.router.add_get("/api/bot/skill.md", self._ext_bot_skill_md)
+        app.router.add_post("/api/bot/join", self._ext_bot_join)
+        app.router.add_get("/api/bot/{bot_token}/state", self._ext_bot_state)
+        app.router.add_post("/api/bot/{bot_token}/act", self._ext_bot_act)
+        app.router.add_post("/api/bot/{bot_token}/chat", self._ext_bot_chat)
+        app.router.add_post("/api/bot/{bot_token}/leave", self._ext_bot_leave)
+        app.router.add_get("/api/bot/{bot_token}/guide", self._ext_bot_guide)
         return app
 
     async def stop(self) -> None:
         """Stop only the server instance owned by this plugin."""
+        for runner in list(self._fallback_local_runners.values()):
+            try:
+                await runner.astop()
+            except Exception:
+                pass
+        self._fallback_local_runners.clear()
         site, runner = self._site, self._runner
         self._site = None
         self._runner = None
@@ -1404,6 +1457,668 @@ class GameRoomServer:
         await self.manager.leave(room, str(payload.get("visitor_token") or ""))
         return self._response({"left": True})
 
+    # ------------------------------------------------------------------
+    # Guest Bot Management & External Bot Open Protocol Endpoints
+    # ------------------------------------------------------------------
+
+    def _public_base_url_for_request(self, request: web.Request) -> str:
+        for attr in ("public_base_url", "external_base_url"):
+            val = str(getattr(self.plugin, attr, "") or "").strip().rstrip("/")
+            if val:
+                return val
+        qt = getattr(self.plugin, "quick_tunnel", None)
+        if qt is not None:
+            qt_url = str(getattr(qt, "url", "") or "").strip().rstrip("/")
+            if qt_url and getattr(qt, "ready", True):
+                return qt_url
+        scheme = str(request.scheme or "http").lower()
+        host = str(request.host or f"{self.host}:{self.port}").strip()
+        return f"{scheme}://{host}".rstrip("/")
+
+    async def _get_available_providers(self) -> list[dict[str, str]]:
+        fn = self._providers_fn or getattr(
+            self.plugin, "_available_chat_providers", None
+        )
+        if not callable(fn):
+            return []
+        try:
+            raw = fn()
+            if inspect.isawaitable(raw):
+                raw = await raw
+            if not isinstance(raw, list):
+                return []
+            items: list[dict[str, str]] = []
+            for entry in raw:
+                if not isinstance(entry, dict):
+                    continue
+                pid = str(entry.get("id") or "").strip()
+                if not pid:
+                    continue
+                model = str(entry.get("model") or "").strip()
+                label = str(
+                    entry.get("label") or (f"{pid}（{model}）" if model else pid)
+                ).strip()
+                items.append({"id": pid, "label": label, "model": model})
+            return items
+        except Exception as exc:
+            logger.debug("[GameCompanion] 读取可用模型列表失败: %s", exc)
+            return []
+
+    async def _get_available_personas(self) -> list[dict[str, str]]:
+        fn = self._personas_fn or getattr(self.plugin, "_available_personas", None)
+        if not callable(fn):
+            return []
+        try:
+            raw = fn()
+            if inspect.isawaitable(raw):
+                raw = await raw
+            if not isinstance(raw, list):
+                return []
+            items: list[dict[str, str]] = []
+            for entry in raw:
+                if not isinstance(entry, dict):
+                    continue
+                pid = str(entry.get("id") or entry.get("name") or "").strip()
+                if not pid:
+                    continue
+                name = str(entry.get("name") or pid).strip()
+                prompt = str(entry.get("prompt") or "").strip()
+                items.append({"id": pid, "name": name, "prompt": prompt})
+            return items
+        except Exception as exc:
+            logger.debug("[GameCompanion] 读取可用人格列表失败: %s", exc)
+            return []
+
+    async def _require_confirmed_human_visitor(
+        self, room: GameRoom, visitor_token: str
+    ) -> Visitor:
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        if visitor.is_bot_guest:
+            raise PermissionError("客座 Bot 不能管理房间内的其他 Bot")
+        if not visitor.identity_confirmed:
+            raise PermissionError("请先在 QQ 中绑定页面令牌，再邀请或管理客座 Bot")
+        return visitor
+
+    async def _trigger_host_guest_chat_reply(
+        self, room: GameRoom, speaker_name: str, text: str
+    ) -> bool:
+        if int(getattr(room, "bot_chat_chain_count", 0) or 0) >= 1:
+            return False
+        if int(getattr(room, "consecutive_bot_chats", 0) or 0) >= int(
+            self.manager.MAX_CONSECUTIVE_BOT_CHATS
+        ):
+            return False
+        fn = self._host_reply_guest_chat_fn or getattr(
+            self.plugin, "_maybe_host_reply_to_guest_chat", None
+        )
+        if not callable(fn):
+            return False
+        try:
+            result = fn(room, speaker_name, text)
+            if inspect.isawaitable(result):
+                result = await result
+            return bool(result)
+        except Exception as exc:
+            logger.debug("[GameCompanion] 宿主 Bot 回应客座聊天失败: %s", exc)
+            return False
+
+    async def _fallback_post_local_guest_chat(
+        self, room: GameRoom, visitor_token: str, text: str
+    ) -> None:
+        res = await self.manager.add_guest_bot_chat(room, visitor_token, text)
+        if (
+            res.get("chain_count_before", 0) < 1
+            and room.bot_chat_chain_count < 1
+            and int(getattr(room, "consecutive_bot_chats", 0) or 0)
+            < int(self.manager.MAX_CONSECUTIVE_BOT_CHATS)
+        ):
+            await self._trigger_host_guest_chat_reply(
+                room, res["speaker_name"], res["text"]
+            )
+
+    async def _bots_options(self, request: web.Request) -> web.Response:
+        room = self._room(request)
+        visitor_token = str(request.query.get("visitor_token") or "")
+        visitor = await self.manager.heartbeat(room, visitor_token)
+        base_url = self._public_base_url_for_request(request)
+        providers = await self._get_available_providers()
+        personas = await self._get_available_personas()
+        active_invites: list[dict[str, Any]] = []
+        if visitor.identity_confirmed and not visitor.is_bot_guest:
+            for inv in self.manager.bot_registry.list_invites(room.room_id):
+                item = inv.to_public_dict(base_url=base_url)
+                item["invite_code"] = inv.code
+                item["astrbot_command"] = f"/game 加入联机 {base_url} {inv.code}"
+                item["agent_prompt"] = build_invite_prompt(
+                    item["join_url"], inv.code, room.game_type
+                )
+                active_invites.append(item)
+        return self._response(
+            {
+                "enabled": bool(self.manager.guest_bots_enabled),
+                "allow_external_api": bool(self.manager.allow_external_bot_api),
+                "max_guest_bots_per_room": int(self.manager.max_guest_bots_per_room),
+                "available_providers": providers,
+                "available_personas": personas,
+                "guest_bots": self.manager.list_guest_bots(room),
+                "active_invites": active_invites,
+            }
+        )
+
+    async def _bots_invite(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        visitor = await self._require_confirmed_human_visitor(room, visitor_token)
+        if not self.manager.guest_bots_enabled:
+            raise PermissionError("客座 Bot 功能已在插件配置中关闭")
+        if not self.manager.allow_external_bot_api:
+            raise PermissionError("外部 Bot 跨实例联机接口未开启")
+        raw_ttl = payload.get("ttl_seconds", 600)
+        raw_uses = payload.get("max_uses", 1)
+        if isinstance(raw_ttl, bool) or isinstance(raw_uses, bool):
+            raise ValueError("ttl_seconds 和 max_uses 必须是整数")
+        ttl_seconds = int(raw_ttl) if raw_ttl is not None else 600
+        max_uses = int(raw_uses) if raw_uses is not None else 1
+        invite = self.manager.bot_registry.create_invite(
+            room.room_id,
+            ttl_seconds=ttl_seconds,
+            max_uses=max_uses,
+            created_by_token=visitor.token,
+        )
+        base_url = self._public_base_url_for_request(request)
+        join_url = f"{base_url}/api/bot/join"
+        astrbot_command = f"/game 加入联机 {base_url} {invite.code}"
+        agent_prompt = build_invite_prompt(join_url, invite.code, room.game_type)
+        return self._response(
+            {
+                "invite_code": invite.code,
+                "code": invite.code,
+                "base_url": base_url,
+                "join_url": join_url,
+                "skill_url": f"{base_url}/api/bot/skill.md",
+                "expires_in": invite.expires_in(),
+                "max_uses": invite.max_uses,
+                "astrbot_command": astrbot_command,
+                "agent_prompt": agent_prompt,
+            }
+        )
+
+    async def _bots_local_add(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self._require_confirmed_human_visitor(room, visitor_token)
+        if not self.manager.guest_bots_enabled:
+            raise PermissionError("客座 Bot 功能已在插件配置中关闭")
+        name = str(payload.get("name") or "").strip()
+        provider_id = str(payload.get("provider_id") or "").strip()
+        persona = str(payload.get("persona") or "").strip()
+        auto_seat = payload.get("auto_seat", True) is not False
+
+        model_label = ""
+        if provider_id:
+            providers = await self._get_available_providers()
+            matched = next(
+                (item for item in providers if item.get("id") == provider_id), None
+            )
+            if matched is not None:
+                model_label = str(
+                    matched.get("model") or matched.get("label") or provider_id
+                ).strip()
+            else:
+                model_label = provider_id
+
+        spawn_fn = self._spawn_local_bot_fn or getattr(
+            self.plugin, "_spawn_local_guest_bot", None
+        )
+        if callable(spawn_fn):
+            guest_visitor, seated = await spawn_fn(
+                room,
+                name=name,
+                provider_id=provider_id,
+                persona=persona,
+                model_label=model_label,
+                auto_seat=auto_seat,
+            )
+        else:
+            guest_visitor, seated = await self.manager.add_guest_bot_visitor(
+                room,
+                name=name or "星澜",
+                bot_kind="local_guest",
+                provider_id=provider_id,
+                persona=persona,
+                model_label=model_label,
+                auto_seat=auto_seat,
+            )
+            self.manager.bot_registry.register_session(
+                room_id=room.room_id,
+                visitor_token=guest_visitor.token,
+                visitor_number=guest_visitor.number,
+                name=guest_visitor.display_name,
+                bot_kind="local_guest",
+                provider_id=guest_visitor.bot_provider_id,
+                persona=guest_visitor.bot_persona,
+                model_label=guest_visitor.bot_model_label,
+            )
+            runner = LocalGuestBotRunner(
+                manager=self.manager,
+                room_id=room.room_id,
+                visitor_token=guest_visitor.token,
+                name=guest_visitor.display_name,
+                provider_id=guest_visitor.bot_provider_id,
+                persona=guest_visitor.bot_persona,
+                call_llm_fn=None,
+                post_chat_fn=self._fallback_post_local_guest_chat,
+                auto_chat_prob=self.manager.local_guest_auto_chat_probability,
+                allow_guest_chat=self.manager.allow_guest_bot_chat,
+                plugin=self.plugin,
+            )
+            self._fallback_local_runners[(room.room_id, guest_visitor.token)] = runner
+            runner.start()
+
+        return self._response(
+            {
+                "guest_bot": {
+                    "number": guest_visitor.number,
+                    "name": guest_visitor.display_name,
+                    "bot_kind": guest_visitor.bot_kind,
+                    "provider_id": guest_visitor.bot_provider_id,
+                    "bot_model_label": guest_visitor.bot_model_label,
+                    "bot_persona": guest_visitor.bot_persona,
+                    "online": True,
+                    "is_player": seated,
+                },
+                "seated": seated,
+                "guest_bots": self.manager.list_guest_bots(room),
+                "room": self._room_snapshot(room, visitor_token),
+                "message": (
+                    f"已邀请 AI 嘉宾「{guest_visitor.display_name}」"
+                    f"{'入座玩家席' if seated else '进入房间'}！"
+                ),
+            }
+        )
+
+    async def _bots_remove(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self._require_confirmed_human_visitor(room, visitor_token)
+        raw_num = payload.get("visitor_number")
+        if raw_num is None or isinstance(raw_num, bool):
+            raise ValueError("缺少有效的 visitor_number")
+        visitor_number = int(raw_num)
+        removed = await self.manager.remove_guest_bot_visitor(room, visitor_number)
+        fallback_runner = self._fallback_local_runners.pop(
+            (room.room_id, removed.token), None
+        )
+        if fallback_runner is not None:
+            await fallback_runner.astop()
+        stop_fn = self._stop_local_bot_fn or getattr(
+            self.plugin, "_stop_local_guest_bot", None
+        )
+        if callable(stop_fn):
+            res = stop_fn(room.room_id, removed.token)
+            if inspect.isawaitable(res):
+                await res
+        return self._response(
+            {
+                "removed_number": removed.number,
+                "removed_name": removed.display_name,
+                "guest_bots": self.manager.list_guest_bots(room),
+                "room": self._room_snapshot(room, visitor_token),
+                "message": f"已将「{removed.display_name or f'{removed.number}号'}」移出房间",
+            }
+        )
+
+    def _resolve_ext_bot_session(
+        self, request: web.Request
+    ) -> tuple[BotSessionRecord, GameRoom, Visitor]:
+        if not self.manager.guest_bots_enabled or not self.manager.allow_external_bot_api:
+            raise PermissionError("外部 Bot 跨实例联机接口未开启")
+        bot_token = str(request.match_info.get("bot_token") or "").strip()
+        record = self.manager.bot_registry.lookup_bot_token(bot_token)
+        if record is None:
+            raise web.HTTPNotFound(text="Bot 会话令牌无效或已注销")
+        room = self.manager.rooms.get(record.room_id)
+        if room is None or room.status == "closed":
+            self.manager.bot_registry.revoke_bot_token(bot_token)
+            raise web.HTTPGone(text="目标房间已结束")
+        visitor = room.visitors.get(record.visitor_token)
+        if visitor is None or visitor.left_at is not None:
+            self.manager.bot_registry.revoke_bot_token(bot_token)
+            raise web.HTTPGone(text="该客座 Bot 已离开或被移出房间")
+        return record, room, visitor
+
+    async def _ext_bot_join(self, request: web.Request) -> web.Response:
+        if not self.manager.guest_bots_enabled:
+            raise PermissionError("客座 Bot 功能已在插件配置中关闭")
+        if not self.manager.allow_external_bot_api:
+            raise PermissionError("外部 Bot 跨实例联机接口未开启")
+        payload = await self._payload(request)
+        invite_code = str(payload.get("invite_code") or "").strip().upper()
+        name = str(payload.get("name") or "").strip() or "外部Bot"
+        persona = str(payload.get("persona") or "").strip()
+        model_label = str(payload.get("model_label") or "").strip()
+        auto_seat = payload.get("auto_seat", True) is not False
+
+        invite = self.manager.bot_registry.consume_invite(invite_code)
+        room = self.manager.rooms.get(invite.room_id)
+        if room is None or room.status == "closed":
+            self.manager.bot_registry.revoke_invite(invite.code)
+            raise web.HTTPGone(text="目标房间已结束或不存在")
+
+        try:
+            visitor, seated = await self.manager.add_guest_bot_visitor(
+                room,
+                name=name,
+                bot_kind="external",
+                persona=persona,
+                model_label=model_label,
+                auto_seat=auto_seat,
+            )
+        except Exception:
+            self.manager.bot_registry.rollback_invite(invite.code)
+            raise
+
+        session = self.manager.bot_registry.register_session(
+            room_id=room.room_id,
+            visitor_token=visitor.token,
+            visitor_number=visitor.number,
+            name=visitor.display_name,
+            bot_kind="external",
+            persona=visitor.bot_persona,
+            model_label=visitor.bot_model_label,
+        )
+        token = session.bot_token
+        return self._response(
+            {
+                "bot_token": token,
+                "room_id": room.room_id,
+                "game_type": room.game_type,
+                "game_label": game_label(room.game_type),
+                "visitor_number": visitor.number,
+                "name": visitor.display_name,
+                "is_player": seated,
+                "state_url": f"/api/bot/{token}/state",
+                "act_url": f"/api/bot/{token}/act",
+                "chat_url": f"/api/bot/{token}/chat",
+                "leave_url": f"/api/bot/{token}/leave",
+                "guide_url": f"/api/bot/{token}/guide",
+                "skill_url": "/api/bot/skill.md",
+            }
+        )
+
+    @staticmethod
+    def _parse_wait_seconds(raw: Any, *, max_seconds: float = 30.0) -> float:
+        if raw is None or isinstance(raw, bool):
+            return 0.0
+        text = str(raw).strip()
+        if not text:
+            return 0.0
+        try:
+            value = float(text)
+        except ValueError:
+            return 0.0
+        if value <= 0 or value != value:
+            return 0.0
+        return min(value, max_seconds)
+
+    @staticmethod
+    def _parse_optional_int(raw: Any) -> int | None:
+        if raw is None or isinstance(raw, bool):
+            return None
+        text = str(raw).strip()
+        if not text:
+            return None
+        try:
+            return int(text)
+        except ValueError:
+            return None
+
+    def _build_bot_state(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        *,
+        recent_messages_limit: int = 15,
+    ) -> dict[str, Any]:
+        return build_bot_state_payload(
+            room,
+            visitor_token,
+            recent_messages_limit=recent_messages_limit,
+            allow_guest_chat=bool(self.manager.allow_guest_bot_chat),
+            max_consecutive_bot_chats=int(self.manager.MAX_CONSECUTIVE_BOT_CHATS),
+        )
+
+    async def _wait_for_bot_state(
+        self,
+        bot_token: str,
+        record: BotSessionRecord,
+        room: GameRoom,
+        visitor: Visitor,
+        *,
+        wait_seconds: float,
+        recent_messages_limit: int = 15,
+        since_msg_seq: int | None = None,
+        since_state_seq: int | None = None,
+    ) -> dict[str, Any]:
+        def _should_return(st: Mapping[str, Any]) -> bool:
+            if wait_seconds <= 0:
+                return True
+            status = str(st.get("room_status") or "")
+            if status == "closed":
+                return True
+            if status == "active" and bool(st.get("can_act")):
+                return True
+            if (
+                since_msg_seq is not None
+                and int(st.get("latest_human_msg_seq") or 0) > since_msg_seq
+            ):
+                return True
+            if since_state_seq is not None:
+                return int(st.get("state_seq") or 0) > since_state_seq
+            if status == "finished" or bool(st.get("can_act")):
+                return True
+            return False
+
+        state = self._build_bot_state(
+            room, record.visitor_token, recent_messages_limit=recent_messages_limit
+        )
+        if _should_return(state):
+            state["long_poll_timed_out"] = False
+            return state
+
+        waiter = room.register_waiter()
+        deadline = time.monotonic() + wait_seconds
+        try:
+            # Re-check once after registering waiter to prevent missed wakeups.
+            state = self._build_bot_state(
+                room, record.visitor_token, recent_messages_limit=recent_messages_limit
+            )
+            if _should_return(state):
+                state["long_poll_timed_out"] = False
+                return state
+
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    state = self._build_bot_state(
+                        room,
+                        record.visitor_token,
+                        recent_messages_limit=recent_messages_limit,
+                    )
+                    state["long_poll_timed_out"] = True
+                    return state
+                try:
+                    await asyncio.wait_for(waiter.wait(), timeout=min(remaining, 5.0))
+                except asyncio.TimeoutError:
+                    pass
+                waiter.clear()
+
+                if room.status == "closed" or room.room_id not in self.manager.rooms:
+                    self.manager.bot_registry.revoke_bot_token(bot_token)
+                    raise web.HTTPGone(text="目标房间已结束")
+                active_record = self.manager.bot_registry.lookup_bot_token(bot_token)
+                if active_record is None:
+                    raise web.HTTPNotFound(text="Bot 会话令牌无效或已注销")
+                current_visitor = room.visitors.get(record.visitor_token)
+                if current_visitor is None or current_visitor.left_at is not None:
+                    self.manager.bot_registry.revoke_bot_token(bot_token)
+                    raise web.HTTPGone(text="该客座 Bot 已离开或被移出房间")
+                current_visitor.connected = True
+                current_visitor.last_seen_at = time.time()
+
+                state = self._build_bot_state(
+                    room,
+                    record.visitor_token,
+                    recent_messages_limit=recent_messages_limit,
+                )
+                if _should_return(state):
+                    state["long_poll_timed_out"] = False
+                    return state
+        finally:
+            room.unregister_waiter(waiter)
+
+    async def _ext_bot_skill_md(self, request: web.Request) -> web.Response:
+        if not self.manager.guest_bots_enabled or not self.manager.allow_external_bot_api:
+            raise PermissionError("外部 Bot 跨实例联机接口未开启")
+        base_url = self._public_base_url_for_request(request)
+        markdown = build_bot_skill_markdown(base_url)
+        return web.Response(
+            text=markdown,
+            content_type="text/markdown",
+            charset="utf-8",
+            headers=self._headers("text/markdown"),
+        )
+
+    async def _ext_bot_state(self, request: web.Request) -> web.Response:
+        record, room, visitor = self._resolve_ext_bot_session(request)
+        bot_token = str(request.match_info.get("bot_token") or "").strip()
+        async with room.lock:
+            visitor.connected = True
+            visitor.last_seen_at = time.time()
+        raw_limit = request.query.get("recent_messages_limit")
+        try:
+            limit = int(raw_limit) if raw_limit else 15
+        except ValueError:
+            limit = 15
+        wait_seconds = self._parse_wait_seconds(request.query.get("wait"))
+        since_msg_seq = self._parse_optional_int(request.query.get("since_msg_seq"))
+        since_state_seq = self._parse_optional_int(
+            request.query.get("since_state_seq")
+            if request.query.get("since_state_seq") is not None
+            else request.query.get("since_game_seq")
+        )
+        state = await self._wait_for_bot_state(
+            bot_token,
+            record,
+            room,
+            visitor,
+            wait_seconds=wait_seconds,
+            recent_messages_limit=limit,
+            since_msg_seq=since_msg_seq,
+            since_state_seq=since_state_seq,
+        )
+        return self._response(state)
+
+    async def _ext_bot_act(self, request: web.Request) -> web.Response:
+        record, room, visitor = self._resolve_ext_bot_session(request)
+        bot_token = str(request.match_info.get("bot_token") or "").strip()
+        payload = await self._payload(request)
+        raw_wait_next = request.query.get("wait_next")
+        if raw_wait_next is None and "wait_next" in payload:
+            raw_wait_next = payload.get("wait_next")
+        wait_next = self._parse_wait_seconds(raw_wait_next)
+        act_payload = {k: v for k, v in payload.items() if k != "wait_next"}
+        async with room.lock:
+            visitor.connected = True
+            visitor.last_seen_at = time.time()
+        action_result = await dispatch_bot_action(
+            self.manager,
+            room,
+            record.visitor_token,
+            act_payload,
+            plugin=self.plugin,
+        )
+        if wait_next > 0:
+            state = await self._wait_for_bot_state(
+                bot_token,
+                record,
+                room,
+                visitor,
+                wait_seconds=wait_next,
+                since_msg_seq=int(getattr(room, "last_human_chat_seq", 0) or 0),
+                since_state_seq=None,
+            )
+        else:
+            state = self._build_bot_state(room, record.visitor_token)
+        return self._response({**state, "action_result": action_result})
+
+    async def _ext_bot_chat(self, request: web.Request) -> web.Response:
+        record, room, _visitor = self._resolve_ext_bot_session(request)
+        payload = await self._payload(request)
+        text = str(payload.get("text") or "")
+        chat_res = await self.manager.add_guest_bot_chat(
+            room, record.visitor_token, text
+        )
+        host_replied = False
+        if (
+            chat_res.get("chain_count_before", 0) < 1
+            and int(getattr(room, "bot_chat_chain_count", 0) or 0) < 1
+            and int(getattr(room, "consecutive_bot_chats", 0) or 0)
+            < int(self.manager.MAX_CONSECUTIVE_BOT_CHATS)
+        ):
+            host_replied = await self._trigger_host_guest_chat_reply(
+                room, chat_res["speaker_name"], chat_res["text"]
+            )
+        consecutive = int(getattr(room, "consecutive_bot_chats", 0) or 0)
+        return self._response(
+            {
+                "message": chat_res["message"],
+                "speaker_name": chat_res["speaker_name"],
+                "host_replied": host_replied,
+                "bot_chat_chain_count": int(
+                    getattr(room, "bot_chat_chain_count", 0) or 0
+                ),
+                "consecutive_bot_chats": consecutive,
+                "chat_allowed_now": consecutive
+                < int(self.manager.MAX_CONSECUTIVE_BOT_CHATS),
+            }
+        )
+
+    async def _ext_bot_leave(self, request: web.Request) -> web.Response:
+        if not self.manager.guest_bots_enabled or not self.manager.allow_external_bot_api:
+            raise PermissionError("外部 Bot 跨实例联机接口未开启")
+        bot_token = str(request.match_info.get("bot_token") or "").strip()
+        record = self.manager.bot_registry.lookup_bot_token(bot_token)
+        if record is None:
+            raise web.HTTPNotFound(text="Bot 会话令牌无效或已注销")
+        self.manager.bot_registry.revoke_bot_token(bot_token)
+        room = self.manager.rooms.get(record.room_id)
+        if room is not None and record.visitor_token in room.visitors:
+            await self.manager.remove_guest_bot_visitor(room, record.visitor_token)
+        return self._response(
+            {
+                "left": True,
+                "room_id": record.room_id,
+                "visitor_number": record.visitor_number,
+            }
+        )
+
+    async def _ext_bot_guide(self, request: web.Request) -> web.Response:
+        record, room, visitor = self._resolve_ext_bot_session(request)
+        async with room.lock:
+            visitor.connected = True
+            visitor.last_seen_at = time.time()
+        base_url = self._public_base_url_for_request(request)
+        return self._response(
+            build_agent_guide_payload(base_url, record.bot_token, room)
+        )
+
     async def _resolve_trusted_identity(self, request: web.Request) -> Any | None:
         if not self._trusted_browser_enabled():
             return None
@@ -1492,6 +2207,9 @@ class GameRoomServer:
     ) -> dict[str, object]:
         snapshot = room.public_snapshot(visitor_token)
         snapshot["lite_ui_default"] = self._lite_ui_default()
+        snapshot["guest_bots_enabled"] = bool(
+            getattr(self.manager, "guest_bots_enabled", True)
+        )
         return snapshot
 
     def _trusted_browser_snapshot(

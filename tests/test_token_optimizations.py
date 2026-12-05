@@ -82,10 +82,17 @@ def test_only_create_room_tool_is_registered_without_dead_stubs() -> None:
         if tool.name.startswith("game_companion_")
     }
 
-    assert set(registered) == {"game_companion_create_room"}
+    assert set(registered) == {
+        "game_companion_create_room",
+        "game_companion_join_remote",
+    }
     props = registered["game_companion_create_room"].parameters.get("properties", {})
     assert set(props) == {"game_type", "difficulty", "turtle_soup_mode", "admin_room"}
     assert "confirm_abandon" not in props
+    join_props = registered["game_companion_join_remote"].parameters.get(
+        "properties", {}
+    )
+    assert set(join_props) == {"room_url", "invite_code"}
 
 
 def test_question_judge_prompt_omits_irrelevant_fields_and_keeps_positive_anchors() -> None:
