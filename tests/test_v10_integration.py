@@ -192,7 +192,7 @@ async def _get_state(
 def test_v10_registry_aliases_tool_doc_admin_console_and_strict_csp(
     tmp_path: Path,
 ) -> None:
-    assert PLUGIN_VERSION == "0.14.0"
+    assert PLUGIN_VERSION == "0.15.0"
     assert PARTY_V10_GAMES == (
         "werewolf",
         "avalon",
@@ -202,9 +202,9 @@ def test_v10_registry_aliases_tool_doc_admin_console_and_strict_csp(
         "texas_holdem",
     )
     assert PARTY_V10_GAME_TYPES == PARTY_V10_GAMES
-    assert len(SUPPORTED_GAMES) == 48
-    assert len(GAME_CATALOG) == 48
-    assert len(BADGE_DEFINITIONS) == 53
+    assert len(SUPPORTED_GAMES) == 62
+    assert len(GAME_CATALOG) == 62
+    assert len(BADGE_DEFINITIONS) == 67
     assert "games_v10.js" in GameRoomServer.ASSETS
     assert "v10.css" in GameRoomServer.ASSETS
 
@@ -304,9 +304,9 @@ async def test_v10_assets_lobby_midgame_join_block_ai_fill_and_admin_settings(
     plugin = _make_plugin(tmp_path)
     server = _make_server(plugin)
 
-    # Admin Console 48-game settings round-trip + invalid rejection
+    # Admin Console 62-game settings round-trip + invalid rejection
     snap = plugin._game_settings_snapshot()
-    assert len(snap["games"]) == 48
+    assert len(snap["games"]) == 62
     changes = plugin._validated_game_settings(
         {
             "games": {
@@ -997,7 +997,7 @@ async def test_v10_all_remaining_five_games_http_privacy_and_all_7_party_badges(
         "party_host",
     ):
         assert badge_id in unlocked, f"Expected badge '{badge_id}' unlocked for {hero_qq}"
-    assert hero_profile["total_badge_count"] == 53
+    assert hero_profile["total_badge_count"] == 67
 
 
 @pytest.mark.asyncio

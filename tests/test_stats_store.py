@@ -18,9 +18,9 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_badge_definitions_and_lucide_icons_contract() -> None:
-    assert len(ALL_GAME_TYPES) == 48
+    assert len(ALL_GAME_TYPES) == 62
     assert set(GAME_LABELS) == set(ALL_GAME_TYPES)
-    assert len(BADGE_DEFINITIONS) == 53
+    assert len(BADGE_DEFINITIONS) == 67
 
     expected_ids = {
         "first_win",
@@ -76,6 +76,20 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
         "kitten_defuser",
         "wavelength_sync",
         "mystery_sleuth",
+        "planet_supernova",
+        "word_weaver",
+        "echo_maestro",
+        "rhythm_virtuoso",
+        "spire_conqueror",
+        "auction_tycoon",
+        "monopoly_baron",
+        "settlers_pioneer",
+        "autobattler_tactician",
+        "chase_mastermind",
+        "blokus_architect",
+        "carcassonne_lord",
+        "court_orator",
+        "trpg_legend",
     }
     assert {badge.id for badge in BADGE_DEFINITIONS} == expected_ids
 
@@ -129,7 +143,7 @@ def test_directory_and_json_file_paths_and_atomic_persistence(tmp_path: Path) ->
     assert profile["best_win_streak"] == 1
     assert profile["distinct_games_played"] == 1
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 53
+    assert profile["total_badge_count"] == 67
     assert set(profile["per_game"]) == set(ALL_GAME_TYPES)
     assert profile["per_game"]["gomoku"]["wins"] == 1
     assert profile["per_game"]["gomoku"]["best_streak"] == 1
@@ -243,15 +257,31 @@ def test_streaks_win_rate_isolation_and_all_34_badges(tmp_path: Path) -> None:
     assert set(play("wavelength", "win")) == {"wavelength_sync"}
     assert set(play("micro_mystery", "win")) == {"mystery_sleuth"}
 
+    # v0.15.0 14 brand-new games (games 49..62 -> all 14 new badges!)
+    assert set(play("planet_merge", "win")) == {"planet_supernova"}
+    assert set(play("word_connections", "win")) == {"word_weaver"}
+    assert set(play("starlight_echo", "win")) == {"echo_maestro"}
+    assert set(play("starlight_rhythm", "win")) == {"rhythm_virtuoso"}
+    assert set(play("spire_climb", "win")) == {"spire_conqueror"}
+    assert set(play("starlight_auction", "win")) == {"auction_tycoon"}
+    assert set(play("mini_monopoly", "win")) == {"monopoly_baron"}
+    assert set(play("starlight_settlers", "win")) == {"settlers_pioneer"}
+    assert set(play("auto_battler", "win")) == {"autobattler_tactician"}
+    assert set(play("starlight_chase", "win")) == {"chase_mastermind"}
+    assert set(play("blokus", "win")) == {"blokus_architect"}
+    assert set(play("carcassonne", "win")) == {"carcassonne_lord"}
+    assert set(play("starlight_court", "win")) == {"court_orator"}
+    assert set(play("mini_trpg", "win")) == {"trpg_legend"}
+
     final_profile = store.get_profile(qq)
-    assert final_profile["total_games"] == 48
-    assert final_profile["total_wins"] == 42
+    assert final_profile["total_games"] == 62
+    assert final_profile["total_wins"] == 56
     assert final_profile["total_losses"] == 4
     assert final_profile["total_draws"] == 2
-    assert final_profile["win_rate"] == 87.5
-    assert final_profile["distinct_games_played"] == 48
-    assert final_profile["unlocked_badge_count"] == 53
-    assert len(all_unlocked) == 53
+    assert final_profile["win_rate"] == 90.3
+    assert final_profile["distinct_games_played"] == 62
+    assert final_profile["unlocked_badge_count"] == 67
+    assert len(all_unlocked) == 67
 
     # Different bound QQ stays strictly isolated.
     other = store.get_profile("30003")
@@ -412,8 +442,8 @@ def test_backwards_compatibility_with_v04_and_v05_stats_json(tmp_path: Path) -> 
     assert profile["total_games"] == 4
     assert profile["total_wins"] == 3
     assert profile["unlocked_badge_count"] == 2
-    assert profile["total_badge_count"] == 53
-    assert len(profile["per_game"]) == 48
+    assert profile["total_badge_count"] == 67
+    assert len(profile["per_game"]) == 62
     assert profile["per_game"]["codenames_duet"]["played"] == 0
     assert profile["per_game"]["tsuro"]["played"] == 0
     assert profile["per_game"]["peggle"]["played"] == 0
@@ -481,7 +511,7 @@ def test_qq_summary_formatting_for_empty_and_active_profiles(tmp_path: Path) -> 
     store = PlayerStatsStore(tmp_path)
     empty_summary = store.format_qq_summary("10001", display_name="阿星")
     assert "阿星" in empty_summary
-    assert "0 / 53" in empty_summary
+    assert "0 / 67" in empty_summary
 
     store.record_match("10001", "阿星", "gomoku", "win")
     store.record_match("10001", "阿星", "codenames_duet", "win")

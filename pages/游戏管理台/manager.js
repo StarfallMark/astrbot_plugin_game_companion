@@ -75,6 +75,20 @@
     ["exploding_kittens", "超新星炸弹猫"],
     ["wavelength", "星盘波长"],
     ["micro_mystery", "迷你搜证推理"],
+    ["planet_merge", "行星大合成"],
+    ["word_connections", "星穹连词"],
+    ["starlight_echo", "星盘回响"],
+    ["starlight_rhythm", "星轨节拍"],
+    ["spire_climb", "星穹爬塔"],
+    ["starlight_auction", "星穹拍卖行"],
+    ["mini_monopoly", "迷你星际大富翁"],
+    ["starlight_settlers", "星海拓荒"],
+    ["auto_battler", "星穹迷你自走棋"],
+    ["starlight_chase", "星海追凶"],
+    ["blokus", "星界拼砖"],
+    ["carcassonne", "星界卡卡颂"],
+    ["starlight_court", "星穹荒诞法庭"],
+    ["mini_trpg", "10回合微跑团"],
   ];
 
   const categoryLabels = {
@@ -135,6 +149,20 @@
     exploding_kittens: { label: "超新星炸弹猫", icon: "flame", category: "party" },
     wavelength: { label: "星盘波长", icon: "compass", category: "party" },
     micro_mystery: { label: "迷你搜证推理", icon: "search", category: "deduction" },
+    planet_merge: { label: "行星大合成", icon: "orbit", category: "party" },
+    word_connections: { label: "星穹连词", icon: "link-2", category: "deduction" },
+    starlight_echo: { label: "星盘回响", icon: "music", category: "party" },
+    starlight_rhythm: { label: "星轨节拍", icon: "disc-3", category: "party" },
+    spire_climb: { label: "星穹爬塔", icon: "mountain", category: "coop" },
+    starlight_auction: { label: "星穹拍卖行", icon: "gavel", category: "strategy" },
+    mini_monopoly: { label: "迷你星际大富翁", icon: "landmark", category: "strategy" },
+    starlight_settlers: { label: "星海拓荒", icon: "compass", category: "strategy" },
+    auto_battler: { label: "星穹迷你自走棋", icon: "swords", category: "strategy" },
+    starlight_chase: { label: "星海追凶", icon: "footprints", category: "deduction" },
+    blokus: { label: "星界拼砖", icon: "blocks", category: "board" },
+    carcassonne: { label: "星界卡卡颂", icon: "castle", category: "board" },
+    starlight_court: { label: "星穹荒诞法庭", icon: "scale", category: "multiplayer" },
+    mini_trpg: { label: "10回合微跑团", icon: "scroll-text", category: "multiplayer" },
   };
 
   let rooms = [];
@@ -181,6 +209,19 @@
     if (window.lucide?.createIcons) window.lucide.createIcons();
   }
 
+  function createLucideIcon(name) {
+    const icon = document.createElement("i");
+    icon.setAttribute("data-lucide", name);
+    return icon;
+  }
+
+  function setIconContent(target, iconName, text = "") {
+    if (!target) return;
+    const nodes = [createLucideIcon(iconName)];
+    if (text) nodes.push(createText("span", text));
+    target.replaceChildren(...nodes);
+  }
+
   function safeStorageGet(key) {
     try {
       return window.localStorage.getItem(key);
@@ -221,7 +262,7 @@
         ? "切换华丽模式（开启完整动效）"
         : "切换精简模式（关闭光效与重动画）";
       toggle.setAttribute("aria-label", isLite ? "切换华丽模式" : "切换精简模式");
-      toggle.innerHTML = `<i data-lucide="${isLite ? "zap" : "sparkles"}"></i>`;
+      setIconContent(toggle, isLite ? "zap" : "sparkles");
       icons();
     }
   }
@@ -285,7 +326,7 @@
       const isLight = normalized === "light";
       toggle.setAttribute("aria-pressed", String(isLight));
       toggle.title = isLight ? "切换星光观星深色主题" : "切换古星图手卷浅色主题";
-      toggle.innerHTML = `<i data-lucide="${isLight ? "moon" : "sun"}"></i>`;
+      setIconContent(toggle, isLight ? "moon" : "sun");
       icons();
     }
   }
@@ -343,7 +384,7 @@
       ? "alert-circle"
       : "info";
     toast.className = `toast is-${tone}`;
-    toastIcon.innerHTML = `<i data-lucide="${iconName}"></i>`;
+    setIconContent(toastIcon, iconName);
     toastText.textContent = message;
     toast.hidden = false;
     icons();
@@ -388,7 +429,7 @@
     const iconWrap = document.getElementById("confirmIconWrap");
     if (iconWrap) {
       iconWrap.className = `dialog-icon ${danger ? "icon-danger" : "icon-gold"}`;
-      iconWrap.innerHTML = `<i data-lucide="${danger ? "alert-triangle" : "info"}"></i>`;
+      setIconContent(iconWrap, danger ? "alert-triangle" : "info");
     }
     const proceed = document.getElementById("confirmProceed");
     proceed.querySelector("span").textContent = label;
@@ -815,6 +856,17 @@
         : "";
       return `${board}${score}${shots}${cores}`;
     }
+    const modernProgress = room.v15_progress || room.v13_progress;
+    if (modernProgress) {
+      const roundText = Number(modernProgress.round) > 0 ? `第 ${modernProgress.round} 轮` : "";
+      const movesText = Number.isFinite(modernProgress.move_count) && Number(modernProgress.move_count) > 0
+        ? `已走 ${modernProgress.move_count} 步`
+        : "";
+      const stateText = modernProgress.finished
+        ? "已结算"
+        : (roundText || movesText || "对局中");
+      return `难度：${difficultyLabel(room.difficulty)} · ${stateText}`;
+    }
     return `棋力：${difficultyLabel(room.difficulty)}`;
   }
 
@@ -865,7 +917,7 @@
     button.className = `row-button ${className}`.trim();
     button.title = label;
     button.setAttribute("aria-label", label);
-    button.innerHTML = `<i data-lucide="${icon}"></i><span>${label}</span>`;
+    setIconContent(button, icon, label);
     button.addEventListener("click", () => runRoomAction(room.room_id, action));
     return button;
   }
@@ -930,7 +982,7 @@
         ? `为 ${visitor.number} 号绑定 QQ`
         : `安排 ${visitor.number} 号入座玩家席`;
       assignBtn.setAttribute("aria-label", assignBtn.title);
-      assignBtn.innerHTML = '<i data-lucide="user-check"></i>';
+      setIconContent(assignBtn, "user-check");
       assignBtn.addEventListener("click", () => openAssign(room, visitor.number));
       tools.appendChild(assignBtn);
     }
@@ -941,7 +993,7 @@
       demote.className = "visitor-kick";
       demote.title = `将 ${visitor.number} 号移到观众席`;
       demote.setAttribute("aria-label", demote.title);
-      demote.innerHTML = '<i data-lucide="user-round-minus"></i>';
+      setIconContent(demote, "user-round-minus");
       demote.addEventListener("click", async () => {
         try {
           await endpoint("POST", "room/action", {
@@ -963,7 +1015,7 @@
     kick.className = "visitor-kick is-danger";
     kick.title = `移出 ${visitor.number} 号`;
     kick.setAttribute("aria-label", `移出 ${visitor.number} 号`);
-    kick.innerHTML = '<i data-lucide="x"></i>';
+    setIconContent(kick, "x");
     kick.addEventListener("click", async () => {
       if (!await confirmAction({
         title: "移出访客",
@@ -1004,7 +1056,7 @@
     const badge = document.createElement("span");
     badge.className = `game-badge game-${room.game_type}`;
     badge.setAttribute("aria-hidden", "true");
-    badge.innerHTML = `<i data-lucide="${gameIcon(room.game_type)}"></i>`;
+    setIconContent(badge, gameIcon(room.game_type));
     identityGroup.appendChild(badge);
 
     const titleStack = document.createElement("div");
@@ -1028,7 +1080,7 @@
     const modePill = document.createElement("span");
     modePill.className = `room-mode-pill ${room.admin_room ? "is-admin" : ""}`;
     if (room.admin_room) {
-      modePill.innerHTML = '<i data-lucide="shield-check"></i><span>管理员房间</span>';
+      setIconContent(modePill, "shield-check", "管理员房间");
     } else {
       modePill.textContent = "普通房间";
     }
@@ -1127,7 +1179,7 @@
       callout.className = "admin-callout";
       const copy = document.createElement("span");
       copy.className = "admin-callout-copy";
-      copy.innerHTML = '<i data-lucide="shield"></i><span>审核房等待管理员安排玩家席</span>';
+      setIconContent(copy, "shield", "审核房等待管理员安排玩家席");
       callout.appendChild(copy);
       if (visitors.length) {
         const quickBtn = document.createElement("button");
@@ -1209,7 +1261,7 @@
     assign.className = `row-button btn-shimmer ${room.admin_room && !playerNumbers.length ? "is-accent" : ""}`.trim();
     assign.title = "安排玩家";
     assign.setAttribute("aria-label", "安排玩家");
-    assign.innerHTML = '<i data-lucide="user-check"></i><span>安排玩家</span>';
+    setIconContent(assign, "user-check", "安排玩家");
     assign.disabled = !visitors.length;
     assign.addEventListener("click", () => openAssign(room));
     actionList.appendChild(assign);
@@ -1220,7 +1272,7 @@
       inviteBotBtn.className = "row-button is-accent";
       inviteBotBtn.title = "生成外部 Bot 跨实例联机邀请码并复制指令";
       inviteBotBtn.setAttribute("aria-label", `邀请 Bot 加入房间 ${room.room_id}`);
-      inviteBotBtn.innerHTML = '<i data-lucide="bot"></i><span>邀请 Bot</span>';
+      setIconContent(inviteBotBtn, "bot", "邀请 Bot");
       inviteBotBtn.addEventListener("click", () => inviteGuestBotForRoom(room, inviteBotBtn));
       actionList.appendChild(inviteBotBtn);
     }
@@ -2083,7 +2135,7 @@
       revealBtn.addEventListener("click", () => {
         const nextType = keyInput.type === "password" ? "text" : "password";
         keyInput.type = nextType;
-        revealBtn.innerHTML = `<i data-lucide="${nextType === "password" ? "eye" : "eye-off"}"></i>`;
+        setIconContent(revealBtn, nextType === "password" ? "eye" : "eye-off");
         icons();
       });
     }
@@ -2652,7 +2704,7 @@
         const badge = document.createElement("span");
         badge.className = `game-badge game-${game.game_type}`;
         badge.setAttribute("aria-hidden", "true");
-        badge.innerHTML = `<i data-lucide="${gameIcon(game.game_type)}"></i>`;
+        setIconContent(badge, gameIcon(game.game_type));
 
         const titleWrap = document.createElement("div");
         titleWrap.className = "game-model-title-wrap";
@@ -2693,7 +2745,7 @@
         testBtn.className = "secondary-button model-test-btn compact-test-btn";
         testBtn.dataset.testGame = game.game_type;
         testBtn.title = `测试「${game.label}」当前生效模型`;
-        testBtn.innerHTML = '<i data-lucide="zap"></i><span>测试</span>';
+        setIconContent(testBtn, "zap", "测试");
 
         const testResult = document.createElement("p");
         testResult.className = "model-test-result is-compact";
@@ -2930,7 +2982,7 @@
       const badge = document.createElement("span");
       badge.className = `game-badge game-${game.game_type}`;
       badge.setAttribute("aria-hidden", "true");
-      badge.innerHTML = `<i data-lucide="${gameIcon(game.game_type)}"></i>`;
+      setIconContent(badge, gameIcon(game.game_type));
       headLeft.appendChild(badge);
 
       const identity = document.createElement("div");
@@ -2986,7 +3038,11 @@
       if (!ruleFields.length) {
         const empty = document.createElement("p");
         empty.className = "no-settings";
-        empty.innerHTML = '<i data-lucide="sparkles"></i><span>此游戏暂无额外规则参数；如需指定专属 AI 模型请前往「模型配置」页。</span>';
+        setIconContent(
+          empty,
+          "sparkles",
+          "此游戏暂无额外规则参数；如需指定专属 AI 模型请前往「模型配置」页。",
+        );
         fields.appendChild(empty);
       }
       card.appendChild(fields);
@@ -2998,7 +3054,7 @@
       const reset = document.createElement("button");
       reset.type = "button";
       reset.className = "text-button";
-      reset.innerHTML = '<i data-lucide="rotate-ccw"></i><span>恢复本游戏默认值</span>';
+      setIconContent(reset, "rotate-ccw", "恢复本游戏默认值");
       reset.addEventListener("click", () => resetGameSettings(game.game_type));
       cardFooter.appendChild(reset);
 
@@ -3024,15 +3080,17 @@
     sp.textContent = categoryLabels.multiplayer || "多人派对";
     const em = document.createElement("em");
     em.dataset.settingsCount = "multiplayer";
-    em.textContent = "8";
+    em.textContent = "10";
     btn.append(sp, em);
     btn.addEventListener("click", () => setActiveSettingsFilter("multiplayer"));
     container.appendChild(btn);
     if (
       settingsSearchInput &&
-      (settingsSearchInput.placeholder.includes("30") || settingsSearchInput.placeholder.includes("36"))
+      (settingsSearchInput.placeholder.includes("30")
+        || settingsSearchInput.placeholder.includes("36")
+        || settingsSearchInput.placeholder.includes("48"))
     ) {
-      settingsSearchInput.placeholder = "筛选 48 款游戏配置…";
+      settingsSearchInput.placeholder = "筛选 62 款游戏配置…";
     }
   }
 

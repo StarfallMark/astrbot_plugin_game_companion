@@ -107,7 +107,7 @@ def test_menu_sections_cover_all_supported_games_without_gaps_or_duplicates() ->
     listed = [g_key for sec in MENU_SECTIONS for g_key, _label, _desc in sec["games"]]
     assert len(listed) == len(set(listed)), "Duplicate game key in MENU_SECTIONS"
     assert set(listed) == set(SUPPORTED_GAMES)
-    assert len(listed) == 48
+    assert len(listed) == 62
 
 
 def test_card_renderer_menu_and_rooms_return_valid_pngs() -> None:

@@ -262,13 +262,13 @@ def test_v13_48_game_registry_schema_stats_qq_card_starlight_and_admin_contracts
     )
     assert V13_ALL_GAMES == (*V13_DUEL_GAMES, *V13_MULTI_GAMES)
     assert V13_GAME_TYPES == V13_ALL_GAMES
-    assert len(SUPPORTED_GAMES) == 48
-    assert len(set(SUPPORTED_GAMES)) == 48
-    assert len(GAME_CATALOG) == 48
+    assert len(SUPPORTED_GAMES) == 62
+    assert len(set(SUPPORTED_GAMES)) == 62
+    assert len(GAME_CATALOG) == 62
     assert {item["game_type"] for item in GAME_CATALOG} == set(SUPPORTED_GAMES)
-    assert len(ALL_GAME_TYPES) == 48
+    assert len(ALL_GAME_TYPES) == 62
     assert set(GAME_LABELS) == set(SUPPORTED_GAMES)
-    assert len(BADGE_DEFINITIONS) == 53
+    assert len(BADGE_DEFINITIONS) == 67
 
     # 2. _conf_schema.json: all 48 games present, zero "type": "select"
     schema = json.loads((ROOT / "_conf_schema.json").read_text(encoding="utf-8"))
@@ -288,10 +288,10 @@ def test_v13_48_game_registry_schema_stats_qq_card_starlight_and_admin_contracts
     assert schema["wavelength"]["items"]["target_score"]["default"] == 10
     assert schema["micro_mystery"]["items"]["ai_interrogation"]["default"] is True
 
-    # 3. 48-game QQ Menu PNG card rendering & balanced 24+24 sections
+    # 3. 62-game QQ Menu PNG card rendering & balanced 31+31 sections
     left_count = sum(len(s["games"]) for s in MENU_SECTIONS if s["column"] == 0)
     right_count = sum(len(s["games"]) for s in MENU_SECTIONS if s["column"] == 1)
-    assert left_count == 24 and right_count == 24
+    assert left_count == 31 and right_count == 31
     listed = [gk for s in MENU_SECTIONS for gk, _lbl, _desc in s["games"]]
     assert set(listed) == set(SUPPORTED_GAMES)
 
@@ -357,11 +357,11 @@ def test_v13_48_game_registry_schema_stats_qq_card_starlight_and_admin_contracts
         assert f"{game_type}: C(" in sky_js, f"Missing Starlight constellation: {game_type}"
         assert f"{game_type}: G(" in sky_js, f"Missing Starlight gameplay guide: {game_type}"
 
-    # 5. Admin Console 48-game contracts
+    # 5. Admin Console 62-game contracts
     admin_html = (ROOT / "pages" / "游戏管理台" / "index.html").read_text(encoding="utf-8")
     admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(encoding="utf-8")
-    assert "48/48" in admin_html
-    assert "已开放 48 / 48" in admin_html
+    assert "62/62" in admin_html
+    assert "已开放 62 / 62" in admin_html
     assert "https://" not in admin_html
     assert "<script>" not in admin_html
     for key, label in (
@@ -425,7 +425,7 @@ def test_v13_48_game_registry_schema_stats_qq_card_starlight_and_admin_contracts
 async def test_v13_admin_settings_runtime_round_trip(tmp_path: Path) -> None:
     plugin = _make_plugin(tmp_path)
     snap = plugin._game_settings_snapshot()
-    assert len(snap["games"]) == 48
+    assert len(snap["games"]) == 62
 
     changes = plugin._validated_game_settings(
         {

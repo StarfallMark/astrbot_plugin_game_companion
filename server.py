@@ -25,7 +25,13 @@ from .bot_guest import (
 )
 from .guest_bot_runner import LocalGuestBotRunner
 from .models import GameRoom, Visitor
-from .room_manager import V13_ALL_GAMES, V13_DUEL_GAMES, RoomManager
+from .room_manager import (
+    V13_ALL_GAMES,
+    V13_DUEL_GAMES,
+    V15_ALL_GAMES,
+    V15_DUEL_GAMES,
+    RoomManager,
+)
 
 
 class GameRoomServer:
@@ -48,6 +54,12 @@ class GameRoomServer:
         "games_v13_b.js",
         "v13_a.css",
         "v13_b.css",
+        "games_v15_a.js",
+        "games_v15_b.js",
+        "games_v15_c.js",
+        "v15_a.css",
+        "v15_b.css",
+        "v15_c.css",
         "starlight_sky.js",
         "starlight.css",
         "guest_bots.js",
@@ -298,6 +310,10 @@ class GameRoomServer:
             "/api/room/{access_token}/v13/action",
             self._v13_action,
         )
+        app.router.add_post(
+            "/api/room/{access_token}/v15/action",
+            self._v15_action,
+        )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
             "/api/room/{access_token}/draw/strokes", self._draw_strokes
@@ -486,20 +502,33 @@ class GameRoomServer:
         for key, value in payload.items():
             if key not in {"visitor_token", "options"} and key not in start_options:
                 start_options[key] = value
-        is_v13 = room.game_type in V13_ALL_GAMES
-        has_v13_start_intent = any(
+        is_v13_or_v15 = (
+            room.game_type in V13_ALL_GAMES or room.game_type in V15_ALL_GAMES
+        )
+        has_start_intent = any(
             key in payload
-            for key in ("side", "options", "board_size", "mode", "max_moves")
+            for key in (
+                "side",
+                "options",
+                "board_size",
+                "mode",
+                "max_moves",
+                "max_drops",
+                "track_id",
+                "target_length",
+                "puzzle_id",
+            )
         )
         auto_start: bool | None = (
             False
-            if room.game_type in V13_DUEL_GAMES and not has_v13_start_intent
+            if (room.game_type in V13_DUEL_GAMES or room.game_type in V15_DUEL_GAMES)
+            and not has_start_intent
             else None
         )
         await self.manager.claim_and_start(
             room,
             visitor_token,
-            str(payload.get("side") or ("" if is_v13 else "human_black")),
+            str(payload.get("side") or ("" if is_v13_or_v15 else "human_black")),
             board_id=str(payload.get("board_id") or ""),
             options=start_options or None,
             auto_start=auto_start,
@@ -521,7 +550,11 @@ class GameRoomServer:
         for key, value in payload.items():
             if key not in {"visitor_token", "options"} and key not in start_options:
                 start_options[key] = value
-        default_side = "" if room.game_type in V13_ALL_GAMES else "human_black"
+        default_side = (
+            ""
+            if (room.game_type in V13_ALL_GAMES or room.game_type in V15_ALL_GAMES)
+            else "human_black"
+        )
         await self.manager.start_game(
             room,
             visitor_token,
@@ -1281,6 +1314,16 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         result = await self.manager.v13_action(room, visitor_token, payload)
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _v15_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.v15_action(room, visitor_token, payload)
         return self._response(
             {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
         )

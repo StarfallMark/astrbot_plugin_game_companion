@@ -1,4 +1,4 @@
-"""Starlight Game Companion v0.14.0 — Guest Bot Protocol & 48-Game Action Dispatcher.
+"""Starlight Game Companion v0.15.0 — Guest Bot Protocol & 62-Game Action Dispatcher.
 
 Unifies External Cross-Instance Bots (other AstrBot instances, OpenClaw, Claude/Gemini
 Agents, custom scripts) and Same-AstrBot Multi-Model/Persona Guest Bots behind a strict
@@ -39,6 +39,30 @@ V13_MULTI_GAMES: frozenset[str] = frozenset(
     }
 )
 V13_ALL_GAMES: frozenset[str] = V13_DUEL_GAMES | V13_MULTI_GAMES
+
+V15_DUEL_GAMES: frozenset[str] = frozenset(
+    {
+        "planet_merge",
+        "word_connections",
+        "starlight_echo",
+        "starlight_rhythm",
+        "spire_climb",
+    }
+)
+V15_MULTI_GAMES: frozenset[str] = frozenset(
+    {
+        "starlight_auction",
+        "mini_monopoly",
+        "starlight_settlers",
+        "auto_battler",
+        "starlight_chase",
+        "blokus",
+        "carcassonne",
+        "starlight_court",
+        "mini_trpg",
+    }
+)
+V15_ALL_GAMES: frozenset[str] = V15_DUEL_GAMES | V15_MULTI_GAMES
 
 GAME_LABELS: dict[str, str] = {
     "gomoku": "五子棋",
@@ -89,6 +113,20 @@ GAME_LABELS: dict[str, str] = {
     "exploding_kittens": "超新星炸弹猫",
     "wavelength": "星盘波长",
     "micro_mystery": "迷你搜证推理",
+    "planet_merge": "行星大合成",
+    "word_connections": "星穹连词",
+    "starlight_echo": "星盘回响",
+    "starlight_rhythm": "星轨节拍",
+    "spire_climb": "星穹爬塔",
+    "starlight_auction": "星穹拍卖行",
+    "mini_monopoly": "迷你星际大富翁",
+    "starlight_settlers": "星海拓荒",
+    "auto_battler": "星穹迷你自走棋",
+    "starlight_chase": "星海追凶",
+    "blokus": "星界拼砖",
+    "carcassonne": "星界卡卡颂",
+    "starlight_court": "星穹荒诞法庭",
+    "mini_trpg": "10回合微跑团",
 }
 
 _CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -1261,6 +1299,901 @@ def _hint_v13_micro_mystery(gs: Mapping[str, Any]) -> dict[str, Any]:
         examples=[{"action": "start_vote"}],
         recommended_fallback={"action": "start_vote"},
     )
+
+
+# ----------------------------------------------------------------------
+# 14 v0.15.0 Zero-Cheat Legal Actions Hint Builders
+# ----------------------------------------------------------------------
+
+
+def _hint_v15_planet_merge(gs: Mapping[str, Any], is_cur: bool) -> dict[str, Any]:
+    if _is_game_finished(gs) or gs.get("turn") != "human" or not is_cur:
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待行星大合成对手投放星体。",
+        )
+    planets = [p for p in (gs.get("human_planets") or ()) if isinstance(p, Mapping)]
+    col_counts = [0] * 7
+    for p in planets:
+        raw_x = p.get("x")
+        if isinstance(raw_x, (int, float)) and not isinstance(raw_x, bool):
+            col_idx = min(6, max(0, int(float(raw_x) * 7)))
+            col_counts[col_idx] += 1
+    ranked_cols = sorted(range(7), key=lambda c: (col_counts[c], abs(c - 3)))
+    examples: list[dict[str, Any]] = [
+        {"action": "drop", "column": c} for c in ranked_cols[:3]
+    ]
+    examples.append({"action": "swap_hold"})
+    next_tier = int(gs.get("human_next_tier") or 0)
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=f"轮到你投放 Lv.{next_tier + 1} 星体，可指定 column (0–6) 投放（drop）或切换暂存星体（swap_hold）。",
+        examples=examples,
+        recommended_fallback={"action": "drop", "column": ranked_cols[0]},
+    )
+
+
+def _hint_v15_word_connections(gs: Mapping[str, Any], is_cur: bool) -> dict[str, Any]:
+    if _is_game_finished(gs) or gs.get("turn") != "human" or not is_cur:
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星穹连词对手或搭档行动。",
+        )
+    remaining = [str(w) for w in (gs.get("remaining_words") or ()) if str(w).strip()]
+    if len(remaining) < 4:
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="当前剩余词语不足 4 个。",
+        )
+    hints_left = int(gs.get("hints_left") or 0)
+    move_count = int(gs.get("move_count") or 0)
+    revealed_hints = [
+        h for h in (gs.get("revealed_hints") or ()) if isinstance(h, Mapping)
+    ]
+
+    # Build zero-cheat candidate 4-word group strictly from public remaining_words + revealed_hints
+    chosen: list[str] = []
+    if len(remaining) == 4:
+        chosen = list(remaining)
+    else:
+        for h in revealed_hints:
+            samples = [
+                str(w)
+                for w in (h.get("sample_words") or ())
+                if str(w) in remaining
+            ]
+            if len(samples) >= 2:
+                chosen = list(dict.fromkeys(samples))
+                break
+        n = len(remaining)
+        offset = (move_count * 3) % n
+        for step in range(n):
+            word = remaining[(offset + step) % n]
+            if word not in chosen:
+                chosen.append(word)
+            if len(chosen) == 4:
+                break
+
+    alt_offset = ((move_count + 1) * 5) % len(remaining)
+    alt_words: list[str] = []
+    for step in range(len(remaining)):
+        w = remaining[(alt_offset + step) % len(remaining)]
+        if w not in alt_words:
+            alt_words.append(w)
+        if len(alt_words) == 4:
+            break
+
+    examples: list[dict[str, Any]] = [{"action": "submit", "words": chosen}]
+    if len(alt_words) == 4 and set(alt_words) != set(chosen):
+        examples.append({"action": "submit", "words": alt_words})
+    if hints_left > 0:
+        examples.append({"action": "hint"})
+    examples.append({"action": "shuffle"})
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=(
+            f"请从剩余 {len(remaining)} 个词中选出同一主题的 4 个词提交（submit），"
+            f"剩余容错 {int(gs.get('mistakes_left') or 0)} 次、提示 {hints_left} 次。"
+        ),
+        examples=examples[:4],
+        recommended_fallback={"action": "submit", "words": chosen},
+    )
+
+
+def _hint_v15_starlight_echo(gs: Mapping[str, Any], is_cur: bool) -> dict[str, Any]:
+    if _is_game_finished(gs) or gs.get("turn") != "human" or not is_cur:
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星盘回响对手或搭档接奏。",
+        )
+    seq = [int(n) for n in (gs.get("sequence") or ()) if isinstance(n, int) and not isinstance(n, bool)]
+    last_note = seq[-1] if seq else 0
+    next_a = (last_note + 1) % 8
+    next_b = (last_note + 2) % 8
+    mode = str(gs.get("mode") or "duel")
+    target_len = int(gs.get("target_length") or 10)
+    if mode == "coop" and len(seq) >= target_len:
+        primary = {"action": "play_sequence", "notes": list(seq)}
+        examples = [primary, {"action": "replay_hint"}]
+    else:
+        primary = {"action": "play_sequence", "notes": [*seq, next_a]}
+        examples = [
+            primary,
+            {"action": "play_sequence", "notes": [*seq, next_b]},
+            {"action": "play_sequence", "notes": list(seq)},
+        ]
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=(
+            f"轮到你复现当前 {len(seq)} 音星穹旋律（sequence）并可追加 1 个新音符（0–7）提交 play_sequence。"
+        ),
+        examples=examples[:4],
+        recommended_fallback=primary,
+    )
+
+
+def _hint_v15_starlight_rhythm(gs: Mapping[str, Any], is_cur: bool) -> dict[str, Any]:
+    if (
+        _is_game_finished(gs)
+        or gs.get("turn") != "human"
+        or str(gs.get("phase") or "") != "ready"
+        or not is_cur
+    ):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星轨节拍结算或对手演奏。",
+        )
+    track = gs.get("track") if isinstance(gs.get("track"), Mapping) else {}
+    total_notes = max(1, int(track.get("note_count") or 24))
+    cur_track_id = str(track.get("id") or "star_waltz")
+    catalog = [
+        c for c in (track.get("tracks_catalog") or ()) if isinstance(c, Mapping)
+    ]
+    alt_track = next(
+        (str(c.get("id")) for c in catalog if str(c.get("id") or "") and str(c.get("id")) != cur_track_id),
+        "",
+    )
+    perf = int(total_notes * 0.75)
+    great = int(total_notes * 0.20)
+    good = total_notes - perf - great
+    examples: list[dict[str, Any]] = [
+        {"action": "auto_play"},
+        {
+            "action": "submit_run",
+            "perfect": perf,
+            "great": great,
+            "good": good,
+            "miss": 0,
+            "max_combo": total_notes,
+        },
+    ]
+    if alt_track:
+        examples.append({"action": "select_track", "track_id": alt_track})
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=(
+            f"星轨节拍《{track.get('title', cur_track_id)}》（共 {total_notes} 音符）已就绪，"
+            "客座 Bot 可直接发送 auto_play 自动完成演奏，或用 submit_run 提交成绩单。"
+        ),
+        examples=examples[:4],
+        recommended_fallback={"action": "auto_play"},
+    )
+
+
+def _hint_v15_spire_climb(gs: Mapping[str, Any], is_cur: bool) -> dict[str, Any]:
+    if _is_game_finished(gs) or gs.get("turn") != "human" or not is_cur:
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星穹爬塔状态更新。",
+        )
+    phase = str(gs.get("phase") or "")
+    if phase == "map":
+        avail = [str(nid) for nid in (gs.get("available_node_ids") or ()) if str(nid)]
+        examples = [{"action": "choose_node", "node_id": nid} for nid in avail[:4]]
+        return _hint(
+            is_your_turn=True,
+            can_act=bool(examples),
+            summary="星图选路阶段：请从 available_node_ids 中选择下一个节点（choose_node）。",
+            examples=examples,
+            recommended_fallback=examples[0] if examples else None,
+        )
+    if phase == "combat":
+        hand = [c for c in (gs.get("hand") or ()) if isinstance(c, Mapping)]
+        enemies = [e for e in (gs.get("enemies") or ()) if isinstance(e, Mapping)]
+        alive_idx = next(
+            (
+                int(e.get("index", idx))
+                for idx, e in enumerate(enemies)
+                if e.get("alive", True) and int(e.get("hp") or 0) > 0
+            ),
+            0,
+        )
+        examples: list[dict[str, Any]] = []
+        for idx, card in enumerate(hand):
+            if card.get("playable") is True:
+                c_idx = int(card.get("index", idx))
+                item: dict[str, Any] = {"action": "play_card", "card_index": c_idx}
+                if str(card.get("target_mode") or "") == "single_enemy":
+                    item["target_index"] = alive_idx
+                examples.append(item)
+                if len(examples) >= 3:
+                    break
+        examples.append({"action": "end_turn"})
+        fallback = examples[0]
+        player = gs.get("player") if isinstance(gs.get("player"), Mapping) else {}
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=(
+                f"星塔战斗阶段（HP {player.get('hp', 0)}/{player.get('max_hp', 0)} · "
+                f"能量 {player.get('energy', 0)}）：可打出可用手牌（play_card）或结束回合（end_turn）。"
+            ),
+            examples=examples[:4],
+            recommended_fallback=fallback,
+        )
+    if phase == "reward":
+        choices = [c for c in (gs.get("reward_choices") or ()) if isinstance(c, Mapping)]
+        examples = [
+            {"action": "pick_card", "card_id": str(c.get("card_id") or "")}
+            for c in choices[:3]
+            if c.get("card_id")
+        ]
+        examples.append({"action": "skip_reward"})
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="战利品阶段：可三选一加入牌组（pick_card）或跳过领取金币（skip_reward）。",
+            examples=examples[:4],
+            recommended_fallback=examples[0],
+        )
+    if phase == "campfire":
+        cf = gs.get("campfire_info") if isinstance(gs.get("campfire_info"), Mapping) else {}
+        player = gs.get("player") if isinstance(gs.get("player"), Mapping) else {}
+        upgradable = [int(i) for i in (cf.get("upgradable_indices") or ())]
+        hp = int(player.get("hp") or 0)
+        max_hp = max(1, int(player.get("max_hp") or 72))
+        examples = [{"action": "rest"}]
+        if upgradable:
+            examples.append({"action": "upgrade", "deck_index": upgradable[0]})
+        fallback = (
+            {"action": "rest"}
+            if hp < int(max_hp * 0.75) or not upgradable
+            else {"action": "upgrade", "deck_index": upgradable[0]}
+        )
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="星火营地阶段：可休整回血（rest）或强化一张卡牌（upgrade）。",
+            examples=examples,
+            recommended_fallback=fallback,
+        )
+    if phase == "shop":
+        shop = gs.get("shop_items") if isinstance(gs.get("shop_items"), Mapping) else {}
+        examples = []
+        for c in (shop.get("cards") or ()):
+            if isinstance(c, Mapping) and c.get("affordable") and not c.get("sold"):
+                examples.append({"action": "buy_card", "index": int(c.get("index", 0))})
+                break
+        for r in (shop.get("relics") or ()):
+            if isinstance(r, Mapping) and r.get("affordable") and not r.get("sold"):
+                examples.append({"action": "buy_relic", "index": int(r.get("index", 0))})
+                break
+        heal = shop.get("heal") if isinstance(shop.get("heal"), Mapping) else {}
+        if heal.get("affordable") and not heal.get("purchased"):
+            examples.append({"action": "heal_shop"})
+        examples.append({"action": "leave_shop"})
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="星港商栈阶段：可购买卡牌/遗物/治疗，或发送 leave_shop 继续爬塔。",
+            examples=examples[:4],
+            recommended_fallback={"action": "leave_shop"},
+        )
+    if phase == "event":
+        ev = gs.get("event_data") if isinstance(gs.get("event_data"), Mapping) else {}
+        opts = ev.get("options") if isinstance(ev.get("options"), list) else []
+        count = max(1, len(opts))
+        examples = [{"action": "choose_event", "option": i} for i in range(min(4, count))]
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=f"星海奇遇「{ev.get('title', '未知事件')}」：请选择一个事件选项（choose_event）。",
+            examples=examples,
+            recommended_fallback={"action": "choose_event", "option": 0},
+        )
+    return _hint(is_your_turn=False, can_act=False, summary="当前阶段暂无可执行操作。")
+
+
+def _hint_v15_starlight_auction(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星穹拍卖行其他藏家行动。",
+        )
+    phase = str(gs.get("phase") or "")
+    viewer_id = str(gs.get("viewer_seat_id") or "")
+    me = _find_seat(gs, viewer_id) or {}
+    my_coins = int(me.get("coins") or 0)
+
+    if phase == "select_card":
+        my_hand = [c for c in (gs.get("my_hand") or ()) if isinstance(c, Mapping)]
+        examples: list[dict[str, Any]] = []
+        for card in my_hand[:4]:
+            cid = str(card.get("card_id") or "")
+            if not cid:
+                continue
+            item: dict[str, Any] = {"action": "offer", "card_id": cid}
+            if str(card.get("auction_type") or "") == "fixed":
+                item["fixed_price"] = min(my_coins, 15)
+            examples.append(item)
+        return _hint(
+            is_your_turn=True,
+            can_act=bool(examples),
+            summary="你是本轮拍卖师！请从私密手牌 my_hand 选择 1 幅画作上拍（offer）。",
+            examples=examples,
+            recommended_fallback=examples[0] if examples else None,
+        )
+
+    auc = gs.get("active_auction") if isinstance(gs.get("active_auction"), Mapping) else {}
+    atype = str(auc.get("auction_type") or "")
+    is_auctioneer = viewer_id == str(auc.get("auctioneer_seat_id") or "")
+
+    if atype == "sealed":
+        bid_amt = min(my_coins, 12)
+        low_amt = min(my_coins, 5)
+        examples = [
+            {"action": "bid", "amount": bid_amt},
+            {"action": "bid", "amount": low_amt},
+            {"action": "pass_bid"},
+        ]
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=f"暗标竞拍阶段（你持有 {my_coins} 星币）：请秘密提交出价（bid）或放弃（pass_bid）。",
+            examples=examples,
+            recommended_fallback={"action": "bid", "amount": low_amt},
+        )
+    if atype == "open":
+        min_bid = int(auc.get("highest_bid") or 0) + 1
+        examples = []
+        if my_coins >= min_bid:
+            examples.append({"action": "bid", "amount": min_bid})
+        examples.append({"action": "pass_bid"})
+        fallback = (
+            {"action": "bid", "amount": min_bid}
+            if my_coins >= min_bid and min_bid <= 20
+            else {"action": "pass_bid"}
+        )
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=f"公开竞价（最低加价至 {min_bid} 星币，你持有 {my_coins} 星币）：可加价（bid）或放弃（pass_bid）。",
+            examples=examples,
+            recommended_fallback=fallback,
+        )
+    if atype == "fixed":
+        asking = int(auc.get("asking_price") or 0)
+        examples = []
+        if my_coins >= asking:
+            examples.append({"action": "buy_now"})
+        examples.append({"action": "pass_bid"})
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=f"一口价拍卖（定价 {asking} 星币，你持有 {my_coins} 星币）：可买下（buy_now）或跳过（pass_bid）。",
+            examples=examples,
+            recommended_fallback={"action": "pass_bid"},
+        )
+    if atype == "dutch":
+        asking = int(auc.get("asking_price") or 0)
+        if is_auctioneer:
+            examples = [{"action": "drop_price"}]
+            if my_coins >= asking:
+                examples.append({"action": "buy_now"})
+            return _hint(
+                is_your_turn=True,
+                can_act=True,
+                summary=f"荷兰式拍卖无人接盘（当前价 {asking} 星币）：请降价（drop_price）继续拍卖。",
+                examples=examples,
+                recommended_fallback={"action": "drop_price"},
+            )
+        examples = []
+        if my_coins >= asking:
+            examples.append({"action": "buy_now"})
+        examples.append({"action": "pass_bid"})
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=f"荷兰式降价拍（当前价 {asking} 星币，你持有 {my_coins} 星币）：可抢拍（buy_now）或观望（pass_bid）。",
+            examples=examples,
+            recommended_fallback={"action": "pass_bid"},
+        )
+    return _hint(is_your_turn=False, can_act=False, summary="等待拍卖阶段推进。")
+
+
+def _hint_v15_mini_monopoly(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待迷你星际大富翁其他玩家行动。",
+        )
+    phase = str(gs.get("phase") or "")
+    if phase == "roll":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="轮到你掷双骰移动（roll）。",
+            examples=[{"action": "roll"}],
+            recommended_fallback={"action": "roll"},
+        )
+    if phase == "trade_pending":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="有玩家向你发起了星港交易提案，请选择接受或拒绝（respond_trade）。",
+            examples=[
+                {"action": "respond_trade", "accept": True},
+                {"action": "respond_trade", "accept": False},
+            ],
+            recommended_fallback={"action": "respond_trade", "accept": False},
+        )
+    lh = gs.get("legal_hints") if isinstance(gs.get("legal_hints"), Mapping) else {}
+    pending_buy = gs.get("pending_buy_tile_id")
+    if pending_buy is not None:
+        examples: list[dict[str, Any]] = []
+        if lh.get("can_buy"):
+            examples.append({"action": "buy"})
+        examples.append({"action": "skip_buy"})
+        fallback = {"action": "buy"} if lh.get("can_buy") else {"action": "skip_buy"}
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="你抵达了一处无主星港：可购入（buy）或跳过（skip_buy）。",
+            examples=examples,
+            recommended_fallback=fallback,
+        )
+    examples = []
+    upgradeable = [int(t) for t in (lh.get("upgradeable_tiles") or ())]
+    if upgradeable:
+        examples.append({"action": "upgrade", "tile_id": upgradeable[0]})
+    unmort = [int(t) for t in (lh.get("unmortgageable_tiles") or ())]
+    if unmort:
+        examples.append({"action": "unmortgage", "tile_id": unmort[0]})
+    examples.append({"action": "end_turn"})
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary="地产管理阶段：可建造观星塔（upgrade）、赎回抵押（unmortgage）、发起交易或结束回合（end_turn）。",
+        examples=examples[:4],
+        recommended_fallback={"action": "end_turn"},
+    )
+
+
+def _hint_v15_starlight_settlers(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星海拓荒其他拓荒者行动。",
+        )
+    phase = str(gs.get("phase") or "")
+    if phase == "roll":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="轮到你掷 2d6 采集星矿（roll）。",
+            examples=[{"action": "roll"}],
+            recommended_fallback={"action": "roll"},
+        )
+    if phase == "trade_pending":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="收到星矿交易提案，请选择接受或拒绝（respond_trade）。",
+            examples=[
+                {"action": "respond_trade", "accept": True},
+                {"action": "respond_trade", "accept": False},
+            ],
+            recommended_fallback={"action": "respond_trade", "accept": False},
+        )
+    la = gs.get("legal_actions") if isinstance(gs.get("legal_actions"), Mapping) else {}
+    my_res = gs.get("my_resources") if isinstance(gs.get("my_resources"), Mapping) else {}
+    examples: list[dict[str, Any]] = []
+    upg = [int(n) for n in (la.get("upgradeable_nodes") or ())]
+    if upg:
+        examples.append({"action": "upgrade_city", "node_id": upg[0]})
+    nodes = [int(n) for n in (la.get("buildable_nodes") or ())]
+    if nodes:
+        examples.append({"action": "build_outpost", "node_id": nodes[0]})
+    edges = [int(e) for e in (la.get("buildable_edges") or ())]
+    if edges:
+        examples.append({"action": "build_lane", "edge_id": edges[0]})
+    if la.get("can_buy_dev"):
+        examples.append({"action": "buy_dev"})
+    bankable = [str(r) for r in (la.get("bank_tradeable_resources") or ()) if str(r)]
+    if bankable and len(examples) < 3:
+        give = bankable[0]
+        all_res = ("ore", "crystal", "ether", "grain", "obsidian")
+        receive = min(
+            (r for r in all_res if r != give),
+            key=lambda r: int(my_res.get(r) or 0),
+        )
+        examples.append({"action": "bank_trade", "give": give, "receive": receive})
+    examples.append({"action": "end_turn"})
+    fallback = examples[0]
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary="建设与交易阶段：可建航道/前哨/星城、购科技卡、4:1 银行换矿，或结束回合（end_turn）。",
+        examples=examples[:4],
+        recommended_fallback=fallback,
+    )
+
+
+def _hint_v15_auto_battler(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星穹迷你自走棋其他棋手准备或战斗结算。",
+        )
+    phase = str(gs.get("phase") or "")
+    if phase == "battle_replay":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="本轮战斗模拟已回放完毕，发送 next_round 进入下一备战回合。",
+            examples=[{"action": "next_round"}],
+            recommended_fallback={"action": "next_round"},
+        )
+    viewer_id = str(gs.get("viewer_seat_id") or "")
+    me = _find_seat(gs, viewer_id) or {}
+    gold = int(me.get("gold") or 0)
+    team_cap = int(gs.get("team_cap") or 3)
+    bench_limit = int(gs.get("bench_limit") or 6)
+    reroll_cost = int(gs.get("reroll_cost") or 2)
+    deploy_rows = [int(r) for r in (gs.get("deploy_rows") or (3, 4))]
+    board_size = int(gs.get("board_size") or 5)
+    my_shop = gs.get("my_shop") if isinstance(gs.get("my_shop"), list) else []
+    my_board = [u for u in (gs.get("my_board") or ()) if isinstance(u, Mapping)]
+    my_bench = [u for u in (gs.get("my_bench") or ()) if isinstance(u, Mapping)]
+
+    examples: list[dict[str, Any]] = []
+    deploy_action: dict[str, Any] | None = None
+    if len(my_board) < team_cap and my_bench:
+        occupied = {
+            (int(u.get("row", -1)), int(u.get("col", -1)))
+            for u in my_board
+            if u.get("row") is not None and u.get("col") is not None
+        }
+        open_cell = next(
+            (
+                (r, c)
+                for r in deploy_rows
+                for c in range(board_size)
+                if (r, c) not in occupied
+            ),
+            None,
+        )
+        uid = str(my_bench[0].get("unit_id") or "")
+        if open_cell is not None and uid:
+            deploy_action = {
+                "action": "deploy",
+                "unit_id": uid,
+                "row": open_cell[0],
+                "col": open_cell[1],
+            }
+            examples.append(deploy_action)
+
+    buy_action: dict[str, Any] | None = None
+    has_room = len(my_board) < team_cap or len(my_bench) < bench_limit
+    if has_room:
+        for idx, bp in enumerate(my_shop):
+            if not isinstance(bp, Mapping):
+                continue
+            cost = int(bp.get("cost") or 99)
+            if gold >= cost:
+                act = {"action": "buy_unit", "shop_index": idx}
+                if buy_action is None:
+                    buy_action = act
+                examples.append(act)
+                if len(examples) >= 3:
+                    break
+    if gold >= reroll_cost and len(examples) < 3:
+        examples.append({"action": "reroll"})
+    examples.append({"action": "ready"})
+
+    if deploy_action is not None:
+        fallback = deploy_action
+    elif len(my_board) < team_cap and buy_action is not None:
+        fallback = buy_action
+    else:
+        fallback = {"action": "ready"}
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=(
+            f"备战布阵阶段（金币 {gold} · 已上阵 {len(my_board)}/{team_cap}）："
+            "可招募棋子（buy_unit）、布阵（deploy）、刷新商店（reroll）或锁定出战（ready）。"
+        ),
+        examples=examples[:4],
+        recommended_fallback=fallback,
+    )
+
+
+def _hint_v15_starlight_chase(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星海追凶其他角色行动。",
+        )
+    # STRICT ZERO-CHEAT: strictly read viewer's own isolated legal_moves!
+    role = str(gs.get("viewer_role") or "")
+    legal_moves = [
+        m for m in (gs.get("legal_moves") or ()) if isinstance(m, Mapping)
+    ]
+    examples: list[dict[str, Any]] = [
+        {
+            "action": "move",
+            "to_node": int(m["to_node"]),
+            "ticket": str(m["ticket"]),
+        }
+        for m in legal_moves[:4]
+        if m.get("to_node") is not None and m.get("ticket")
+    ]
+    if not examples:
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="当前无可用移动路线，请发送 pass 跳过本回合。",
+            examples=[{"action": "pass"}],
+            recommended_fallback={"action": "pass"},
+        )
+    role_cn = "隐身星盗" if role == "thief" else "星际侦探"
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=f"轮到你（{role_cn}）移动！请从 legal_moves 选择目标站点与交通票（move）。",
+        examples=examples,
+        recommended_fallback=examples[0],
+    )
+
+
+def _hint_v15_blokus(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星界拼砖其他玩家落砖。",
+        )
+    hint_mv = gs.get("legal_hint_move")
+    if isinstance(hint_mv, Mapping) and hint_mv.get("piece_id"):
+        place_act = {
+            "action": "place",
+            "piece_id": str(hint_mv["piece_id"]),
+            "rotation": int(hint_mv.get("rotation", 0)),
+            "flip": bool(hint_mv.get("flip", False)),
+            "row": int(hint_mv["row"]),
+            "col": int(hint_mv["col"]),
+        }
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="轮到你在星界拼砖落子（place），首步占角，后续需角对角相连且禁同色贴边。",
+            examples=[place_act, {"action": "pass"}],
+            recommended_fallback=place_act,
+        )
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary="当前没有合法拼砖落点，请发送 pass 宣告停手。",
+        examples=[{"action": "pass"}],
+        recommended_fallback={"action": "pass"},
+    )
+
+
+def _hint_v15_carcassonne(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星界卡卡颂其他玩家拼图。",
+        )
+    phase = str(gs.get("phase") or "")
+    if phase == "place_tile":
+        placements = [
+            p for p in (gs.get("legal_placements") or ()) if isinstance(p, Mapping)
+        ]
+        examples: list[dict[str, Any]] = []
+        for p in placements[:4]:
+            rots = p.get("rotations") if isinstance(p.get("rotations"), list) else [0]
+            rot = int(rots[0]) if rots else 0
+            examples.append(
+                {
+                    "action": "place_tile",
+                    "x": int(p["x"]),
+                    "y": int(p["y"]),
+                    "rotation": rot,
+                }
+            )
+        return _hint(
+            is_your_turn=True,
+            can_act=bool(examples),
+            summary="拼图阶段：请从 legal_placements 选择合法坐标与旋转角度放置当前瓦片（place_tile）。",
+            examples=examples,
+            recommended_fallback=examples[0] if examples else None,
+        )
+    zones = [str(z) for z in (gs.get("legal_meeple_zones") or ()) if str(z)]
+    examples = [{"action": "place_meeple", "zone": z} for z in zones[:3]]
+    examples.append({"action": "skip_meeple"})
+    fallback = (
+        {"action": "place_meeple", "zone": zones[0]}
+        if zones
+        else {"action": "skip_meeple"}
+    )
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary="派遣米宝阶段：可在刚放置的瓦片区域派驻星灵米宝（place_meeple）或跳过（skip_meeple）。",
+        examples=examples[:4],
+        recommended_fallback=fallback,
+    )
+
+
+def _hint_v15_starlight_court(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待星穹荒诞法庭其他辩手发言或陪审投票。",
+        )
+    phase = str(gs.get("phase") or "")
+    if phase == "argue":
+        case = gs.get("case") if isinstance(gs.get("case"), Mapping) else {}
+        title = str(case.get("title") or "本案")
+        sample = f"法官大人！关于《{title}》，这纯粹是星际量子涨落引发的善意巧合，本辩手理应无罪释放！"
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=f"辩论阶段《{title}》：请提交 140 字以内的搞笑机智辩词（submit_argument）。",
+            examples=[{"action": "submit_argument", "text": sample}],
+            recommended_fallback={"action": "submit_argument", "text": sample},
+        )
+    if phase == "vote":
+        viewer_id = str(gs.get("viewer_seat_id") or "")
+        args = [
+            a
+            for a in (gs.get("arguments") or ())
+            if isinstance(a, Mapping)
+            and not a.get("is_self")
+            and str(a.get("target_seat_id") or "")
+            and str(a.get("target_seat_id")) != viewer_id
+        ]
+        examples = [
+            {"action": "vote", "target_seat_id": str(a["target_seat_id"])}
+            for a in args[:4]
+        ]
+        return _hint(
+            is_your_turn=True,
+            can_act=bool(examples),
+            summary="匿名陪审投票阶段：请为你认为最搞笑的他人辩词投出一票（vote，不可投给自己）。",
+            examples=examples,
+            recommended_fallback=examples[0] if examples else None,
+        )
+    if phase == "verdict":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="法官已落槌裁决，发送 next_round 开启下一案或终局颁奖。",
+            examples=[{"action": "next_round"}],
+            recommended_fallback={"action": "next_round"},
+        )
+    return _hint(is_your_turn=False, can_act=False, summary="等待法庭推进。")
+
+
+def _hint_v15_mini_trpg(gs: Mapping[str, Any]) -> dict[str, Any]:
+    if _is_game_finished(gs) or not gs.get("can_act"):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary="等待 10 回合微跑团其他冒险者行动。",
+        )
+    phase = str(gs.get("phase") or "")
+    viewer_id = str(gs.get("viewer_seat_id") or "")
+    me = _find_seat(gs, viewer_id) or {}
+
+    if phase == "pick_class":
+        classes = [
+            c for c in (gs.get("classes_catalog") or ()) if isinstance(c, Mapping)
+        ]
+        taken = {
+            str(s.get("class_id") or "")
+            for s in (gs.get("seats") or ())
+            if isinstance(s, Mapping) and s.get("class_id")
+        }
+        ordered = sorted(
+            classes,
+            key=lambda c: (str(c.get("class_id") or "") in taken, str(c.get("class_id") or "")),
+        )
+        examples: list[dict[str, Any]] = [
+            {"action": "choose_class", "class_id": str(c["class_id"])}
+            for c in ordered[:3]
+            if c.get("class_id")
+        ]
+        examples.append({"action": "start_adventure"})
+        fallback = (
+            examples[0]
+            if not me.get("class_id") and examples
+            else {"action": "start_adventure"}
+        )
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="冒险准备阶段：请选择角色职业卡（choose_class）或直接启程（start_adventure）。",
+            examples=examples[:4],
+            recommended_fallback=fallback,
+        )
+    if phase == "scene":
+        scene = gs.get("scene") if isinstance(gs.get("scene"), Mapping) else {}
+        choices = [
+            c for c in (scene.get("choices") or ()) if isinstance(c, Mapping)
+        ]
+        my_stats = me.get("stats") if isinstance(me.get("stats"), Mapping) else {}
+        ranked = sorted(
+            choices,
+            key=lambda c: (
+                int(my_stats.get(str(c.get("stat") or ""), 0)) - int(c.get("dc") or 12)
+            ),
+            reverse=True,
+        )
+        examples = [
+            {"action": "act", "choice_index": int(c.get("index", 0))}
+            for c in ranked[:3]
+        ]
+        examples.append(
+            {
+                "action": "act",
+                "text": "仔细侦察现场弱点并伺机突破",
+                "stat": "wit",
+            }
+        )
+        fallback = (
+            {"action": "act", "choice_index": int(ranked[0].get("index", 0))}
+            if ranked
+            else {"action": "act", "choice_index": 0}
+        )
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary=(
+                f"第 {int(gs.get('round') or 1)} 幕「{scene.get('title', '星穹险境')}」："
+                "可选择推荐方案（choice_index 0–2）或自由描述行动（text）进行 D20 检定。"
+            ),
+            examples=examples[:4],
+            recommended_fallback=fallback,
+        )
+    if phase == "resolution":
+        return _hint(
+            is_your_turn=True,
+            can_act=True,
+            summary="本幕 D20 检定与旁白已揭晓，发送 next_scene 推进下一幕。",
+            examples=[{"action": "next_scene"}],
+            recommended_fallback={"action": "next_scene"},
+        )
+    return _hint(is_your_turn=False, can_act=False, summary="等待跑团剧情推进。")
 
 
 def _hint_v10_werewolf(gs: Mapping[str, Any]) -> dict[str, Any]:
@@ -2440,7 +3373,7 @@ def build_legal_actions_hint(
 ) -> dict[str, Any]:
     """Build a 100% zero-leakage legal-actions hint strictly from the viewer's isolated snapshot.
 
-    NEVER reads secret enemy/deck/role internals from ``room.game`` or ``room.v13_game``.
+    NEVER reads secret enemy/deck/role internals from ``room.game``, ``room.v13_game``, or ``room.v15_game``.
     """
     isolated = snap if isinstance(snap, Mapping) else room.public_snapshot(viewer_token)
     status = str(isolated.get("status") or "waiting")
@@ -2504,6 +3437,36 @@ def build_legal_actions_hint(
     gs = isolated.get("game")
     if not isinstance(gs, Mapping):
         return _hint(is_your_turn=False, can_act=False, summary="当前暂无活跃对局状态。")
+
+    # 14 v15 games
+    if game_type == "planet_merge":
+        return _hint_v15_planet_merge(gs, is_cur)
+    if game_type == "word_connections":
+        return _hint_v15_word_connections(gs, is_cur)
+    if game_type == "starlight_echo":
+        return _hint_v15_starlight_echo(gs, is_cur)
+    if game_type == "starlight_rhythm":
+        return _hint_v15_starlight_rhythm(gs, is_cur)
+    if game_type == "spire_climb":
+        return _hint_v15_spire_climb(gs, is_cur)
+    if game_type == "starlight_auction":
+        return _hint_v15_starlight_auction(gs)
+    if game_type == "mini_monopoly":
+        return _hint_v15_mini_monopoly(gs)
+    if game_type == "starlight_settlers":
+        return _hint_v15_starlight_settlers(gs)
+    if game_type == "auto_battler":
+        return _hint_v15_auto_battler(gs)
+    if game_type == "starlight_chase":
+        return _hint_v15_starlight_chase(gs)
+    if game_type == "blokus":
+        return _hint_v15_blokus(gs)
+    if game_type == "carcassonne":
+        return _hint_v15_carcassonne(gs)
+    if game_type == "starlight_court":
+        return _hint_v15_starlight_court(gs)
+    if game_type == "mini_trpg":
+        return _hint_v15_mini_trpg(gs)
 
     # 12 v13 games
     if game_type == "chess":
@@ -2635,7 +3598,7 @@ async def dispatch_bot_action(
     *,
     plugin: Any = None,
 ) -> dict[str, Any]:
-    """Universal 48-game action router calling the exact ``RoomManager`` method cleanly."""
+    """Universal 62-game action router calling the exact ``RoomManager`` method cleanly."""
     if not isinstance(payload, Mapping):
         raise ValueError("操作请求体必须是 JSON 对象")
     data = dict(payload)
@@ -2654,7 +3617,11 @@ async def dispatch_bot_action(
                 and k not in start_options
             ):
                 start_options[k] = v
-        default_side = "" if game_type in V13_ALL_GAMES else "human_black"
+        default_side = (
+            ""
+            if (game_type in V13_ALL_GAMES or game_type in V15_ALL_GAMES)
+            else "human_black"
+        )
         await manager.start_game(
             room,
             visitor_token,
@@ -2671,6 +3638,29 @@ async def dispatch_bot_action(
     if action in {"resign", "give_up"}:
         await manager.resign(room, visitor_token=visitor_token)
         return {"action": "resign", "resigned": True}
+
+    # 14 v15 games
+    if game_type in V15_ALL_GAMES:
+        v15_payload = {k: v for k, v in data.items() if k != "visitor_token"}
+        if game_type == "planet_merge":
+            if "column" not in v15_payload and "col" in v15_payload:
+                v15_payload["column"] = v15_payload["col"]
+        elif game_type == "blokus":
+            if "col" not in v15_payload and "column" in v15_payload:
+                v15_payload["col"] = v15_payload["column"]
+        elif game_type == "auto_battler":
+            if "col" not in v15_payload and "column" in v15_payload:
+                v15_payload["col"] = v15_payload["column"]
+        elif game_type == "starlight_court":
+            if action == "argue":
+                v15_payload["action"] = "submit_argument"
+            if "target_seat_id" not in v15_payload and "target" in v15_payload:
+                v15_payload["target_seat_id"] = v15_payload["target"]
+        elif game_type == "mini_trpg":
+            if "choice_index" not in v15_payload and "choice" in v15_payload:
+                v15_payload["choice_index"] = v15_payload["choice"]
+        result = await manager.v15_action(room, visitor_token, v15_payload)
+        return dict(result) if isinstance(result, Mapping) else {"action": action}
 
     # 12 v13 games
     if game_type in V13_ALL_GAMES:
@@ -3191,7 +4181,7 @@ def build_bot_skill_markdown(base_url: str = "") -> str:
     return (
         "---\n"
         "name: starlight-game-companion-player\n"
-        "description: 作为独立玩家通过 HTTP 协议加入「星光游戏伴侣」房间，支持 48 款桌游/棋牌、事件驱动长轮询与防机器人互聊保护。\n"
+        "description: 作为独立玩家通过 HTTP 协议加入「星光游戏伴侣」房间，支持 62 款桌游/棋牌、事件驱动长轮询与防机器人互聊保护。\n"
         "---\n\n"
         "# 星光游戏伴侣 · 外部 Bot / Agent 接入指南\n\n"
         "## 1. 加入房间\n\n"

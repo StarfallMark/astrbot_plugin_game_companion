@@ -36,6 +36,25 @@
     "micro_mystery",
   ];
   const V13_COOP_GAMES = ["wavelength", "micro_mystery"];
+  const V15_DUEL_GAMES = [
+    "planet_merge",
+    "word_connections",
+    "starlight_echo",
+    "starlight_rhythm",
+    "spire_climb",
+  ];
+  const V15_MULTI_GAMES = [
+    "starlight_auction",
+    "mini_monopoly",
+    "starlight_settlers",
+    "auto_battler",
+    "starlight_chase",
+    "blokus",
+    "carcassonne",
+    "starlight_court",
+    "mini_trpg",
+  ];
+  const V15_COOP_GAMES = ["mini_trpg"];
 
   const GAME_LABELS = {
     gomoku: "五子棋",
@@ -86,6 +105,20 @@
     exploding_kittens: "超新星炸弹猫",
     wavelength: "星盘波长",
     micro_mystery: "迷你搜证推理",
+    starlight_auction: "星穹拍卖行",
+    mini_monopoly: "迷你星际大富翁",
+    starlight_settlers: "星海拓荒",
+    auto_battler: "星穹迷你自走棋",
+    starlight_chase: "星海追凶",
+    blokus: "星界拼砖",
+    carcassonne: "星界卡卡颂",
+    starlight_court: "星穹荒诞法庭",
+    mini_trpg: "10回合微跑团",
+    planet_merge: "行星大合成",
+    word_connections: "星穹连词",
+    starlight_echo: "星盘回响",
+    starlight_rhythm: "星轨节拍",
+    spire_climb: "星穹爬塔",
   };
 
   const GAME_ICONS = {
@@ -137,6 +170,20 @@
     exploding_kittens: "flame",
     wavelength: "compass",
     micro_mystery: "search",
+    starlight_auction: "gavel",
+    mini_monopoly: "landmark",
+    starlight_settlers: "hexagon",
+    auto_battler: "swords",
+    starlight_chase: "footprints",
+    blokus: "blocks",
+    carcassonne: "castle",
+    starlight_court: "scale",
+    mini_trpg: "scroll-text",
+    planet_merge: "globe",
+    word_connections: "link-2",
+    starlight_echo: "music",
+    starlight_rhythm: "disc-3",
+    spire_climb: "mountain",
   };
 
   const V13_BADGE_HINT_PATTERNS = [
@@ -153,6 +200,20 @@
     { key: "kitten", icon: "flame", fallbackName: "拆弹灵猫" },
     { key: "wavelength", icon: "compass", fallbackName: "同频共鸣" },
     { key: "mystery", icon: "search", fallbackName: "星镜神探" },
+    { key: "planet_supernova", icon: "globe", fallbackName: "超新星铸造师" },
+    { key: "word_weaver", icon: "link-2", fallbackName: "星穹织词师" },
+    { key: "echo_maestro", icon: "music", fallbackName: "星盘乐师" },
+    { key: "rhythm_virtuoso", icon: "disc-3", fallbackName: "星轨演奏家" },
+    { key: "spire_conqueror", icon: "mountain", fallbackName: "星塔征服者" },
+    { key: "auction_tycoon", icon: "gavel", fallbackName: "拍卖行大亨" },
+    { key: "monopoly_baron", icon: "landmark", fallbackName: "星港大亨" },
+    { key: "settlers_pioneer", icon: "hexagon", fallbackName: "星海拓荒王" },
+    { key: "autobattler_tactician", icon: "swords", fallbackName: "星灵战术家" },
+    { key: "chase_mastermind", icon: "footprints", fallbackName: "星海神探" },
+    { key: "blokus_architect", icon: "blocks", fallbackName: "星界建筑师" },
+    { key: "carcassonne_lord", icon: "castle", fallbackName: "卡卡颂领主" },
+    { key: "court_orator", icon: "scale", fallbackName: "金牌大辩手" },
+    { key: "trpg_legend", icon: "scroll-text", fallbackName: "微跑团传奇" },
   ];
 
   const CHESS_GLYPHS = {
@@ -595,6 +656,79 @@
           micro_mystery: viewerWon ? "真相大白 · 锁定真凶！" : "迷雾未散 · 下案再破",
         };
         headline = game.winner_label || fallbackHeadlines[type] || `${gLabel} · 精彩收官！`;
+      } else if (V15_DUEL_GAMES.includes(type)) {
+        subline = game.mode === "solo"
+          ? `${gLabel} · 单人星穹挑战`
+          : game.mode === "coop"
+          ? `${gLabel} · 双星协作模式`
+          : `${gLabel} · ${host.difficultyLabel(room?.difficulty)}`;
+        const winTitles = {
+          planet_merge: game.mode === "solo" ? "超新星诞生 · 星海凯旋！" : "行星合成 · 竞速大捷！",
+          word_connections: game.mode === "coop" ? "词海同频 · 协作破译！" : "星穹连词 · 完美归类！",
+          starlight_echo: game.mode === "coop" ? "双星协奏 · 完美回响！" : "星盘回响 · 乐律封王！",
+          starlight_rhythm: game.mode === "solo" ? "星轨全连 · 演奏圆满！" : "星轨节拍 · 同谱大捷！",
+          spire_climb: game.mode === "coop" ? "双星登顶 · 征服星塔！" : "星穹爬塔 · 凯旋登顶！",
+        };
+        if (game.draw || game.winner === "draw") {
+          tier = "draw";
+          headline = "旗鼓相当 · 精彩平局";
+        } else if (game.winner === "human") {
+          tier = "victory";
+          headline = winTitles[type] || `${gLabel} · 精彩获胜！`;
+        } else {
+          tier = "defeat";
+          headline = "星穹历练 · 下局再战";
+        }
+      } else if (V15_MULTI_GAMES.includes(type)) {
+        const seatCount = Array.isArray(game.seats) ? game.seats.length : 0;
+        const modeTag = type === "mini_trpg"
+          ? "星穹跑团"
+          : type === "starlight_court"
+          ? "多人法庭"
+          : "多人策略";
+        subline = `${gLabel} · ${modeTag}${seatCount ? ` (${seatCount}人局)` : ""}`;
+        const viewerSeatId = game.viewer_seat_id;
+        const viewerSeat = Array.isArray(game.seats)
+          ? game.seats.find((s) => s.seat_id === viewerSeatId)
+          : null;
+        const winSeatIds = Array.isArray(game.winner_seat_ids) ? game.winner_seat_ids : [];
+        let viewerWon = false;
+        let isDefeat = false;
+        if (type === "mini_trpg") {
+          viewerWon = Boolean(
+            game.winner === "party" || game.winner === "victory" || game.winner === "human"
+            || (viewerSeatId && winSeatIds.includes(viewerSeatId)),
+          );
+          isDefeat = Boolean(game.finished && !viewerWon && game.winner !== "draw");
+        } else if (type === "starlight_chase") {
+          viewerWon = Boolean(
+            (viewerSeatId && winSeatIds.includes(viewerSeatId))
+            || (viewerSeat?.role && (
+              (game.winner === "thief" && viewerSeat.role === "thief")
+              || (game.winner === "detectives" && viewerSeat.role === "detective")
+            )),
+          );
+          isDefeat = Boolean(viewerSeat && game.winner && game.winner !== "draw" && !viewerWon);
+        } else {
+          const winIds = winSeatIds.length
+            ? winSeatIds
+            : String(game.winner || "").split(",").filter(Boolean);
+          viewerWon = Boolean(viewerSeatId && winIds.includes(viewerSeatId));
+          isDefeat = Boolean(viewerSeatId && winIds.length > 0 && game.winner !== "draw" && !viewerWon);
+        }
+        tier = viewerWon ? "victory" : (isDefeat ? "defeat" : "draw");
+        const fallbackHeadlines = {
+          starlight_auction: "金槌落定 · 藏家夺魁！",
+          mini_monopoly: "星港大亨 · 富甲星河！",
+          starlight_settlers: "星海拓荒 · 建城称王！",
+          auto_battler: "星灵列阵 · 战棋夺冠！",
+          starlight_chase: game.winner === "thief" ? "暗影脱身 · 星盗潜逃！" : "天网恢恢 · 追凶告捷！",
+          blokus: "棱角纵横 · 拼砖封王！",
+          carcassonne: "星城落成 · 卡卡颂封爵！",
+          starlight_court: "妙语连珠 · 法庭封神！",
+          mini_trpg: viewerWon ? "十回传奇 · 跑团凯旋！" : "冒险落幕 · 下团再启",
+        };
+        headline = game.winner_label || fallbackHeadlines[type] || `${gLabel} · 精彩收官！`;
       }
       return { tier, headline, subline };
     }
@@ -612,12 +746,13 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo + 4 v9 Canvas flagships + 4 v10 party Canvas arenas + 4 v13 Canvas arenas
+      // Snapshot live Canvas for 5 board games + Draw & Guess + Ludo + 4 v9 Canvas flagships + 4 v10 party Canvas arenas + 4 v13 Canvas arenas + 4 v15 Canvas arenas
       if ([
         "gomoku", "xiangqi", "othello", "tictactoe", "connect4", "draw_guess", "ludo",
         "laser_chess", "chain_reaction", "tsuro", "peggle",
         "werewolf", "avalon", "uno", "texas_holdem",
         "chess", "go", "hive", "wavelength",
+        "planet_merge", "blokus", "carcassonne", "starlight_chase", "starlight_settlers",
       ].includes(type)) {
         const canvasMap = {
           draw_guess: "drawCanvas",
@@ -636,8 +771,10 @@
         };
         const srcCanvas = type === "wavelength"
           ? document.querySelector("#v13Stage .wl-dial-canvas")
+          : ["planet_merge", "blokus", "carcassonne", "starlight_chase", "starlight_settlers"].includes(type)
+          ? document.querySelector("#v15Stage canvas")
           : document.getElementById(canvasMap[type] || "board");
-        if (srcCanvas && srcCanvas.width > 0 && srcCanvas.height > 0) {
+        if (srcCanvas && srcCanvas.width >= 120 && srcCanvas.height >= 120) {
           const pad = 22;
           const availW = boxW - pad * 2;
           const availH = boxH - pad * 2;
@@ -1667,6 +1804,319 @@
             ctx.fillText(ln, cx, boxY + 324 + i * 30);
           });
         }
+      } else if (type === "planet_merge") {
+        // 10-tier cosmic planets showcase + duel/solo score readout
+        const cx = boxX + boxW / 2;
+        const tiers = ["陨", "彗", "月", "火", "蓝", "海", "土", "红", "超", "✦"];
+        const colors = ["#94a3b8", "#38bdf8", "#cbd5e1", "#f97316", "#22c58b", "#3b82f6", "#eab308", "#ef4444", "#8b5cf6", "#f5d896"];
+        const maxTier = Math.max(0, Math.min(9, Number(game.human_max_tier ?? 0)));
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 24px "PingFang SC", sans-serif';
+        ctx.fillText(`行星大合成 · 最高达成星阶 Lv.${maxTier + 1}`, cx, boxY + 62);
+        for (let i = 0; i < 10; i += 1) {
+          const px = boxX + 68 + i * ((boxW - 136) / 9);
+          const py = boxY + 148;
+          const r = 14 + i * 2.1;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fillStyle = i <= maxTier ? colors[i] : "rgba(148,163,184,0.18)";
+          ctx.fill();
+          if (i === maxTier) {
+            ctx.strokeStyle = "#fff5d6";
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          }
+          ctx.fillStyle = i <= maxTier ? "#091022" : textMuted;
+          ctx.font = '800 14px "PingFang SC", sans-serif';
+          ctx.fillText(tiers[i], px, py + 1);
+        }
+        const isDuel = game.mode !== "solo";
+        if (isDuel) {
+          ctx.fillStyle = "#22c58b";
+          ctx.font = '900 68px "JetBrains Mono", monospace';
+          ctx.fillText(String(game.human_score ?? 0), boxX + boxW * 0.3, boxY + 286);
+          ctx.fillStyle = textMuted;
+          ctx.font = '800 32px sans-serif';
+          ctx.fillText("VS", cx, boxY + 286);
+          ctx.fillStyle = "#f06a60";
+          ctx.font = '900 68px "JetBrains Mono", monospace';
+          ctx.fillText(String(game.bot_score ?? 0), boxX + boxW * 0.7, boxY + 286);
+          ctx.fillStyle = textMuted;
+          ctx.font = '700 18px "PingFang SC", sans-serif';
+          ctx.fillText("玩家得分", boxX + boxW * 0.3, boxY + 344);
+          ctx.fillText("对手得分", boxX + boxW * 0.7, boxY + 344);
+        } else {
+          ctx.fillStyle = "#f5d896";
+          ctx.font = '900 76px "JetBrains Mono", monospace';
+          ctx.fillText(String(game.human_score ?? 0), cx, boxY + 286);
+          ctx.fillStyle = textMuted;
+          ctx.font = '700 20px "PingFang SC", sans-serif';
+          ctx.fillText(`共投放 ${game.drops_used ?? game.move_count ?? 0} 颗星体`, cx, boxY + 350);
+        }
+      } else if (type === "word_connections") {
+        // 4 color-coded solved connection groups
+        const cx = boxX + boxW / 2;
+        const tierCols = ["#eab308", "#10b981", "#3b82f6", "#a855f7"];
+        const groups = Array.isArray(game.solution_groups) && game.solution_groups.length
+          ? game.solution_groups
+          : (Array.isArray(game.solved_groups) ? game.solved_groups : []);
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 24px "PingFang SC", sans-serif';
+        ctx.fillText(`星穹连词 · 已破译 ${(game.solved_groups || []).length} / 4 组`, cx, boxY + 56);
+        for (let i = 0; i < 4; i += 1) {
+          const gItem = groups[i];
+          const ry = boxY + 94 + i * 84;
+          host.roundedRectPath(ctx, boxX + 46, ry, boxW - 92, 70, 12);
+          ctx.fillStyle = gItem ? tierCols[Number(gItem.tier ?? gItem.difficulty ?? i) % 4] : "rgba(148,163,184,0.16)";
+          ctx.fill();
+          ctx.fillStyle = gItem ? "#0c1424" : textMuted;
+          ctx.font = '800 20px "PingFang SC", sans-serif';
+          ctx.fillText(gItem?.title || `未破译词组 #${i + 1}`, cx, ry + 24);
+          ctx.font = '600 17px "PingFang SC", sans-serif';
+          const wordsStr = Array.isArray(gItem?.words) ? gItem.words.join(" · ") : "？ · ？ · ？ · ？";
+          ctx.fillText(wordsStr, cx, ry + 50);
+        }
+      } else if (type === "starlight_echo") {
+        // 8-note Starlight Pentatonic Harp ring
+        const cx = boxX + boxW / 2;
+        const cy = boxY + 206;
+        const rad = 118;
+        const labels = ["天枢", "天璇", "天玑", "天权", "玉衡", "开阳", "摇光", "北极"];
+        const colors = ["#f5d896", "#38bdf8", "#34d399", "#a78bfa", "#fb7185", "#fbbf24", "#60a5fa", "#c084fc"];
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(207, 169, 98, 0.36)";
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        for (let i = 0; i < 8; i += 1) {
+          const ang = -Math.PI / 2 + (Math.PI * 2 * i) / 8;
+          const nx = cx + Math.cos(ang) * rad;
+          const ny = cy + Math.sin(ang) * rad;
+          ctx.beginPath();
+          ctx.arc(nx, ny, 24, 0, Math.PI * 2);
+          ctx.fillStyle = colors[i];
+          ctx.fill();
+          ctx.fillStyle = "#091022";
+          ctx.font = '800 15px "PingFang SC", sans-serif';
+          ctx.fillText(labels[i], nx, ny + 1);
+        }
+        const seqLen = Array.isArray(game.sequence) ? game.sequence.length : 0;
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '900 44px "JetBrains Mono", monospace';
+        ctx.fillText(`${seqLen} 音`, cx, cy + 2);
+        ctx.fillStyle = textMain;
+        ctx.font = '700 20px "PingFang SC", sans-serif';
+        ctx.fillText(`最高星穹乐章长度 · 得分 ${game.human_score ?? 0}`, cx, boxY + 392);
+      } else if (type === "starlight_rhythm") {
+        // Rhythm Grade Emblem + Accuracy / Combo / Judgment breakdown
+        const cx = boxX + boxW / 2;
+        const hr = game.human_result || {};
+        const br = game.bot_result || null;
+        const grade = hr.grade || "A";
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 22px "PingFang SC", sans-serif';
+        ctx.fillText(`曲目：《${game.track?.title || "星穹圆舞曲"}》 · ${game.track?.bpm || 120} BPM`, cx, boxY + 58);
+        ctx.beginPath();
+        ctx.arc(cx, boxY + 178, 72, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(245, 185, 66, 0.16)";
+        ctx.fill();
+        ctx.strokeStyle = "#f5b942";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '900 66px "JetBrains Mono", monospace';
+        ctx.fillText(grade, cx, boxY + 184);
+        ctx.fillStyle = textMain;
+        ctx.font = '800 26px "JetBrains Mono", monospace';
+        ctx.fillText(
+          `${hr.score ?? 0} 分 · 准度 ${Math.round(Number(hr.accuracy ?? 0))}% · MAX ${hr.max_combo ?? 0} 连击`,
+          cx,
+          boxY + 298,
+        );
+        ctx.fillStyle = textMuted;
+        ctx.font = '700 18px "PingFang SC", sans-serif';
+        ctx.fillText(
+          `P ${hr.perfect ?? 0}  ·  G ${hr.great ?? 0}  ·  OK ${hr.good ?? 0}  ·  M ${hr.miss ?? 0}`,
+          cx,
+          boxY + 344,
+        );
+        if (br) {
+          ctx.fillStyle = "#f06a60";
+          ctx.font = '700 19px "PingFang SC", sans-serif';
+          ctx.fillText(`Bot 同谱成绩：${br.score ?? 0} 分 (${br.grade || "A"})`, cx, boxY + 390);
+        }
+      } else if (type === "spire_climb") {
+        // 3-Act Spire Climb summary emblem
+        const cx = boxX + boxW / 2;
+        const floor = Number(game.floor ?? 1);
+        const maxFloors = Number(game.max_floors ?? 12);
+        const hp = game.player?.hp ?? game.hp ?? 0;
+        const maxHp = game.player?.max_hp ?? game.max_hp ?? 60;
+        const deckLen = Array.isArray(game.deck) ? game.deck.length : 0;
+        const relicLen = Array.isArray(game.relics) ? game.relics.length : (Array.isArray(game.player?.relics) ? game.player.relics.length : 0);
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 24px "PingFang SC", sans-serif';
+        ctx.fillText(`星穹爬塔 · 攀登进度 ${floor} / ${maxFloors} 层`, cx, boxY + 66);
+        host.roundedRectPath(ctx, boxX + 74, boxY + 112, boxW - 148, 34, 17);
+        ctx.fillStyle = isLight ? "rgba(25,72,55,0.12)" : "rgba(255,255,255,0.10)";
+        ctx.fill();
+        const pct = Math.max(0.08, Math.min(1, floor / Math.max(1, maxFloors)));
+        host.roundedRectPath(ctx, boxX + 74, boxY + 112, (boxW - 148) * pct, 34, 17);
+        ctx.fillStyle = game.winner === "human" ? "#22c58b" : "#f59e0b";
+        ctx.fill();
+        const badges = [
+          { k: "剩余生命", v: `${hp}/${maxHp}` },
+          { k: "星穹牌组", v: `${deckLen} 张` },
+          { k: "星海遗物", v: `${relicLen} 件` },
+        ];
+        badges.forEach((b, i) => {
+          const bw = 186;
+          const bx = cx + (i - 1) * (bw + 20) - bw / 2;
+          const by = boxY + 194;
+          host.roundedRectPath(ctx, bx, by, bw, 124, 14);
+          ctx.fillStyle = isLight ? "rgba(25,72,55,0.08)" : "rgba(255,255,255,0.06)";
+          ctx.fill();
+          ctx.strokeStyle = "rgba(207, 169, 98, 0.35)";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = textMuted;
+          ctx.font = '700 18px "PingFang SC", sans-serif';
+          ctx.fillText(b.k, bx + bw / 2, by + 38);
+          ctx.fillStyle = "#f5d896";
+          ctx.font = '900 32px "JetBrains Mono", monospace';
+          ctx.fillText(b.v, bx + bw / 2, by + 84);
+        });
+        ctx.fillStyle = textMuted;
+        ctx.font = '600 18px "PingFang SC", sans-serif';
+        ctx.fillText(game.mode === "coop" ? "双星共攀模式 · 携手迎战三层首领" : "单人构筑爬塔 · 星穹远征记录", cx, boxY + 382);
+      } else if (type === "starlight_court") {
+        // Court case title + Judge verdict + top speaker leaderboard
+        const cx = boxX + boxW / 2;
+        const cTitle = game.case?.title || game.current_case?.title || game.case_title || "星穹荒诞奇案";
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 28px "Songti SC", "PingFang SC", serif';
+        wrapCanvasText(ctx, `《${cTitle}》`, boxW - 88, 2).forEach((ln, i) => {
+          ctx.fillText(ln, cx, boxY + 72 + i * 36);
+        });
+        const ranked = (Array.isArray(game.seats) ? game.seats.slice() : [])
+          .sort((a, b) => Number(b.score || 0) - Number(a.score || 0));
+        ranked.slice(0, 3).forEach((s, idx) => {
+          const ry = boxY + 158 + idx * 62;
+          const isWin = idx === 0;
+          host.roundedRectPath(ctx, boxX + 58, ry, boxW - 116, 50, 10);
+          ctx.fillStyle = isWin ? "rgba(245, 185, 66, 0.18)" : (isLight ? "rgba(25,72,55,0.08)" : "rgba(255,255,255,0.06)");
+          ctx.fill();
+          ctx.strokeStyle = isWin ? "#f5b942" : "rgba(207, 169, 98, 0.24)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.textAlign = "left";
+          ctx.fillStyle = textMain;
+          ctx.font = '700 20px "PingFang SC", sans-serif';
+          ctx.fillText(`${isWin ? "⚖ " : `#${idx + 1} `}${String(s.name || "辩手").slice(0, 9)}`, boxX + 80, ry + 26);
+          ctx.textAlign = "right";
+          ctx.fillStyle = isWin ? "#f5d896" : textMuted;
+          ctx.font = '800 20px "JetBrains Mono", monospace';
+          ctx.fillText(`${s.score ?? 0} 分`, boxX + boxW - 80, ry + 26);
+        });
+        ctx.textAlign = "center";
+        const verdictText = (typeof game.verdict === "string" ? game.verdict : game.verdict?.comment)
+          || game.judge_verdict
+          || game.verdict_comment;
+        if (verdictText) {
+          ctx.fillStyle = textMuted;
+          ctx.font = '600 18px "PingFang SC", sans-serif';
+          wrapCanvasText(ctx, `法官裁决：${verdictText}`, boxW - 96, 2).forEach((ln, i) => {
+            ctx.fillText(ln, cx, boxY + 374 + i * 26);
+          });
+        }
+      } else if (type === "mini_trpg") {
+        // TRPG Scenario dossier + D20 emblem + Party HP strip
+        const cx = boxX + boxW / 2;
+        const sTitle = game.scenario?.title || game.scenario_title || "星穹微跑团冒险";
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 30px "Songti SC", "PingFang SC", serif';
+        wrapCanvasText(ctx, sTitle, boxW - 88, 2).forEach((ln, i) => {
+          ctx.fillText(ln, cx, boxY + 76 + i * 38);
+        });
+        ctx.fillStyle = textMain;
+        ctx.font = '700 20px "PingFang SC", sans-serif';
+        const progLabel = game.progress_goal
+          ? `${game.progress ?? 0}/${game.progress_goal}`
+          : `${game.progress ?? 0}%`;
+        ctx.fillText(
+          `第 ${game.round ?? 1} / ${game.max_rounds ?? 10} 回合 · 线索进度 ${progLabel}`,
+          cx,
+          boxY + 152,
+        );
+        const seats = Array.isArray(game.seats) ? game.seats : [];
+        const chipW = Math.min(164, (boxW - 92) / Math.max(1, seats.length));
+        seats.slice(0, 4).forEach((s, i) => {
+          const sx = cx + (i - (Math.min(4, seats.length) - 1) / 2) * (chipW + 12) - chipW / 2;
+          const sy = boxY + 198;
+          host.roundedRectPath(ctx, sx, sy, chipW, 136, 12);
+          ctx.fillStyle = (s.hp ?? 1) > 0 ? "rgba(34, 197, 139, 0.14)" : "rgba(239, 68, 68, 0.14)";
+          ctx.fill();
+          ctx.strokeStyle = (s.hp ?? 1) > 0 ? "#22c58b" : "#ef4444";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = textMain;
+          ctx.font = '700 18px "PingFang SC", sans-serif';
+          ctx.fillText(String(s.name || "冒险者").slice(0, 7), sx + chipW / 2, sy + 34);
+          ctx.fillStyle = "#f5d896";
+          ctx.font = '700 16px "PingFang SC", sans-serif';
+          ctx.fillText(String(s.class_name || s.class_id || "旅者").slice(0, 6), sx + chipW / 2, sy + 68);
+          ctx.fillStyle = (s.hp ?? 1) > 0 ? "#4ade80" : "#f06a60";
+          ctx.font = '800 20px "JetBrains Mono", monospace';
+          ctx.fillText(`HP ${s.hp ?? 0}/${s.max_hp ?? 20}`, sx + chipW / 2, sy + 106);
+        });
+        ctx.fillStyle = textMuted;
+        ctx.font = '600 18px "PingFang SC", sans-serif';
+        ctx.fillText("真实 D20 命运检定 · 星穹冒险卷宗", cx, boxY + 392);
+      } else if (V15_MULTI_GAMES.includes(type)) {
+        // Unified rich multi-seat leaderboard for Starlight Auction / Monopoly / Settlers / Auto Battler / Chase / Blokus / Carcassonne
+        const cx = boxX + boxW / 2;
+        const winSet = new Set(Array.isArray(game.winner_seat_ids) ? game.winner_seat_ids : []);
+        const metricOf = (s) => {
+          if (type === "starlight_auction") return { sort: Number(s.coins ?? 0), text: `${s.coins ?? 0} 星币` };
+          if (type === "mini_monopoly") return { sort: Number(s.net_worth ?? s.coins ?? 0), text: `${s.net_worth ?? s.coins ?? 0} 资产` };
+          if (type === "starlight_settlers") return { sort: Number(s.vp ?? s.points ?? 0), text: `${s.vp ?? s.points ?? 0} 胜利分` };
+          if (type === "auto_battler") return { sort: Number(s.hp ?? 0), text: (s.hp ?? 0) > 0 ? `HP ${s.hp}` : "淘汰" };
+          if (type === "starlight_chase") return { sort: winSet.has(s.seat_id) ? 1 : 0, text: s.role === "thief" ? "隐身星盗" : "星际侦探" };
+          if (type === "blokus") return { sort: Number(s.score ?? s.placed_squares ?? 0), text: `${s.score ?? s.placed_squares ?? 0} 分` };
+          if (type === "carcassonne") return { sort: Number(s.score ?? 0), text: `${s.score ?? 0} 分` };
+          return { sort: Number(s.score ?? 0), text: `${s.score ?? 0} 分` };
+        };
+        ctx.fillStyle = "#f5d896";
+        ctx.font = '800 24px "PingFang SC", sans-serif';
+        ctx.fillText(`${resolveGameTitle(type)} · 终局战绩榜`, cx, boxY + 60);
+        const ranked = (Array.isArray(game.seats) ? game.seats.slice() : [])
+          .sort((a, b) => metricOf(b).sort - metricOf(a).sort);
+        ranked.slice(0, 5).forEach((s, idx) => {
+          const ry = boxY + 104 + idx * 62;
+          const isWin = winSet.has(s.seat_id) || s.seat_id === game.winner || (winSet.size === 0 && idx === 0);
+          host.roundedRectPath(ctx, boxX + 52, ry, boxW - 104, 50, 10);
+          ctx.fillStyle = isWin ? "rgba(245, 185, 66, 0.18)" : (isLight ? "rgba(25,72,55,0.08)" : "rgba(255,255,255,0.06)");
+          ctx.fill();
+          ctx.strokeStyle = isWin ? "#f5b942" : "rgba(207, 169, 98, 0.24)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.textAlign = "left";
+          ctx.fillStyle = textMain;
+          ctx.font = '700 20px "PingFang SC", sans-serif';
+          ctx.fillText(`${isWin ? "👑 " : `#${idx + 1} `}${String(s.name || "选手").slice(0, 9)}`, boxX + 74, ry + 26);
+          ctx.textAlign = "right";
+          ctx.fillStyle = isWin ? "#f5d896" : textMuted;
+          ctx.font = '800 20px "JetBrains Mono", monospace';
+          ctx.fillText(metricOf(s).text, boxX + boxW - 74, ry + 26);
+        });
+        ctx.textAlign = "center";
+        if (game.status_text) {
+          ctx.fillStyle = textMuted;
+          ctx.font = '600 17px "PingFang SC", sans-serif';
+          wrapCanvasText(ctx, game.status_text, boxW - 96, 1).forEach((ln) => {
+            ctx.fillText(ln, cx, boxY + 428);
+          });
+        }
       } else {
         // Turtle Soup / 20 Questions literary dossier centerpiece
         const title = type === "turtle_soup"
@@ -1815,6 +2265,9 @@
       const isV13Coop = V13_COOP_GAMES.includes(room.game_type);
       const isV13Multi = V13_MULTI_GAMES.includes(room.game_type);
       const isV13Duel = V13_DUEL_GAMES.includes(room.game_type);
+      const isV15Coop = V15_COOP_GAMES.includes(room.game_type);
+      const isV15Multi = V15_MULTI_GAMES.includes(room.game_type);
+      const isV15Duel = V15_DUEL_GAMES.includes(room.game_type);
       const bName = host.botName ? host.botName() : (String(room?.bot_name || "").trim() || "Bot");
       const statsCols = isCoopV7
         ? [
@@ -1832,6 +2285,43 @@
           },
           { k: "协作阵容", v: `${(room.game?.seats || []).length || 2} 人同行` },
           { k: "协作玩家", v: playerDisplay.slice(0, 10) },
+        ]
+        : isV15Coop
+        ? [
+          { k: "冒险进度", v: `第 ${room.game?.round ?? 1} / ${room.game?.max_rounds ?? 10} 回合` },
+          { k: "冒险小队", v: `${(room.game?.seats || []).length || 1} 人成团` },
+          { k: "冒险玩家", v: playerDisplay.slice(0, 10) },
+        ]
+        : isV15Multi
+        ? [
+          { k: "对局阵容", v: `${(room.game?.seats || []).length || 0} 人同台` },
+          { k: "对局轮次", v: `第 ${room.game?.round || 1} 轮` },
+          { k: "参赛玩家", v: playerDisplay.slice(0, 10) },
+        ]
+        : isV15Duel
+        ? [
+          { k: "房间总比分", v: `${room.score?.human ?? 0} : ${room.score?.bot ?? 0}` },
+          {
+            k: room.game_type === "planet_merge"
+              ? "本局得分"
+              : room.game_type === "starlight_rhythm"
+              ? "打歌评级"
+              : room.game_type === "starlight_echo"
+              ? "旋律长度"
+              : room.game_type === "spire_climb"
+              ? "攀登层数"
+              : "解组进度",
+            v: room.game_type === "planet_merge"
+              ? `${room.game?.human_score ?? 0} 分`
+              : room.game_type === "starlight_rhythm"
+              ? `${room.game?.human_result?.grade || "A"} · ${room.game?.human_result?.score ?? 0}`
+              : room.game_type === "starlight_echo"
+              ? `${(room.game?.sequence || []).length} 音阶`
+              : room.game_type === "spire_climb"
+              ? `第 ${room.game?.floor ?? 1} / ${room.game?.max_floors ?? 12} 层`
+              : `${(room.game?.solved_groups || []).length} / 4 组`,
+          },
+          { k: "挑战玩家", v: playerDisplay.slice(0, 10) },
         ]
         : isV13Multi
         ? [
@@ -2009,11 +2499,13 @@
         empty.className = "profile-empty";
         const icon = document.createElement("span");
         icon.className = "overlay-emblem";
-        icon.innerHTML = '<i data-lucide="shield-check"></i>';
+        const shieldEl = document.createElement("i");
+        shieldEl.setAttribute("data-lucide", "shield-check");
+        icon.appendChild(shieldEl);
         const strong = document.createElement("strong");
         strong.textContent = "绑定 QQ 身份后解锁个人战绩墙";
         const p = document.createElement("p");
-        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 48 款游戏的胜率、最高连胜并解锁 53 枚专属成就徽章！";
+        p.textContent = data?.message || "匿名观众的对局不会跨房间保存。在 QQ 中发送页面绑定令牌后，即可永久记录 62 款游戏的胜率、最高连胜并解锁 67 枚专属成就徽章！";
         empty.append(icon, strong, p);
         body.appendChild(empty);
         host.icons();
@@ -2030,7 +2522,7 @@
         { label: "累计对局", value: `${p.total_games ?? 0} 局`, cls: "" },
         { label: "综合胜率", value: `${Math.round(Number(p.win_rate || 0))}%`, cls: "accent" },
         { label: "最高连胜", value: `${p.best_win_streak ?? 0} 连胜`, cls: "gold" },
-        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 53}`, cls: "gold" },
+        { label: "成就解锁", value: `${p.unlocked_badge_count ?? 0} / ${p.total_badge_count ?? 67}`, cls: "gold" },
       ].forEach((item) => {
         const card = document.createElement("div");
         card.className = `profile-kpi ${item.cls}`;
@@ -2043,8 +2535,8 @@
       });
       body.appendChild(kpis);
 
-      // Per-Game Breakdown (all 48 games)
-      const totalCatalog = Object.keys(p.per_game || {}).length || 48;
+      // Per-Game Breakdown (all 62 games)
+      const totalCatalog = Object.keys(p.per_game || {}).length || 62;
       const gamesSec = document.createElement("section");
       gamesSec.className = "profile-section";
       const gamesHead = document.createElement("div");
@@ -2082,7 +2574,7 @@
       gamesSec.append(gamesHead, gamesGrid);
       body.appendChild(gamesSec);
 
-      // Achievements Wall (53 badges)
+      // Achievements Wall (67 badges)
       const badgeSec = document.createElement("section");
       badgeSec.className = "profile-section";
       const badgeHead = document.createElement("div");

@@ -9,10 +9,12 @@ import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any, Literal
 
+from .auto_battler import AutoBattlerGame
 from .avalon import AvalonGame
 from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .blokus import BlokusGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
 from .bot_guest import (
@@ -21,6 +23,7 @@ from .bot_guest import (
     sanitize_bot_name,
     sanitize_bot_text,
 )
+from .carcassonne import CarcassonneGame
 from .chain_reaction import ChainReactionGame
 from .chess_game import ChessGame
 from .codenames_duet import CodenamesDuetGame
@@ -49,10 +52,15 @@ from .ludo import LudoGame
 from .mahjong import MahjongGame
 from .mastermind import MastermindGame
 from .micro_mystery import MicroMysteryGame
+from .mini_monopoly import MiniMonopolyGame
+from .mini_trpg import MiniTrpgGame
 from .models import (
     V13_DUEL_GAME_CLASSES,
     V13_GAME_CLASSES,
     V13_MULTI_GAME_CLASSES,
+    V15_DUEL_GAME_CLASSES,
+    V15_GAME_CLASSES,
+    V15_MULTI_GAME_CLASSES,
     GameRoom,
     GameType,
     MultiplayerState,
@@ -72,7 +80,15 @@ from .peggle import CONSTELLATION_NAMES as PEGGLE_CONSTELLATION_NAMES
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
+from .planet_merge import PlanetMergeGame
+from .spire_climb import SpireClimbGame
 from .splendor import SplendorGame
+from .starlight_auction import StarlightAuctionGame
+from .starlight_chase import StarlightChaseGame
+from .starlight_court import StarlightCourtGame
+from .starlight_echo import StarlightEchoGame
+from .starlight_rhythm import StarlightRhythmGame
+from .starlight_settlers import StarlightSettlersGame
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
@@ -104,6 +120,7 @@ from .undercover import UndercoverGame
 from .uno import UnoGame
 from .wavelength import WavelengthGame
 from .werewolf import WerewolfGame
+from .word_connections import WordConnectionsGame
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
@@ -148,9 +165,32 @@ V13_MULTI_GAMES: tuple[GameType, ...] = (
 
 V13_ALL_GAMES: tuple[GameType, ...] = (*V13_DUEL_GAMES, *V13_MULTI_GAMES)
 
+V15_DUEL_GAMES: tuple[GameType, ...] = (
+    "planet_merge",
+    "word_connections",
+    "starlight_echo",
+    "starlight_rhythm",
+    "spire_climb",
+)
+
+V15_MULTI_GAMES: tuple[GameType, ...] = (
+    "starlight_auction",
+    "mini_monopoly",
+    "starlight_settlers",
+    "auto_battler",
+    "starlight_chase",
+    "blokus",
+    "carcassonne",
+    "starlight_court",
+    "mini_trpg",
+)
+
+V15_ALL_GAMES: tuple[GameType, ...] = (*V15_DUEL_GAMES, *V15_MULTI_GAMES)
+
 MULTIPLAYER_LOBBY_GAMES: tuple[GameType, ...] = (
     *PARTY_V10_GAMES,
     *V13_MULTI_GAMES,
+    *V15_MULTI_GAMES,
 )
 
 SUPPORTED_GAMES: tuple[GameType, ...] = (
@@ -182,6 +222,7 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     "blackjack",
     *PARTY_V10_GAMES,
     *V13_ALL_GAMES,
+    *V15_ALL_GAMES,
 )
 
 COOP_V7_GAMES = (
@@ -213,6 +254,7 @@ PARTY_V10_GAME_CLASSES = (
 MULTIPLAYER_LOBBY_GAME_CLASSES = (
     *PARTY_V10_GAME_CLASSES,
     *V13_MULTI_GAME_CLASSES,
+    *V15_MULTI_GAME_CLASSES,
 )
 
 PARTY_V10_CAPACITIES: dict[GameType, int] = {
@@ -235,9 +277,22 @@ V13_MULTI_CAPACITIES: dict[GameType, int] = {
     "micro_mystery": MicroMysteryGame.MAX_PLAYERS,
 }
 
+V15_MULTI_CAPACITIES: dict[GameType, int] = {
+    "starlight_auction": StarlightAuctionGame.MAX_PLAYERS,
+    "mini_monopoly": MiniMonopolyGame.MAX_PLAYERS,
+    "starlight_settlers": StarlightSettlersGame.MAX_PLAYERS,
+    "auto_battler": AutoBattlerGame.MAX_PLAYERS,
+    "starlight_chase": StarlightChaseGame.MAX_PLAYERS,
+    "blokus": BlokusGame.MAX_PLAYERS,
+    "carcassonne": CarcassonneGame.MAX_PLAYERS,
+    "starlight_court": StarlightCourtGame.MAX_PLAYERS,
+    "mini_trpg": MiniTrpgGame.MAX_PLAYERS,
+}
+
 MULTIPLAYER_LOBBY_CAPACITIES: dict[GameType, int] = {
     **PARTY_V10_CAPACITIES,
     **V13_MULTI_CAPACITIES,
+    **V15_MULTI_CAPACITIES,
 }
 
 # (min_players, max_players, default_players)
@@ -293,9 +348,22 @@ V13_MULTI_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
     ),
 }
 
+V15_MULTI_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
+    "starlight_auction": (3, 5, 4),
+    "mini_monopoly": (2, 4, 4),
+    "starlight_settlers": (2, 4, 4),
+    "auto_battler": (2, 4, 4),
+    "starlight_chase": (2, 5, 4),
+    "blokus": (2, 4, 4),
+    "carcassonne": (2, 4, 4),
+    "starlight_court": (3, 6, 4),
+    "mini_trpg": (1, 4, 3),
+}
+
 MULTIPLAYER_LOBBY_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
     **PARTY_V10_PLAYER_BOUNDS,
     **V13_MULTI_PLAYER_BOUNDS,
+    **V15_MULTI_PLAYER_BOUNDS,
 }
 
 _PARTY_AI_NAMES: tuple[str, ...] = (
@@ -947,6 +1015,7 @@ class RoomManager:
     ) -> Visitor:
         """Remove a Guest Bot, vacate its seat, revoke registry session, and announce departure."""
         dealer_ready = False
+        v15_multi_takeover = False
         was_player = False
         async with room.lock:
             visitor: Visitor | None = None
@@ -993,6 +1062,17 @@ class RoomManager:
                     and room.game.phase == "player_turns"
                     and room.game.all_players_done()
                 )
+                active_v15 = room.active_game
+                if (
+                    room.status == "active"
+                    and isinstance(active_v15, V15_MULTI_GAME_CLASSES)
+                    and not active_v15.finished
+                ):
+                    departing_seat = active_v15.seat_for_visitor(visitor.number)
+                    if departing_seat is not None:
+                        departing_seat.is_ai = True
+                        departing_seat.visitor_number = None
+                        v15_multi_takeover = True
             visitor.connected = False
             visitor.left_at = time.time()
             room.visitors.pop(visitor.token, None)
@@ -1024,6 +1104,11 @@ class RoomManager:
         await self._notify_guest_bot_stop(room.room_id, visitor.token)
         if dealer_ready:
             await self._blackjack_dealer_turn(room)
+        if v15_multi_takeover and room.status == "active":
+            await self._advance_v15_multi_ai(room)
+            active_after = room.active_game
+            if active_after is not None and active_after.finished:
+                await self._finish_game(room)
         if was_player:
             await self._emit(
                 "seats_changed", room, {"removed": visitor.number, "guest_bot": True}
@@ -1853,6 +1938,21 @@ class RoomManager:
                     )
                 )
                 side_label = ""
+            elif room.game_type in V15_DUEL_GAMES:
+                room.set_game(
+                    self._create_v15_duel_game_locked(
+                        room, room.game_type, options=options
+                    )
+                )
+                side_label = ""
+            elif room.game_type in V15_MULTI_GAMES:
+                room.party_defaults = self._party_defaults_dict()
+                room.set_game(
+                    self._create_v15_multi_game_locked(
+                        room, room.game_type, options=options
+                    )
+                )
+                side_label = ""
             else:
                 room.game = TurtleSoupGame(
                     difficulty=room.difficulty,
@@ -1863,6 +1963,8 @@ class RoomManager:
                 side_label = ""
             if not isinstance(room.game, V13_GAME_CLASSES):
                 room.v13_game = None
+            if not isinstance(room.game, V15_GAME_CLASSES):
+                room.v15_game = None
             room.recent_unlocked_badges.clear()
             room.status = "active"
             room.touch()
@@ -2023,6 +2125,8 @@ class RoomManager:
                 room.add_message("system", self._party_start_message(room.game))
             elif isinstance(room.game, V13_GAME_CLASSES):
                 room.add_message("system", self._v13_start_message(room.game))
+            elif isinstance(room.game, V15_GAME_CLASSES):
+                room.add_message("system", self._v15_start_message(room.game))
             else:
                 room.add_message(
                     "system",
@@ -2065,6 +2169,20 @@ class RoomManager:
                 await self._finish_game(room)
                 return
             await self._emit("game_started", room, {"party": True, "v13": True})
+            return
+        if isinstance(room.game, V15_DUEL_GAME_CLASSES):
+            await self._advance_v15_duel_bot(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"v15": True})
+            return
+        if isinstance(room.game, V15_MULTI_GAME_CLASSES):
+            await self._advance_v15_multi_ai(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"party": True, "v15": True})
             return
         await self._emit("game_started", room, {})
         if self._is_bot_turn(room):
@@ -2111,6 +2229,7 @@ class RoomManager:
                     *SHOWSTOPPER_V9_GAME_CLASSES,
                     *PARTY_V10_GAME_CLASSES,
                     *V13_GAME_CLASSES,
+                    *V15_GAME_CLASSES,
                 ),
             ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
@@ -4668,10 +4787,61 @@ class RoomManager:
                     )
                 )
                 side_label = ""
+            elif isinstance(room.game, V15_DUEL_GAME_CLASSES):
+                prev_v15 = room.game
+                v15_duel_opts: dict[str, Any] = {}
+                if isinstance(prev_v15, PlanetMergeGame):
+                    v15_duel_opts["mode"] = prev_v15.mode
+                    v15_duel_opts["max_drops"] = prev_v15.max_drops
+                elif isinstance(prev_v15, WordConnectionsGame):
+                    v15_duel_opts["mode"] = prev_v15.mode
+                elif isinstance(prev_v15, StarlightEchoGame):
+                    v15_duel_opts["mode"] = prev_v15.mode
+                    v15_duel_opts["target_length"] = prev_v15.target_length
+                elif isinstance(prev_v15, StarlightRhythmGame):
+                    v15_duel_opts["mode"] = prev_v15.mode
+                    v15_duel_opts["track_id"] = prev_v15.track_id
+                elif isinstance(prev_v15, SpireClimbGame):
+                    v15_duel_opts["mode"] = prev_v15.mode
+                room.set_game(
+                    self._create_v15_duel_game_locked(
+                        room, room.game_type, options=v15_duel_opts
+                    )
+                )
+                side_label = ""
+            elif isinstance(room.game, V15_MULTI_GAME_CLASSES):
+                prev_v15_m = room.game
+                v15_multi_opts: dict[str, Any] = {
+                    "target_players": len(prev_v15_m.seats),
+                    "fill_ai": any(s.is_ai for s in prev_v15_m.seats),
+                }
+                if isinstance(prev_v15_m, StarlightAuctionGame):
+                    v15_multi_opts["max_rounds"] = prev_v15_m.max_rounds
+                elif isinstance(prev_v15_m, MiniMonopolyGame):
+                    v15_multi_opts["max_rounds"] = prev_v15_m.max_rounds
+                elif isinstance(prev_v15_m, StarlightSettlersGame):
+                    v15_multi_opts["target_vp"] = prev_v15_m.target_vp
+                elif isinstance(prev_v15_m, AutoBattlerGame):
+                    v15_multi_opts["max_rounds"] = prev_v15_m.max_rounds
+                elif isinstance(prev_v15_m, StarlightChaseGame):
+                    v15_multi_opts["max_rounds"] = prev_v15_m.max_rounds
+                elif isinstance(prev_v15_m, StarlightCourtGame):
+                    v15_multi_opts["max_rounds"] = prev_v15_m.max_rounds
+                elif isinstance(prev_v15_m, MiniTrpgGame):
+                    v15_multi_opts["max_rounds"] = prev_v15_m.max_rounds
+                room.party_defaults = self._party_defaults_dict()
+                room.set_game(
+                    self._create_v15_multi_game_locked(
+                        room, room.game_type, options=v15_multi_opts
+                    )
+                )
+                side_label = ""
             else:
                 raise ValueError("当前游戏状态无法重新开始")
             if not isinstance(room.game, V13_GAME_CLASSES):
                 room.v13_game = None
+            if not isinstance(room.game, V15_GAME_CLASSES):
+                room.v15_game = None
             room.recent_unlocked_badges.clear()
             room.status = "active"
             room.touch()
@@ -4817,6 +4987,8 @@ class RoomManager:
                 room.add_message("system", self._party_start_message(room.game))
             elif isinstance(room.game, V13_GAME_CLASSES):
                 room.add_message("system", self._v13_start_message(room.game))
+            elif isinstance(room.game, V15_GAME_CLASSES):
+                room.add_message("system", self._v15_start_message(room.game))
             else:
                 room.add_message(
                     "system",
@@ -4858,6 +5030,22 @@ class RoomManager:
                 return
             await self._emit(
                 "game_started", room, {"rematch": True, "party": True, "v13": True}
+            )
+            return
+        if isinstance(room.game, V15_DUEL_GAME_CLASSES):
+            await self._advance_v15_duel_bot(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"rematch": True, "v15": True})
+            return
+        if isinstance(room.game, V15_MULTI_GAME_CLASSES):
+            await self._advance_v15_multi_ai(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit(
+                "game_started", room, {"rematch": True, "party": True, "v15": True}
             )
             return
         await self._emit("game_started", room, {"rematch": True})
@@ -4955,6 +5143,8 @@ class RoomManager:
                 room.game.end_match()
             elif isinstance(room.game, V13_DUEL_GAME_CLASSES):
                 room.game.apply_human_action({"action": "resign"})
+            elif isinstance(room.game, V15_DUEL_GAME_CLASSES):
+                room.game.resign("human")
             elif isinstance(room.game, MULTIPLAYER_LOBBY_GAME_CLASSES):
                 raise ValueError("多人派对游戏暂不支持直接认输，请继续对局或切换游戏")
             else:
@@ -5016,6 +5206,7 @@ class RoomManager:
     async def kick_visitor(self, room: GameRoom, visitor_number: int) -> None:
         """Invalidate one browser identity and clear its seat if necessary."""
         dealer_ready = False
+        v15_multi_takeover = False
         kicked_token = ""
         kicked_is_guest = False
         async with room.lock:
@@ -5036,6 +5227,17 @@ class RoomManager:
                     and room.game.phase == "player_turns"
                     and room.game.all_players_done()
                 )
+                active_v15 = room.active_game
+                if (
+                    room.status == "active"
+                    and isinstance(active_v15, V15_MULTI_GAME_CLASSES)
+                    and not active_v15.finished
+                ):
+                    departing_seat = active_v15.seat_for_visitor(visitor.number)
+                    if departing_seat is not None:
+                        departing_seat.is_ai = True
+                        departing_seat.visitor_number = None
+                        v15_multi_takeover = True
             visitor.connected = False
             visitor.left_at = time.time()
             room.visitors.pop(visitor.token, None)
@@ -5056,6 +5258,11 @@ class RoomManager:
             await self._notify_guest_bot_stop(room.room_id, kicked_token)
         if dealer_ready:
             await self._blackjack_dealer_turn(room)
+        if v15_multi_takeover and room.status == "active":
+            await self._advance_v15_multi_ai(room)
+            active_after = room.active_game
+            if active_after is not None and active_after.finished:
+                await self._finish_game(room)
 
     async def pause(self, room: GameRoom) -> None:
         """Pause an active game without changing its board."""
@@ -5094,6 +5301,15 @@ class RoomManager:
                 isinstance(room.game, V13_MULTI_GAME_CLASSES)
                 and not room.game.finished
             )
+            v15_duel_bot = bool(
+                isinstance(room.game, V15_DUEL_GAME_CLASSES)
+                and not room.game.finished
+                and getattr(room.game, "turn", "") == "bot"
+            )
+            v15_multi_active = bool(
+                isinstance(room.game, V15_MULTI_GAME_CLASSES)
+                and not room.game.finished
+            )
             bot_turn = self._is_bot_turn(room)
         if blackjack_dealer:
             await self._blackjack_dealer_turn(room)
@@ -5105,6 +5321,16 @@ class RoomManager:
             return
         if v13_multi_active:
             await self._advance_v13_multi_ai(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+            return
+        if v15_duel_bot:
+            await self._advance_v15_duel_bot(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+            return
+        if v15_multi_active:
+            await self._advance_v15_multi_ai(room)
             if room.game is not None and room.game.finished:
                 await self._finish_game(room)
             return
@@ -5804,6 +6030,7 @@ class RoomManager:
                         *SHOWSTOPPER_V9_GAME_CLASSES,
                         *PARTY_V10_GAME_CLASSES,
                         *V13_GAME_CLASSES,
+                        *V15_GAME_CLASSES,
                     ),
                 ):
                     return
@@ -5949,7 +6176,10 @@ class RoomManager:
                 else:
                     room.bot_wins += 1
                     result = "bot_win"
-            elif getattr(active_game, "draw", False):
+            elif getattr(active_game, "draw", False) or (
+                isinstance(active_game, V15_DUEL_GAME_CLASSES)
+                and active_game.winner == "draw"
+            ):
                 room.draws += 1
                 result = "draw"
             elif self._game_human_won(active_game):
@@ -6383,6 +6613,7 @@ class RoomManager:
                     *SHOWSTOPPER_V9_GAME_CLASSES,
                     *PARTY_V10_GAME_CLASSES,
                     *V13_GAME_CLASSES,
+                    *V15_GAME_CLASSES,
                 ),
             )
             and self._game_is_bot_turn(room.game)
@@ -6461,6 +6692,20 @@ class RoomManager:
             | ExplodingKittensGame
             | WavelengthGame
             | MicroMysteryGame
+            | PlanetMergeGame
+            | WordConnectionsGame
+            | StarlightEchoGame
+            | StarlightRhythmGame
+            | SpireClimbGame
+            | StarlightAuctionGame
+            | MiniMonopolyGame
+            | StarlightSettlersGame
+            | AutoBattlerGame
+            | StarlightChaseGame
+            | BlokusGame
+            | CarcassonneGame
+            | StarlightCourtGame
+            | MiniTrpgGame
         ),
     ) -> bool:
         if isinstance(game, MULTIPLAYER_LOBBY_GAME_CLASSES):
@@ -6484,6 +6729,7 @@ class RoomManager:
                 TruthOrDareGame,
                 *SHOWSTOPPER_V9_GAME_CLASSES,
                 *V13_DUEL_GAME_CLASSES,
+                *V15_DUEL_GAME_CLASSES,
             ),
         ):
             return game.winner == "human"
@@ -6546,6 +6792,20 @@ class RoomManager:
             "exploding_kittens": "超新星炸弹猫",
             "wavelength": "星盘波长",
             "micro_mystery": "迷你搜证推理",
+            "planet_merge": "行星大合成",
+            "word_connections": "星穹连词",
+            "starlight_echo": "星盘回响",
+            "starlight_rhythm": "星轨节拍",
+            "spire_climb": "星穹爬塔",
+            "starlight_auction": "星穹拍卖行",
+            "mini_monopoly": "迷你星际大富翁",
+            "starlight_settlers": "星海拓荒",
+            "auto_battler": "星穹迷你自走棋",
+            "starlight_chase": "星海追凶",
+            "blokus": "星界拼砖",
+            "carcassonne": "星界卡卡颂",
+            "starlight_court": "星穹荒诞法庭",
+            "mini_trpg": "10回合微跑团",
         }[game_type]
 
     @staticmethod
@@ -7954,6 +8214,537 @@ class RoomManager:
 
         await self._emit(
             "v13_changed",
+            room,
+            {"game_type": room.game_type, "action": action_name},
+        )
+        if finished:
+            await self._finish_game(room)
+        return {
+            "action": action_name,
+            "result": seat_res,
+            "ai_events": ai_events,
+        }
+
+    # ------------------------------------------------------------------
+    # v0.15.0 Unified 14-Game Lifecycle & Action Engine
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _clean_v15_llm_text(raw: Any, *, max_len: int = 240) -> str:
+        text = str(raw or "").strip()
+        if not text:
+            return ""
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        joined = " ".join(lines)
+        cleaned = joined.strip(" \"'“”‘’`")
+        cleaned = " ".join(cleaned.split())
+        if len(cleaned) > max_len:
+            cleaned = cleaned[: max_len - 1].rstrip() + "…"
+        return cleaned
+
+    def _create_v15_duel_game_locked(
+        self,
+        room: GameRoom,
+        game_type: GameType,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> (
+        PlanetMergeGame
+        | WordConnectionsGame
+        | StarlightEchoGame
+        | StarlightRhythmGame
+        | SpireClimbGame
+    ):
+        opts = self._merge_party_start_options(options)
+
+        if game_type == "planet_merge":
+            raw_mode = str(opts.get("mode") or "duel").strip().lower()
+            mode = "solo" if raw_mode == "solo" else "duel"
+            raw_max = opts.get("max_drops")
+            max_drops = (
+                None
+                if raw_max is None or raw_max == ""
+                else self._parse_int(raw_max, "max_drops")
+            )
+            return PlanetMergeGame(
+                mode=mode,
+                max_drops=max_drops,
+                difficulty=room.difficulty,
+            )
+
+        if game_type == "word_connections":
+            raw_mode = str(opts.get("mode") or "duel").strip().lower()
+            mode = raw_mode if raw_mode in {"duel", "solo", "coop"} else "duel"
+            raw_pid = str(opts.get("puzzle_id") or "").strip()
+            puzzle_id = None if not raw_pid or raw_pid.lower() == "random" else raw_pid
+            return WordConnectionsGame(
+                mode=mode,
+                difficulty=room.difficulty,
+                puzzle_id=puzzle_id,
+            )
+
+        if game_type == "starlight_echo":
+            raw_mode = str(opts.get("mode") or "duel").strip().lower()
+            mode = "coop" if raw_mode == "coop" else "duel"
+            target_length = self._parse_int(
+                opts.get("target_length"), "target_length", default=10
+            )
+            target_length = max(4, min(target_length, 32))
+            return StarlightEchoGame(
+                mode=mode,
+                difficulty=room.difficulty,
+                target_length=target_length,
+            )
+
+        if game_type == "starlight_rhythm":
+            raw_mode = str(opts.get("mode") or "duel").strip().lower()
+            mode = "solo" if raw_mode == "solo" else "duel"
+            raw_track = str(opts.get("track_id") or "").strip().lower()
+            track_id = None if not raw_track or raw_track == "random" else raw_track
+            return StarlightRhythmGame(
+                mode=mode,
+                track_id=track_id,
+                difficulty=room.difficulty,
+            )
+
+        if game_type == "spire_climb":
+            raw_mode = str(opts.get("mode") or "solo").strip().lower()
+            mode = "coop" if raw_mode == "coop" else "solo"
+            return SpireClimbGame(
+                mode=mode,
+                difficulty=room.difficulty,
+            )
+
+        raise ValueError(f"不支持的 v0.15 单人/对决游戏：{game_type}")
+
+    def _create_v15_multi_game_locked(
+        self,
+        room: GameRoom,
+        game_type: GameType,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> (
+        StarlightAuctionGame
+        | MiniMonopolyGame
+        | StarlightSettlersGame
+        | AutoBattlerGame
+        | StarlightChaseGame
+        | BlokusGame
+        | CarcassonneGame
+        | StarlightCourtGame
+        | MiniTrpgGame
+    ):
+        opts = self._merge_party_start_options(options)
+        fill_ai = self._parse_bool(opts.get("fill_ai"), True)
+        raw_target = opts.get("target_players")
+        target_players = (
+            None
+            if raw_target is None or raw_target == ""
+            else self._parse_int(raw_target, "target_players")
+        )
+        players = self._build_party_roster(
+            room, game_type, target_players=target_players, fill_ai=fill_ai
+        )
+
+        if game_type == "starlight_auction":
+            max_rounds = self._parse_int(
+                opts.get("max_rounds"), "max_rounds", default=4
+            )
+            return StarlightAuctionGame(players, max_rounds=max_rounds)
+
+        if game_type == "mini_monopoly":
+            max_rounds = self._parse_int(
+                opts.get("max_rounds"), "max_rounds", default=15
+            )
+            return MiniMonopolyGame(players, max_rounds=max_rounds)
+
+        if game_type == "starlight_settlers":
+            target_vp = self._parse_int(
+                opts.get("target_vp"), "target_vp", default=8
+            )
+            return StarlightSettlersGame(players, target_vp=target_vp)
+
+        if game_type == "auto_battler":
+            max_rounds = self._parse_int(
+                opts.get("max_rounds"), "max_rounds", default=12
+            )
+            return AutoBattlerGame(players, max_rounds=max_rounds)
+
+        if game_type == "starlight_chase":
+            max_rounds = self._parse_int(
+                opts.get("max_rounds"), "max_rounds", default=12
+            )
+            raw_thief = opts.get("thief_seat_index")
+            if isinstance(raw_thief, str) and raw_thief.strip().lower() == "random":
+                thief_seat_index = secrets.randbelow(len(players))
+            elif raw_thief is None or raw_thief == "":
+                thief_seat_index = 0
+            else:
+                thief_seat_index = self._parse_int(raw_thief, "thief_seat_index")
+                if not (0 <= thief_seat_index < len(players)):
+                    thief_seat_index = 0
+            return StarlightChaseGame(
+                players,
+                thief_seat_index=thief_seat_index,
+                max_rounds=max_rounds,
+            )
+
+        if game_type == "blokus":
+            return BlokusGame(players)
+
+        if game_type == "carcassonne":
+            return CarcassonneGame(players)
+
+        if game_type == "starlight_court":
+            max_rounds = self._parse_int(
+                opts.get("max_rounds"), "max_rounds", default=3
+            )
+            return StarlightCourtGame(players, max_rounds=max_rounds)
+
+        if game_type == "mini_trpg":
+            raw_scenario = str(opts.get("scenario_id") or "").strip()
+            scenario_id = (
+                None
+                if not raw_scenario or raw_scenario.lower() == "random"
+                else raw_scenario
+            )
+            max_rounds = self._parse_int(
+                opts.get("max_rounds"), "max_rounds", default=10
+            )
+            skip_class_pick = self._parse_bool(opts.get("skip_class_pick"), False)
+            return MiniTrpgGame(
+                players,
+                scenario_id=scenario_id,
+                max_rounds=max_rounds,
+                skip_class_pick=skip_class_pick,
+            )
+
+        raise ValueError(f"不支持的 v0.15 多人桌游：{game_type}")
+
+    @staticmethod
+    def _v15_start_message(game: Any) -> str:
+        if isinstance(game, PlanetMergeGame):
+            if game.mode == "solo":
+                return "新一局行星大合成（单人无尽）开始！投放星体连续碰撞合成超新星吧！"
+            return (
+                f"新一局行星大合成（1v1 干扰对决 · 限 {game.max_drops} 次投放）开始！"
+                "合成蓝星及以上天体将向对手投掷冰霜陨石！"
+            )
+        if isinstance(game, WordConnectionsGame):
+            mode_cn = {"duel": "1v1 竞速", "coop": "双人协作", "solo": "单人挑战"}.get(
+                game.mode, "挑战"
+            )
+            return (
+                f"新一局星穹连词（{mode_cn} · 主题《{game.puzzle_theme}》）开始！"
+                "从 16 个星词中找出 4 组隐藏关联！"
+            )
+        if isinstance(game, StarlightEchoGame):
+            if game.mode == "coop":
+                return (
+                    f"新一局星盘回响（双星协奏 · 目标 {game.target_length} 音）开始！"
+                    "聆听星穹竖琴旋律并默契接力演奏！"
+                )
+            return "新一局星盘回响（1v1 记忆对决）开始！复现星盘旋律并追加新音考验对手！"
+        if isinstance(game, StarlightRhythmGame):
+            title = str((game.track or {}).get("title") or "星穹乐章")
+            mode_cn = "1v1 同谱面竞速" if game.mode == "duel" else "单人打歌"
+            return (
+                f"新一局星轨节拍（{mode_cn}）就绪！当前曲目《{title}》，"
+                "可自由换曲或直接按下 4 轨音符开演！"
+            )
+        if isinstance(game, SpireClimbGame):
+            mode_cn = "双星共攀（星灵搭档协同）" if game.mode == "coop" else "单人肉鸽爬塔"
+            return (
+                f"新一局星穹爬塔（{mode_cn}）启程！构筑星穹牌组、收集遗物，连克三层首领登顶吧！"
+            )
+
+        seat_count = len(getattr(game, "seats", ()))
+        ai_count = sum(1 for seat in getattr(game, "seats", ()) if seat.is_ai)
+        human_count = seat_count - ai_count
+        if isinstance(game, StarlightAuctionGame):
+            return (
+                f"新一局星穹拍卖行开槌（{seat_count} 人局 · {human_count} 真人 / {ai_count} AI · "
+                f"共 {game.max_rounds} 季），操盘五大画派低买高卖赢取星币！"
+            )
+        if isinstance(game, MiniMonopolyGame):
+            return (
+                f"新一局迷你星际大富翁开局（{seat_count} 人局 · {game.max_rounds} 轮决胜），"
+                "掷骰抢占星港、建造观星塔并自由谈判交易吧！"
+            )
+        if isinstance(game, StarlightSettlersGame):
+            return (
+                f"新一局星海拓荒开始（{seat_count} 人局 · 目标 {game.target_vp} 分），"
+                "掷 2d6 采集星矿、交易资源并建设航道与星城！"
+            )
+        if isinstance(game, AutoBattlerGame):
+            return (
+                f"新一局星穹迷你自走棋开战（{seat_count} 人局 · 最多 {game.max_rounds} 回合），"
+                "招募星灵三合一升星、凑齐羁绊排兵布阵！"
+            )
+        if isinstance(game, StarlightChaseGame):
+            return (
+                f"新一局星海追凶打响（{seat_count} 人局 · 1 名隐身星盗 vs {seat_count - 1} 名侦探），"
+                f"第 3/6/9/12 回合显形，限时 {game.max_rounds} 回合全城围捕！"
+            )
+        if isinstance(game, BlokusGame):
+            return (
+                f"新一局星界拼砖开始（{seat_count} 人 · {game.board_size}×{game.board_size} 星盘），"
+                "首步占角、角对角延伸，抢占最大星界版图！"
+            )
+        if isinstance(game, CarcassonneGame):
+            return (
+                f"新一局星界卡卡颂开局（{seat_count} 人局 · 共 {game.total_tiles} 块星图瓦片），"
+                "拼接星城星路与星院，巧妙派遣星灵米宝赢取高分！"
+            )
+        if isinstance(game, StarlightCourtGame):
+            return (
+                f"新一局星穹荒诞法庭开庭（{seat_count} 人局 · 共 {game.max_rounds} 案），"
+                "请各位辩手针对荒诞案情提交最离谱又最有理的辩词！"
+            )
+        if isinstance(game, MiniTrpgGame):
+            title = getattr(getattr(game, "_scenario", None), "title", "星穹微冒险")
+            return (
+                f"新一局 10 回合微跑团《{title}》启程（{seat_count} 人小队 · "
+                f"{human_count} 真人 / {ai_count} AI），选择职业卡掷响命运 D20！"
+            )
+        return "新一局 v0.15 对局开始！"
+
+    async def _advance_v15_duel_bot(self, room: GameRoom) -> list[dict[str, Any]]:
+        """Run Bot turns for v0.15 duel/coop games off the event loop via ``asyncio.to_thread``."""
+        bot_events: list[dict[str, Any]] = []
+        for _ in range(8):
+            async with room.lock:
+                active = room.active_game
+                if (
+                    room.status != "active"
+                    or not isinstance(active, V15_DUEL_GAME_CLASSES)
+                    or active.finished
+                    or getattr(active, "turn", "") != "bot"
+                ):
+                    break
+                ev = await asyncio.to_thread(active.step_bot, room.difficulty)
+                if ev is None:
+                    break
+                bot_events.append(ev)
+                room.touch()
+                if active.finished:
+                    break
+        return bot_events
+
+    async def _advance_v15_multi_ai(self, room: GameRoom) -> list[dict[str, Any]]:
+        """Advance AI turns for v0.15 multiplayer games, with optional LLM hooks outside room.lock."""
+        ai_events: list[dict[str, Any]] = []
+        llm_attempted: set[tuple[str, int]] = set()
+        for _ in range(64):
+            llm_kind = ""
+            llm_round = 0
+            llm_prompt: dict[str, str] | None = None
+            llm_target: StarlightCourtGame | MiniTrpgGame | None = None
+
+            async with room.lock:
+                active = room.active_game
+                if (
+                    room.status != "active"
+                    or not isinstance(active, V15_MULTI_GAME_CLASSES)
+                    or active.finished
+                ):
+                    break
+                if self.v13_llm_callback is not None:
+                    if (
+                        isinstance(active, StarlightCourtGame)
+                        and active.phase == "verdict"
+                        and getattr(active, "_verdict_source", "rule") == "rule"
+                        and ("starlight_court", active.round) not in llm_attempted
+                    ):
+                        try:
+                            llm_prompt = active.build_llm_judge_prompt()
+                            llm_kind = "court"
+                            llm_round = active.round
+                            llm_target = active
+                            llm_attempted.add(("starlight_court", active.round))
+                        except Exception:
+                            llm_prompt = None
+                    elif (
+                        isinstance(active, MiniTrpgGame)
+                        and active.phase == "resolution"
+                        and ("mini_trpg", active.round) not in llm_attempted
+                    ):
+                        last_res = getattr(active, "_last_resolution", None)
+                        if (
+                            isinstance(last_res, Mapping)
+                            and last_res.get("narration_source") == "rule"
+                        ):
+                            try:
+                                llm_prompt = active.build_llm_narration_prompt()
+                                llm_kind = "trpg"
+                                llm_round = active.round
+                                llm_target = active
+                                llm_attempted.add(("mini_trpg", active.round))
+                            except Exception:
+                                llm_prompt = None
+
+            if (
+                llm_prompt is not None
+                and llm_target is not None
+                and self.v13_llm_callback is not None
+            ):
+                raw_llm = ""
+                try:
+                    raw_llm = await asyncio.wait_for(
+                        self.v13_llm_callback(
+                            room, llm_prompt["system"], llm_prompt["user"]
+                        ),
+                        timeout=6.0,
+                    )
+                except Exception:
+                    raw_llm = ""
+                cleaned_llm = self._clean_v15_llm_text(
+                    raw_llm, max_len=240 if llm_kind == "court" else 280
+                )
+                if cleaned_llm:
+                    async with room.lock:
+                        if (
+                            room.status == "active"
+                            and room.active_game is llm_target
+                            and not llm_target.finished
+                            and llm_target.round == llm_round
+                        ):
+                            if (
+                                llm_kind == "court"
+                                and isinstance(llm_target, StarlightCourtGame)
+                                and llm_target.phase == "verdict"
+                                and getattr(llm_target, "_verdict_source", None) == "rule"
+                            ):
+                                llm_target.apply_llm_verdict(cleaned_llm)
+                                ai_events.append(
+                                    {
+                                        "kind": "llm_verdict",
+                                        "round": llm_round,
+                                        "source": "llm",
+                                    }
+                                )
+                                room.touch()
+                            elif (
+                                llm_kind == "trpg"
+                                and isinstance(llm_target, MiniTrpgGame)
+                                and llm_target.phase == "resolution"
+                            ):
+                                cur_res = getattr(llm_target, "_last_resolution", None)
+                                if (
+                                    isinstance(cur_res, Mapping)
+                                    and cur_res.get("narration_source") == "rule"
+                                ):
+                                    llm_target.apply_llm_narration(cleaned_llm)
+                                    ai_events.append(
+                                        {
+                                            "kind": "llm_narration",
+                                            "round": llm_round,
+                                            "source": "llm",
+                                        }
+                                    )
+                                    room.touch()
+
+            async with room.lock:
+                active = room.active_game
+                if (
+                    room.status != "active"
+                    or not isinstance(active, V15_MULTI_GAME_CLASSES)
+                    or active.finished
+                ):
+                    break
+                ev = await asyncio.to_thread(active.step_ai)
+                if ev is None:
+                    break
+                ai_events.append(ev)
+                room.touch()
+                if active.finished:
+                    break
+        return ai_events
+
+    async def v15_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Unified action dispatcher for all 14 v0.15.0 duel & multiplayer games."""
+        if not isinstance(payload, Mapping):
+            raise ValueError("操作参数必须是 JSON 对象")
+        data = dict(payload)
+        action_name = str(data.get("action") or "").strip().lower()
+        if room.game_type not in V15_ALL_GAMES:
+            raise ValueError("当前房间不是 v0.15.0 游戏")
+
+        if action_name == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(
+                room, visitor_token, str(data.get("side") or ""), options=opts
+            )
+            return {"action": "start", "started": True}
+
+        action_payload = {
+            k: v for k, v in data.items() if k != "visitor_token"
+        }
+
+        # 1. Duel / Solo / Co-op games (5)
+        if room.game_type in V15_DUEL_GAMES:
+            async with room.lock:
+                visitor = self._visitor(room, visitor_token)
+                if visitor.token != room.player_token:
+                    raise PermissionError("当前浏览器不在玩家席")
+                active = room.active_game
+                if room.status != "active" or not isinstance(
+                    active, V15_DUEL_GAME_CLASSES
+                ):
+                    raise ValueError(
+                        f"当前没有正在进行的{self._game_label(room.game_type)}"
+                    )
+                human_res = active.apply_action(action_name, action_payload)
+                room.touch()
+                finished = bool(active.finished)
+
+            bot_events: list[dict[str, Any]] = []
+            if not finished:
+                bot_events = await self._advance_v15_duel_bot(room)
+                active_after = room.active_game
+                finished = bool(active_after is not None and active_after.finished)
+
+            await self._emit(
+                "v15_changed",
+                room,
+                {"game_type": room.game_type, "action": action_name},
+            )
+            if finished:
+                await self._finish_game(room)
+            return {
+                "action": action_name,
+                "result": human_res,
+                "bot_events": bot_events,
+            }
+
+        # 2. Multiplayer Lobby games (9)
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            active = room.active_game
+            if room.status != "active" or not isinstance(
+                active, V15_MULTI_GAME_CLASSES
+            ):
+                raise ValueError(
+                    f"当前没有正在进行的{self._game_label(room.game_type)}"
+                )
+            seat_id = self._party_seat_id_for_visitor(active, visitor.number)
+            seat_res = active.apply_action(seat_id, action_name, action_payload)
+            room.touch()
+            finished = bool(active.finished)
+
+        ai_events: list[dict[str, Any]] = []
+        if not finished:
+            ai_events = await self._advance_v15_multi_ai(room)
+            active_after = room.active_game
+            finished = bool(active_after is not None and active_after.finished)
+
+        await self._emit(
+            "v15_changed",
             room,
             {"game_type": room.game_type, "action": action_name},
         )

@@ -25,10 +25,12 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
 from astrbot.api.web import request
 
+from .auto_battler import AutoBattlerGame
 from .avalon import AvalonGame
 from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .blokus import BlokusGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
 from .bot_guest import (
@@ -36,6 +38,7 @@ from .bot_guest import (
     sanitize_bot_name,
     sanitize_bot_text,
 )
+from .carcassonne import CarcassonneGame
 from .card_renderer import render_game_menu_card, render_rooms_status_card
 from .chain_reaction import ChainReactionGame
 from .chess_game import ChessGame
@@ -87,8 +90,13 @@ from .ludo import LudoGame
 from .mahjong import MahjongGame
 from .mastermind import MastermindGame
 from .micro_mystery import MicroMysteryGame
+from .mini_monopoly import MiniMonopolyGame
+from .mini_trpg import MiniTrpgGame
 from .models import (
     V13_GAME_CLASSES,
+    V15_DUEL_GAME_CLASSES,
+    V15_GAME_CLASSES,
+    V15_MULTI_GAME_CLASSES,
     GameRoom,
     GameType,
     TurtleSoupMode,
@@ -102,6 +110,7 @@ from .party_ai import generate_undercover_speeches, generate_werewolf_speeches
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
 from .pikafish import PikafishService
+from .planet_merge import PlanetMergeGame
 from .room_manager import (
     COOP_V7_GAMES,
     MULTIPLAYER_LOBBY_GAME_CLASSES,
@@ -112,10 +121,20 @@ from .room_manager import (
     V13_ALL_GAMES,
     V13_DUEL_GAMES,
     V13_MULTI_GAMES,
+    V15_ALL_GAMES,
+    V15_DUEL_GAMES,
+    V15_MULTI_GAMES,
     RoomManager,
 )
 from .server import GameRoomServer
+from .spire_climb import SpireClimbGame
 from .splendor import SplendorGame
+from .starlight_auction import StarlightAuctionGame
+from .starlight_chase import StarlightChaseGame
+from .starlight_court import StarlightCourtGame
+from .starlight_echo import StarlightEchoGame
+from .starlight_rhythm import StarlightRhythmGame
+from .starlight_settlers import StarlightSettlersGame
 from .stats_store import PlayerStatsStore
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
@@ -174,12 +193,13 @@ from .undercover import UndercoverGame
 from .uno import UnoGame
 from .wavelength import WavelengthGame
 from .werewolf import WerewolfGame
+from .word_connections import WordConnectionsGame
 from .xiangqi import BLACK as XIANGQI_BLACK
 from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.14.0"
+PLUGIN_VERSION = "0.15.0"
 FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
 _VISION_PROBE_PNG_DATA_URL = (
     "data:image/png;base64,"
@@ -201,6 +221,9 @@ PARTY_V10_GAME_TYPES: frozenset[str] = frozenset(PARTY_V10_GAMES)
 V13_DUEL_GAME_TYPES: frozenset[str] = frozenset(V13_DUEL_GAMES)
 V13_MULTI_GAME_TYPES: frozenset[str] = frozenset(V13_MULTI_GAMES)
 V13_ALL_GAME_TYPES: frozenset[str] = frozenset(V13_ALL_GAMES)
+V15_DUEL_GAME_TYPES: frozenset[str] = frozenset(V15_DUEL_GAMES)
+V15_MULTI_GAME_TYPES: frozenset[str] = frozenset(V15_MULTI_GAMES)
+V15_ALL_GAME_TYPES: frozenset[str] = frozenset(V15_ALL_GAMES)
 MULTIPLAYER_LOBBY_GAME_TYPES: frozenset[str] = frozenset(MULTIPLAYER_LOBBY_GAMES)
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
@@ -917,6 +940,170 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    {
+        "game_type": "planet_merge",
+        "label": "行星大合成",
+        "description": "10 阶星体 2D 物理碰撞合成（0 陨石至 9 超新星），支持 1v1 干扰对战与单人无尽模式。",
+        "fields": (
+            {
+                "key": "max_drops",
+                "config_key": "planet_merge.max_drops",
+                "label": "1v1 对决默认星体投放上限",
+                "type": "int",
+                "default": 36,
+                "minimum": 16,
+                "maximum": 80,
+                "unit": "次",
+                "hint": "1v1 干扰对战默认投放次数，单人无尽模式不受此限。",
+            },
+        ),
+    },
+    {
+        "game_type": "word_connections",
+        "label": "星穹连词",
+        "description": "32 组精选 4×4 中文联想分组题库（金/翠/蓝/紫四阶难度，4 次容错），支持 1v1 竞速、单人挑战与双人协作。",
+        "fields": (),
+    },
+    {
+        "game_type": "starlight_echo",
+        "label": "星盘回响",
+        "description": "8 音键星穹五声音阶竖琴记忆挑战，纯本地 Web Audio 0ms 合成，支持 1v1 轮替对决与双星协奏。",
+        "fields": (
+            {
+                "key": "target_length",
+                "config_key": "starlight_echo.target_length",
+                "label": "双星协奏目标旋律长度",
+                "type": "int",
+                "default": 10,
+                "minimum": 6,
+                "maximum": 18,
+                "unit": "音",
+                "hint": "双星协奏模式下合力延续至该长度即可通关获胜。",
+            },
+        ),
+    },
+    {
+        "game_type": "starlight_rhythm",
+        "label": "星轨节拍",
+        "description": "3 首内置星穹程序化谱面，客户端本地 0ms 判定 4 轨音符，支持 1v1 同谱面异步竞速与单人打歌。",
+        "fields": (
+            {
+                "key": "default_track",
+                "config_key": "starlight_rhythm.default_track",
+                "label": "默认内置星穹曲目",
+                "type": "select",
+                "default": "star_waltz",
+                "options": (
+                    {"value": "star_waltz", "label": "星穹华尔兹 (108 BPM)"},
+                    {"value": "nebula_pulse", "label": "星云脉冲 (124 BPM)"},
+                    {"value": "nova_sprint", "label": "超新星疾驰 (140 BPM)"},
+                ),
+                "hint": "新一局默认谱面；玩家开局前也可在页面自由切换曲目。",
+            },
+        ),
+    },
+    {
+        "game_type": "spire_climb",
+        "label": "星穹爬塔",
+        "description": "3 层 12 阶星图分支肉鸽卡牌爬塔（24 张星穹牌含强化、12 种遗物），支持单人爬塔与双星共攀。",
+        "fields": (),
+    },
+    {
+        "game_type": "starlight_auction",
+        "label": "星穹拍卖行",
+        "description": "3–5 人艺术流派拍卖策略桌游（支持 AI 补位），含公开竞价、暗标、一口价与荷兰式降价，严格隔离私密手牌与暗标。",
+        "fields": (),
+    },
+    {
+        "game_type": "mini_monopoly",
+        "label": "迷你星际大富翁",
+        "description": "2–4 人 24 格环线星港大富翁（支持 AI 补位），含购地、观星塔升级、命运星卡、抵押与自由地块交易。",
+        "fields": (
+            {
+                "key": "max_rounds",
+                "config_key": "mini_monopoly.max_rounds",
+                "label": "默认最大结算回合数",
+                "type": "int",
+                "default": 15,
+                "minimum": 8,
+                "maximum": 30,
+                "unit": "轮",
+                "hint": "打满回合按总资产结算，期间仅剩 1 人存活则提前决胜。",
+            },
+        ),
+    },
+    {
+        "game_type": "starlight_settlers",
+        "label": "星海拓荒",
+        "description": "2–4 人 19 格六角星域资源拓荒（支持 AI 补位），含 5 种星矿、银行 4:1 与玩家自由交易、建航道/前哨/星城。",
+        "fields": (
+            {
+                "key": "target_vp",
+                "config_key": "starlight_settlers.target_vp",
+                "label": "默认胜利拓荒分",
+                "type": "int",
+                "default": 8,
+                "minimum": 6,
+                "maximum": 12,
+                "unit": "分",
+                "hint": "先累计达到该拓荒分数的玩家赢得胜利。",
+            },
+        ),
+    },
+    {
+        "game_type": "auto_battler",
+        "label": "星穹迷你自走棋",
+        "description": "2–4 人 5×5 星灵自走棋（支持 AI 补位），12 种星灵棋子 × 5 大羁绊、三合一升星与服务端逐帧战斗回放。",
+        "fields": (),
+    },
+    {
+        "game_type": "starlight_chase",
+        "label": "星海追凶",
+        "description": "2–5 人 24 节点星海交通网追捕战（支持 AI 补位），1 名隐身星盗对抗星际侦探团，严格零剧透隐藏非显形坐标。",
+        "fields": (),
+    },
+    {
+        "game_type": "blokus",
+        "label": "星界拼砖",
+        "description": "2–4 人多格砖领地拼图策略（支持 AI 补位），2 人 14×14 / 3-4 人 20×20，每人 21 块标准多格砖角对角拓展。",
+        "fields": (),
+    },
+    {
+        "game_type": "carcassonne",
+        "label": "星界卡卡颂",
+        "description": "2–4 人星图瓦片拼接桌游（支持 AI 补位），36 块星城/星路/星院瓦片动态延展，派驻星灵米宝封闭计分。",
+        "fields": (),
+    },
+    {
+        "game_type": "starlight_court",
+        "label": "星穹荒诞法庭",
+        "description": "3–6 人荒诞辩论与匿名投票派对（支持 AI 补位），内置 24 组无厘头案情与奇葩证物，支持可选 AI 法官锐评裁决。",
+        "fields": (
+            {
+                "key": "ai_judge_enabled",
+                "config_key": "starlight_court.ai_judge_enabled",
+                "label": "启用 AI 法官点评裁决",
+                "type": "bool",
+                "default": True,
+                "hint": "开启后优先由房间模型生成荒诞法官点评裁决；模型不可用或关闭时自动 0-Token 规则点评兜底。",
+            },
+        ),
+    },
+    {
+        "game_type": "mini_trpg",
+        "label": "10回合微跑团",
+        "description": "1–4 人轻量化 10 回合微剧本跑团（支持 AI 补位），4 部原创剧本 × 4 大职业与真实 D20 检定，支持可选 AI 主持旁白。",
+        "fields": (
+            {
+                "key": "ai_dm_enabled",
+                "config_key": "mini_trpg.ai_dm_enabled",
+                "label": "启用 AI 主持人跑团旁白",
+                "type": "bool",
+                "default": True,
+                "hint": "开启后优先由房间模型为每次 D20 检定生成沉浸式跑团旁白；模型不可用或关闭时自动 0-Token 分支叙事兜底。",
+            },
+        ),
+    },
 )
 
 
@@ -1162,6 +1349,32 @@ class GameCompanionPlugin(Star):
         )
         self.micro_mystery_ai_interrogation = self._cfg_bool(
             "micro_mystery.ai_interrogation", True
+        )
+        self.planet_merge_max_drops = self._cfg_int(
+            "planet_merge.max_drops", 36, minimum=16, maximum=80
+        )
+        self.starlight_echo_target_length = self._cfg_int(
+            "starlight_echo.target_length", 10, minimum=6, maximum=18
+        )
+        raw_rhythm_track = self._cfg_str(
+            "starlight_rhythm.default_track", "star_waltz"
+        ).lower()
+        self.starlight_rhythm_default_track = (
+            raw_rhythm_track
+            if raw_rhythm_track in {"star_waltz", "nebula_pulse", "nova_sprint"}
+            else "star_waltz"
+        )
+        self.mini_monopoly_max_rounds = self._cfg_int(
+            "mini_monopoly.max_rounds", 15, minimum=8, maximum=30
+        )
+        self.starlight_settlers_target_vp = self._cfg_int(
+            "starlight_settlers.target_vp", 8, minimum=6, maximum=12
+        )
+        self.starlight_court_ai_judge_enabled = self._cfg_bool(
+            "starlight_court.ai_judge_enabled", True
+        )
+        self.mini_trpg_ai_dm_enabled = self._cfg_bool(
+            "mini_trpg.ai_dm_enabled", True
         )
         self.guest_bots_enabled = self._cfg_bool("guest_bots.enabled", True)
         self.allow_external_bot_api = self._cfg_bool(
@@ -1508,15 +1721,12 @@ class GameCompanionPlugin(Star):
 
     @filter.llm_tool(name="game_companion_create_room")
     async def create_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
-        """仅在用户明确想玩或切换游戏时建/复用/切换房间；普通闲聊勿调用。
-
-        按人格定难度。已有房间传新 game_type 可切换游戏；局内操作全部由用户进入 WebUI 后完成，勿在 QQ 代执行。
-
+        """仅想玩/切换游戏时调；全部由用户进入 WebUI 后完成。
         Args:
-            game_type(string): gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack/werewolf/avalon/undercover/uno/draw_relay/texas_holdem/chess/go/hive/game_2048/doudizhu/mahjong/splendor/love_letter/da_vinci_code/exploding_kittens/wavelength/micro_mystery。
-            difficulty(string): easy/normal/hard。
-            turtle_soup_mode(string): 海龟汤/20问 bot_host/player_host，其余忽略。
-            admin_room(boolean): 仅群管理员要管理员房间时 true，其余 false。
+         game_type(string):gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack/werewolf/avalon/undercover/uno/draw_relay/texas_holdem/chess/go/hive/game_2048/doudizhu/mahjong/splendor/love_letter/da_vinci_code/exploding_kittens/wavelength/micro_mystery/planet_merge/word_connections/starlight_echo/starlight_rhythm/spire_climb/starlight_auction/mini_monopoly/starlight_settlers/auto_battler/starlight_chase/blokus/carcassonne/starlight_court/mini_trpg
+         difficulty(string):easy/normal/hard
+         turtle_soup_mode(string):bot_host/player_host
+         admin_room(boolean):管理房true
         """
         try:
             game_type = self._game_type(kwargs.get("game_type"))
@@ -1752,6 +1962,20 @@ class GameCompanionPlugin(Star):
             "exploding_kittens": "2–5 人超新星炸弹猫，预知跳过甩锅拆除与秘密回塞炸弹",
             "wavelength": f"2–6 人星盘波长默契调频（目标 {self.manager.wavelength_target_score} 分），64 组光谱灵媒给词猜刻度",
             "micro_mystery": "2–5 人迷你搜证推理，6 大原创密室悬案搜证盘问指认真凶",
+            "planet_merge": f"10 阶星体 2D 物理碰撞合成（1v1 默认 {getattr(self, 'planet_merge_max_drops', 36)} 次投放），支持干扰对决与单人无尽",
+            "word_connections": "32 组 4×4 中文联想分组（金/翠/蓝/紫四阶，4 次容错），支持 1v1 竞速/单人/双人协作",
+            "starlight_echo": f"8 音键星穹五声音阶竖琴记忆挑战（协奏目标 {getattr(self, 'starlight_echo_target_length', 10)} 音），支持 1v1 对决与双星协奏",
+            "starlight_rhythm": "3 首内置星穹程序化谱面，本地 0ms 判定 4 轨音符，支持 1v1 同谱面竞速与单人打歌",
+            "spire_climb": "3 层 12 阶星图分支肉鸽卡牌爬塔（24 张卡牌与 12 种遗物），支持单人爬塔与双星共攀",
+            "starlight_auction": "3–5 人星穹艺术流派拍卖策略（AI 补位），公开竞价/暗标/一口价/荷兰式降价",
+            "mini_monopoly": f"2–4 人 24 格环线星港大富翁（默认 {getattr(self, 'mini_monopoly_max_rounds', 15)} 轮），购地建塔、命运卡与自由交易",
+            "starlight_settlers": f"2–4 人 19 格六角星域拓荒（目标 {getattr(self, 'starlight_settlers_target_vp', 8)} 分），5 种星矿、自由交易与星城建设",
+            "auto_battler": "2–4 人 5×5 星灵自走棋（AI 补位），12 星灵 × 5 羁绊、三合一升星与逐帧战斗回放",
+            "starlight_chase": "2–5 人 24 节点星海交通网追捕战，1 名隐身星盗 vs 星际侦探团，严格零剧透",
+            "blokus": "2–4 人多格砖领地拼图策略，21 块标准多格砖角对角拓展抢占星界版图",
+            "carcassonne": "2–4 人星界卡卡颂瓦片拼接，36 块星城/星路/星院瓦片派驻米宝封闭计分",
+            "starlight_court": "3–6 人荒诞辩论与匿名投票派对，24 组无厘头案情与可选 AI 法官锐评裁决",
+            "mini_trpg": "1–4 人 10 回合微跑团，4 部原创剧本 × 4 大职业与真实 D20 检定（可选 AI 主持旁白）",
         }
         enabled = [
             game_type
@@ -2429,6 +2653,28 @@ class GameCompanionPlugin(Star):
             )
         elif isinstance(game, V13_GAME_CLASSES):
             detail = str(getattr(game, "summary", "") or f"{cls._game_label(room.game_type)}进行中。")
+        elif isinstance(game, V15_GAME_CLASSES):
+            if isinstance(game, StarlightChaseGame):
+                revealed = (
+                    f"上次显形={game.last_revealed_node}号点(第{game.last_revealed_round}轮)"
+                    if game.last_revealed_node is not None
+                    else "尚未显形"
+                )
+                detail = (
+                    f"星海追凶：第{game.round}/{game.max_rounds}轮，阶段={game.phase}，"
+                    f"共{len(game.seats)}人，星盗{revealed}。"
+                )
+            elif isinstance(game, WordConnectionsGame):
+                detail = (
+                    f"星穹连词（{game.mode} · 主题《{game.puzzle_theme}》）："
+                    f"已解{len(game.solved_groups)}/4组，剩余容错{game.mistakes_left}次。"
+                )
+            else:
+                detail = str(
+                    getattr(game, "summary", "")
+                    or getattr(game, "status_text", "")
+                    or f"{cls._game_label(room.game_type)}进行中。"
+                )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -2974,6 +3220,118 @@ class GameCompanionPlugin(Star):
             lines.append(
                 f"迷你搜证推理《{case_title}》：阶段={game.phase}，剩余行动点 {game.ap_left}/{game.ap_max}。"
                 "严禁在右侧闲聊泄露真凶身份、作案手法或未勘验证物详情！"
+            )
+            return lines
+
+        if isinstance(game, PlanetMergeGame):
+            if game.mode == "solo":
+                lines.append(
+                    f"行星大合成（单人无尽）：当前 {game.human_score} 分，最高星体阶数 {game.human_max_tier}，已投放 {game.drops_used} 次。"
+                )
+            else:
+                lines.append(
+                    f"行星大合成（1v1 对决）：玩家 {game.human_score} 分(阶{game.human_max_tier}) / "
+                    f"Bot {game.bot_score} 分(阶{game.bot_max_tier})，投放 {game.drops_used}/{game.max_drops}。"
+                )
+            return lines
+
+        if isinstance(game, WordConnectionsGame):
+            lines.append(
+                f"星穹连词（{game.mode} · 主题《{game.puzzle_theme}》）：已解 {len(game.solved_groups)}/4 组，"
+                f"余 {game.mistakes_left}/{game.max_mistakes} 次容错。严禁在聊天中透露任何未解出的分组名称或答案词组！"
+            )
+            return lines
+
+        if isinstance(game, StarlightEchoGame):
+            turn = "玩家" if game.turn == "human" else "Bot"
+            if game.mode == "coop":
+                lines.append(
+                    f"星盘回响（双星协奏）：当前旋律 {len(game.sequence)}/{game.target_length} 音，"
+                    f"生命 {game.lives_left}/{game.max_lives}，轮到{turn}。"
+                )
+            else:
+                lines.append(
+                    f"星盘回响（1v1 对决）：当前旋律 {len(game.sequence)} 音（第 {game.round} 轮），轮到{turn}。"
+                )
+            return lines
+
+        if isinstance(game, StarlightRhythmGame):
+            title = str((game.track or {}).get("title") or "星穹乐章")
+            lines.append(
+                f"星轨节拍（{game.mode}）：曲目《{title}》，阶段={game.phase}。"
+            )
+            return lines
+
+        if isinstance(game, SpireClimbGame):
+            mode_cn = "双星共攀" if game.mode == "coop" else "单人爬塔"
+            lines.append(
+                f"星穹爬塔（{mode_cn}）：第 {game.act} 幕第 {game.floor} 层，阶段={game.phase}，"
+                f"生命 {game.hp}/{game.max_hp}，星币 {game.gold}，遗物 {len(game.relic_ids)} 件。"
+            )
+            return lines
+
+        if isinstance(game, StarlightAuctionGame):
+            lines.append(
+                f"星穹拍卖行：第 {game.round}/{game.max_rounds} 季，阶段={game.phase}，共 {len(game.seats)} 位藏家。"
+                "严禁透露任何玩家的私密手牌或尚未开标的暗标出价！"
+            )
+            return lines
+
+        if isinstance(game, MiniMonopolyGame):
+            lines.append(
+                f"迷你星际大富翁：第 {game.round}/{game.max_rounds} 轮，阶段={game.phase}，共 {len(game.seats)} 位星港富豪。"
+            )
+            return lines
+
+        if isinstance(game, StarlightSettlersGame):
+            lines.append(
+                f"星海拓荒：第 {game.round} 轮，阶段={game.phase}，目标 {game.target_vp} 分，共 {len(game.seats)} 位拓荒者。"
+                "严禁透露其他玩家的私密星矿资源手牌！"
+            )
+            return lines
+
+        if isinstance(game, AutoBattlerGame):
+            lines.append(
+                f"星穹迷你自走棋：第 {game.round}/{game.max_rounds} 回合，阶段={game.phase}，共 {len(game.seats)} 位棋手。"
+            )
+            return lines
+
+        if isinstance(game, StarlightChaseGame):
+            revealed = (
+                f"第 {game.last_revealed_round} 轮现身 {game.last_revealed_node} 号点"
+                if game.last_revealed_node is not None
+                else "尚未显形"
+            )
+            lines.append(
+                f"星海追凶：第 {game.round}/{game.max_rounds} 轮，阶段={game.phase}，星盗{revealed}。"
+                "严禁透露隐身星盗当前未显形的真实节点坐标、身份分配或暗道动向！"
+            )
+            return lines
+
+        if isinstance(game, BlokusGame):
+            lines.append(
+                f"星界拼砖（{game.board_size}×{game.board_size}）：第 {game.round} 轮，阶段={game.phase}，共 {len(game.seats)} 位玩家。"
+            )
+            return lines
+
+        if isinstance(game, CarcassonneGame):
+            lines.append(
+                f"星界卡卡颂：第 {game.round} 轮，阶段={game.phase}，总瓦片 {game.total_tiles} 块，共 {len(game.seats)} 位领主。"
+            )
+            return lines
+
+        if isinstance(game, StarlightCourtGame):
+            lines.append(
+                f"星穹荒诞法庭：第 {game.round}/{game.max_rounds} 案，阶段={game.phase}，共 {len(game.seats)} 位辩手。"
+                "严禁提前透露其他辩手尚未公开的辩词内容或匿名投票归属！"
+            )
+            return lines
+
+        if isinstance(game, MiniTrpgGame):
+            title = getattr(getattr(game, "_scenario", None), "title", "星穹微冒险")
+            lines.append(
+                f"10回合微跑团《{title}》：第 {game.round}/{game.max_rounds} 回合，阶段={game.phase}，"
+                f"探索进度 {game.progress}/{game.progress_goal}，首领HP {game.boss_hp}/{game.boss_max_hp}。"
             )
             return lines
 
@@ -3737,6 +4095,7 @@ class GameCompanionPlugin(Star):
         if event_name in {
             "party_changed",
             "v13_changed",
+            "v15_changed",
             "drawing_changed",
             "draw_guess_completed",
             "mastermind_changed",
@@ -3856,7 +4215,15 @@ class GameCompanionPlugin(Star):
     async def _call_v13_llm(
         self, room: GameRoom, system_prompt: str, user_prompt: str
     ) -> str:
-        """Optional lightweight LLM callback for Micro Mystery interrogation & Wavelength clues."""
+        """Optional lightweight LLM callback for Micro Mystery, Wavelength, Starlight Court & Mini TRPG."""
+        if room.game_type == "starlight_court" and not getattr(
+            self, "starlight_court_ai_judge_enabled", True
+        ):
+            return ""
+        if room.game_type == "mini_trpg" and not getattr(
+            self, "mini_trpg_ai_dm_enabled", True
+        ):
+            return ""
         provider = self._resolve_room_provider(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             return ""
@@ -3867,7 +4234,7 @@ class GameCompanionPlugin(Star):
             return str(getattr(resp, "completion_text", "") or "").strip()
         except Exception as exc:
             logger.debug(
-                "[GameCompanion] v0.13 游戏模型调用异常（将回退 0-Token 规则引擎）: %s",
+                "[GameCompanion] 轻量游戏模型调用异常（将回退 0-Token 规则引擎）: %s",
                 exc,
             )
             return ""
@@ -4028,6 +4395,51 @@ class GameCompanionPlugin(Star):
         elif isinstance(game, MicroMysteryGame):
             case_title = getattr(getattr(game, "_case", None), "title", "密室悬案")
             facts = f"迷你搜证推理《{case_title}》（共 {len(game.seats)} 人）开局，严禁泄露真凶或未勘验证物详情。"
+        elif isinstance(game, PlanetMergeGame):
+            facts = (
+                "行星大合成单人无尽开局，向超新星发起合成冲击！"
+                if game.mode == "solo"
+                else f"行星大合成 1v1 干扰对决开局（限 {game.max_drops} 次投放），高阶合成将向对手投掷冰霜陨石。"
+            )
+        elif isinstance(game, WordConnectionsGame):
+            facts = (
+                f"星穹连词（{game.mode} · 主题《{game.puzzle_theme}》）开局，"
+                "需从 16 个星词中找出 4 组隐藏关联，严禁提前泄露分组答案。"
+            )
+        elif isinstance(game, StarlightEchoGame):
+            facts = (
+                f"星盘回响双星协奏开局（目标 {game.target_length} 音），聆听五声音阶旋律并默契接力。"
+                if game.mode == "coop"
+                else "星盘回响 1v1 记忆对决开局，复现星盘旋律并追加新音考验对手。"
+            )
+        elif isinstance(game, StarlightRhythmGame):
+            title = str((game.track or {}).get("title") or "星穹乐章")
+            facts = f"星轨节拍开局（曲目《{title}》），准备好按下四轨星穹音符打歌冲分吧！"
+        elif isinstance(game, SpireClimbGame):
+            mode_cn = "双星共攀" if game.mode == "coop" else "单人肉鸽爬塔"
+            facts = f"星穹爬塔（{mode_cn}）启程，构筑星穹牌组、收集遗物连克三层首领！"
+        elif isinstance(game, StarlightAuctionGame):
+            facts = f"{len(game.seats)} 人星穹拍卖行开槌（共 {game.max_rounds} 季），严禁透露任何玩家私密手牌或暗标出价。"
+        elif isinstance(game, MiniMonopolyGame):
+            facts = f"{len(game.seats)} 人迷你星际大富翁开局（{game.max_rounds} 轮决胜），掷骰购地建观星塔并自由谈判交易。"
+        elif isinstance(game, StarlightSettlersGame):
+            facts = f"{len(game.seats)} 人星海拓荒开局（目标 {game.target_vp} 分），严禁透露他人私密资源手牌。"
+        elif isinstance(game, AutoBattlerGame):
+            facts = f"{len(game.seats)} 人星穹迷你自走棋开战（最多 {game.max_rounds} 回合），招募星灵凑羁绊升星冲冠。"
+        elif isinstance(game, StarlightChaseGame):
+            facts = (
+                f"{len(game.seats)} 人星海追凶开局（1 名隐身星盗 vs {len(game.seats) - 1} 名侦探，"
+                f"限时 {game.max_rounds} 轮），严禁泄露隐身星盗未显形的坐标或暗道去向。"
+            )
+        elif isinstance(game, BlokusGame):
+            facts = f"{len(game.seats)} 人星界拼砖开局（{game.board_size}×{game.board_size} 星盘），首步占角、角对角抢占领地。"
+        elif isinstance(game, CarcassonneGame):
+            facts = f"{len(game.seats)} 人星界卡卡颂开局（共 {game.total_tiles} 块星图瓦片），拼城修路派米宝赢取高分。"
+        elif isinstance(game, StarlightCourtGame):
+            facts = f"{len(game.seats)} 人星穹荒诞法庭开庭（共 {game.max_rounds} 案），严禁提前剧透他人未公开辩词或匿名投票。"
+        elif isinstance(game, MiniTrpgGame):
+            title = getattr(getattr(game, "_scenario", None), "title", "星穹微冒险")
+            facts = f"10回合微跑团《{title}》（{len(game.seats)} 人小队）启程，选择职业卡掷响命运 D20！"
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -4046,7 +4458,8 @@ class GameCompanionPlugin(Star):
     ) -> list[str]:
         """Record completed match stats strictly for bound QQ players; skip anonymous."""
         store = getattr(self, "stats_store", None)
-        if store is None or room.game is None:
+        active_game = getattr(room, "active_game", None) or getattr(room, "game", None)
+        if store is None or active_game is None:
             return []
         visitors = self._current_player_visitors(room)
         if not visitors:
@@ -4058,9 +4471,9 @@ class GameCompanionPlugin(Star):
             if not visitor.identity_confirmed or not visitor.qq:
                 continue
             flags: set[str] = set()
-            if isinstance(room.game, BlackjackGame):
-                hand = room.game.hands.get(visitor.number)
-                hand_res = str(room.game.results.get(visitor.number) or "")
+            if isinstance(active_game, BlackjackGame):
+                hand = active_game.hands.get(visitor.number)
+                hand_res = str(active_game.results.get(visitor.number) or "")
                 if hand_res in {"win", "blackjack_win"}:
                     outcome = "win"
                 elif hand_res == "push":
@@ -4069,33 +4482,51 @@ class GameCompanionPlugin(Star):
                     outcome = "loss"
                 if hand_res == "blackjack_win" or (hand is not None and hand.blackjack):
                     flags.add("natural_blackjack")
-            elif isinstance(room.game, DrawGuessGame):
-                outcome = "win" if room.game.solved else "loss"
-            elif isinstance(room.game, MULTIPLAYER_LOBBY_GAME_CLASSES):
+            elif isinstance(active_game, DrawGuessGame):
+                outcome = "win" if active_game.solved else "loss"
+            elif isinstance(active_game, MULTIPLAYER_LOBBY_GAME_CLASSES):
                 matched_seat = next(
                     (
                         seat
-                        for seat in room.game.seats
+                        for seat in active_game.seats
                         if not seat.is_ai and seat.visitor_number == visitor.number
                     ),
                     None,
                 )
                 if matched_seat is None:
                     continue
-                if hasattr(room.game, "did_seat_win"):
+                if hasattr(active_game, "did_seat_win"):
                     outcome = (
                         "win"
-                        if room.game.did_seat_win(matched_seat.seat_id)
+                        if active_game.did_seat_win(matched_seat.seat_id)
                         else "loss"
                     )
+                elif active_game.human_won(visitor.number):
+                    outcome = "win"
+                elif (
+                    isinstance(active_game, V15_MULTI_GAME_CLASSES)
+                    and getattr(active_game, "winner", None) == "draw"
+                    and not getattr(active_game, "winner_seat_ids", None)
+                ):
+                    outcome = "draw"
                 else:
-                    outcome = "win" if room.game.human_won(visitor.number) else "loss"
-            elif isinstance(room.game, COOP_V7_GAMES):
+                    outcome = "loss"
+            elif isinstance(active_game, V15_DUEL_GAME_CLASSES):
+                if active_game.winner == "draw" or raw_result == "draw":
+                    outcome = "draw"
+                elif active_game.winner == "human" or raw_result in {
+                    "human_win",
+                    "cooperative_success",
+                }:
+                    outcome = "win"
+                else:
+                    outcome = "loss"
+            elif isinstance(active_game, COOP_V7_GAMES):
                 outcome = (
                     "win"
                     if (
-                        room.game.coop_won
-                        or room.game.winner == "team"
+                        active_game.coop_won
+                        or active_game.winner == "team"
                         or raw_result == "cooperative_success"
                     )
                     else "loss"
@@ -4107,19 +4538,19 @@ class GameCompanionPlugin(Star):
             else:
                 outcome = "loss"
             meta: dict[str, Any] = {}
-            if isinstance(room.game, LaserChessGame):
-                meta["laser_kill_bounces"] = int(room.game.max_kill_bounces)
-            elif isinstance(room.game, AzulGame):
+            if isinstance(active_game, LaserChessGame):
+                meta["laser_kill_bounces"] = int(active_game.max_kill_bounces)
+            elif isinstance(active_game, AzulGame):
                 meta["azul_completed_lines"] = int(
-                    room.game.human_completed_rows + room.game.human_completed_cols
+                    active_game.human_completed_rows + active_game.human_completed_cols
                 )
-            elif isinstance(room.game, ChainReactionGame):
-                meta["chain_max_cascade"] = int(room.game.human_max_cascade)
-            elif isinstance(room.game, TsuroGame):
-                meta["tsuro_distance"] = int(room.game.human_distance)
-            elif isinstance(room.game, PeggleGame):
-                meta["peggle_max_combo"] = int(room.game.human_max_combo)
-                meta["peggle_fever"] = bool(room.game.human_fever_triggered)
+            elif isinstance(active_game, ChainReactionGame):
+                meta["chain_max_cascade"] = int(active_game.human_max_cascade)
+            elif isinstance(active_game, TsuroGame):
+                meta["tsuro_distance"] = int(active_game.human_distance)
+            elif isinstance(active_game, PeggleGame):
+                meta["peggle_max_combo"] = int(active_game.human_max_combo)
+                meta["peggle_fever"] = bool(active_game.human_fever_triggered)
             try:
                 newly_unlocked = store.record_match(
                     visitor.qq,
@@ -4269,6 +4700,14 @@ class GameCompanionPlugin(Star):
             label = getattr(game, "winner_label", "")
             if label:
                 return f"{label}"
+        if isinstance(game, V15_GAME_CLASSES):
+            text = str(
+                getattr(game, "winner_label", "")
+                or getattr(game, "summary", "")
+                or getattr(game, "status_text", "")
+            ).strip()
+            if text:
+                return text
         return {
             "human_win": "玩家获胜",
             "bot_win": "Bot 获胜",
@@ -5563,6 +6002,210 @@ class GameCompanionPlugin(Star):
                 "micro mystery",
             ),
         ),
+        (
+            "planet_merge",
+            (
+                "行星大合成",
+                "合成大西瓜",
+                "行星合成",
+                "星体合成",
+                "大西瓜",
+                "西瓜游戏",
+                "planet_merge",
+                "planet-merge",
+                "planet merge",
+                "suika",
+            ),
+        ),
+        (
+            "word_connections",
+            (
+                "星穹连词",
+                "联想分组",
+                "连词游戏",
+                "连词",
+                "word_connections",
+                "word-connections",
+                "word connections",
+                "connections",
+            ),
+        ),
+        (
+            "starlight_echo",
+            (
+                "星盘回响",
+                "记忆音游",
+                "西蒙说",
+                "星穹竖琴",
+                "音符记忆",
+                "starlight_echo",
+                "starlight-echo",
+                "starlight echo",
+                "simon says",
+                "simon",
+            ),
+        ),
+        (
+            "starlight_rhythm",
+            (
+                "星轨节拍",
+                "节奏音游",
+                "打歌游戏",
+                "打歌",
+                "音游",
+                "节奏游戏",
+                "starlight_rhythm",
+                "starlight-rhythm",
+                "starlight rhythm",
+                "rhythm",
+            ),
+        ),
+        (
+            "spire_climb",
+            (
+                "星穹爬塔",
+                "杀戮尖塔",
+                "肉鸽爬塔",
+                "肉鸽卡牌",
+                "爬塔",
+                "尖塔",
+                "肉鸽",
+                "spire_climb",
+                "spire-climb",
+                "spire climb",
+                "slay the spire",
+                "roguelike",
+            ),
+        ),
+        (
+            "starlight_auction",
+            (
+                "星穹拍卖行",
+                "现代艺术",
+                "艺术拍卖",
+                "拍卖行",
+                "拍卖游戏",
+                "starlight_auction",
+                "starlight-auction",
+                "starlight auction",
+                "modern art",
+                "auction",
+            ),
+        ),
+        (
+            "mini_monopoly",
+            (
+                "迷你星际大富翁",
+                "星际大富翁",
+                "迷你大富翁",
+                "地产大亨",
+                "强手棋",
+                "大富翁",
+                "mini_monopoly",
+                "mini-monopoly",
+                "mini monopoly",
+                "monopoly",
+            ),
+        ),
+        (
+            "starlight_settlers",
+            (
+                "星海拓荒",
+                "卡坦岛",
+                "星际卡坦",
+                "拓荒",
+                "卡坦",
+                "starlight_settlers",
+                "starlight-settlers",
+                "starlight settlers",
+                "catan",
+                "settlers",
+            ),
+        ),
+        (
+            "auto_battler",
+            (
+                "星穹迷你自走棋",
+                "迷你自走棋",
+                "星灵自走棋",
+                "云顶之弈",
+                "自走棋",
+                "云顶",
+                "auto_battler",
+                "auto-battler",
+                "auto battler",
+                "autobattler",
+                "tft",
+            ),
+        ),
+        (
+            "starlight_chase",
+            (
+                "星海追凶",
+                "苏格兰场",
+                "星际追凶",
+                "猫鼠追逐",
+                "追凶",
+                "猫鼠",
+                "starlight_chase",
+                "starlight-chase",
+                "starlight chase",
+                "scotland yard",
+            ),
+        ),
+        (
+            "blokus",
+            (
+                "星界拼砖",
+                "格格不入",
+                "角斗士棋",
+                "拼砖",
+                "多格砖",
+                "blokus",
+            ),
+        ),
+        (
+            "carcassonne",
+            (
+                "星界卡卡颂",
+                "卡卡颂",
+                "板块拼接",
+                "拼图桌游",
+                "卡卡松",
+                "carcassonne",
+            ),
+        ),
+        (
+            "starlight_court",
+            (
+                "星穹荒诞法庭",
+                "荒诞法庭",
+                "逆转辩论",
+                "荒诞辩论",
+                "辩论赛",
+                "辩论",
+                "starlight_court",
+                "starlight-court",
+                "starlight court",
+                "court",
+            ),
+        ),
+        (
+            "mini_trpg",
+            (
+                "10回合微跑团",
+                "十回合微跑团",
+                "微跑团",
+                "跑团",
+                "桌游跑团",
+                "mini_trpg",
+                "mini-trpg",
+                "mini trpg",
+                "trpg",
+                "dnd",
+                "d20",
+            ),
+        ),
         ("ludo", ("飞行棋", "飞机棋", "飞棋", "ludo")),
         (
             "connect4",
@@ -6185,6 +6828,16 @@ class GameCompanionPlugin(Star):
             return "星盘波长：揭晓前严禁在聊天中透露任何关于秘密目标刻度或数字位置的提示。"
         if game_type == "micro_mystery":
             return "迷你搜证推理：严禁在右侧闲聊中透露真凶身份、作案手法或尚未勘验的隐藏证物详情。"
+        if game_type == "word_connections":
+            return "星穹连词：严禁在聊天中直接泄露尚未解出的隐藏分组类别或答案组合。"
+        if game_type == "starlight_auction":
+            return "星穹拍卖行：严禁在聊天中透露任何玩家的私密画作手牌或尚未开标的暗标出价。"
+        if game_type == "starlight_settlers":
+            return "星海拓荒：严禁在聊天中透露其他玩家的私密星矿资源手牌明细。"
+        if game_type == "starlight_chase":
+            return "星海追凶：严禁在聊天中透露隐身星盗当前未显形的真实节点坐标、身份或暗道动向。"
+        if game_type == "starlight_court":
+            return "星穹荒诞法庭：严禁在公开前透露其他辩手的私密辩词内容或匿名投票归属。"
         if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
             return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         return ""
@@ -7098,8 +7751,8 @@ class GameCompanionPlugin(Star):
             role_constraint = "禁透露暗骰、未击中战舰、未公开密码、弹仓顺序、暗牌或鬼牌位置。"
         elif room.game_type in COOP_V7_GAME_TYPES:
             role_constraint = self._chat_game_rules(room.game_type, game=room.game)
-        elif room.game_type == "tsuro":
-            role_constraint = self._chat_game_rules("tsuro", game=room.game)
+        elif room.game_type in {"tsuro", "word_connections"}:
+            role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         elif room.game_type in MULTIPLAYER_LOBBY_GAME_TYPES:
             role_constraint = self._chat_game_rules(room.game_type, game=room.game)
         event_rule = (
@@ -8143,6 +8796,34 @@ class GameCompanionPlugin(Star):
             parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星盘波长")
         elif room.game_type == "micro_mystery":
             parts.append("入席进入多人大厅，可选案卷并邀好友或 AI 补位开启迷你搜证推理")
+        elif room.game_type == "planet_merge":
+            parts.append("入席后选 1v1 干扰对决或单人无尽开启行星大合成")
+        elif room.game_type == "word_connections":
+            parts.append("入席后选 1v1 竞速、单人挑战或双人协作开启星穹连词")
+        elif room.game_type == "starlight_echo":
+            parts.append("入席后选 1v1 记忆对决或双星协奏开启星盘回响")
+        elif room.game_type == "starlight_rhythm":
+            parts.append("入席后选曲并开启 4 轨星轨节拍打歌")
+        elif room.game_type == "spire_climb":
+            parts.append("入席后选单人爬塔或双星共攀开启星穹爬塔")
+        elif room.game_type == "starlight_auction":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星穹拍卖行")
+        elif room.game_type == "mini_monopoly":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启迷你星际大富翁")
+        elif room.game_type == "starlight_settlers":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星海拓荒")
+        elif room.game_type == "auto_battler":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星穹迷你自走棋")
+        elif room.game_type == "starlight_chase":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星海追凶")
+        elif room.game_type == "blokus":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星界拼砖")
+        elif room.game_type == "carcassonne":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星界卡卡颂")
+        elif room.game_type == "starlight_court":
+            parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星穹荒诞法庭")
+        elif room.game_type == "mini_trpg":
+            parts.append("入席进入大厅，可选剧本单人或邀好友与 AI 补位开启 10 回合微跑团")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -9820,6 +10501,32 @@ class GameCompanionPlugin(Star):
         self.micro_mystery_ai_interrogation = self._cfg_bool(
             "micro_mystery.ai_interrogation", True
         )
+        self.planet_merge_max_drops = self._cfg_int(
+            "planet_merge.max_drops", 36, minimum=16, maximum=80
+        )
+        self.starlight_echo_target_length = self._cfg_int(
+            "starlight_echo.target_length", 10, minimum=6, maximum=18
+        )
+        raw_rhythm_track = self._cfg_str(
+            "starlight_rhythm.default_track", "star_waltz"
+        ).lower()
+        self.starlight_rhythm_default_track = (
+            raw_rhythm_track
+            if raw_rhythm_track in {"star_waltz", "nebula_pulse", "nova_sprint"}
+            else "star_waltz"
+        )
+        self.mini_monopoly_max_rounds = self._cfg_int(
+            "mini_monopoly.max_rounds", 15, minimum=8, maximum=30
+        )
+        self.starlight_settlers_target_vp = self._cfg_int(
+            "starlight_settlers.target_vp", 8, minimum=6, maximum=12
+        )
+        self.starlight_court_ai_judge_enabled = self._cfg_bool(
+            "starlight_court.ai_judge_enabled", True
+        )
+        self.mini_trpg_ai_dm_enabled = self._cfg_bool(
+            "mini_trpg.ai_dm_enabled", True
+        )
         self.guest_bots_enabled = self._cfg_bool("guest_bots.enabled", True)
         self.allow_external_bot_api = self._cfg_bool(
             "guest_bots.allow_external_api", True
@@ -10219,6 +10926,48 @@ class GameCompanionPlugin(Star):
             "迷你搜证": "micro_mystery",
             "搜证推理": "micro_mystery",
             "微推理": "micro_mystery",
+            "planet_merge": "planet_merge",
+            "行星大合成": "planet_merge",
+            "合成大西瓜": "planet_merge",
+            "word_connections": "word_connections",
+            "星穹连词": "word_connections",
+            "连词": "word_connections",
+            "starlight_echo": "starlight_echo",
+            "星盘回响": "starlight_echo",
+            "西蒙说": "starlight_echo",
+            "starlight_rhythm": "starlight_rhythm",
+            "星轨节拍": "starlight_rhythm",
+            "打歌": "starlight_rhythm",
+            "spire_climb": "spire_climb",
+            "星穹爬塔": "spire_climb",
+            "爬塔": "spire_climb",
+            "starlight_auction": "starlight_auction",
+            "星穹拍卖行": "starlight_auction",
+            "拍卖行": "starlight_auction",
+            "mini_monopoly": "mini_monopoly",
+            "迷你星际大富翁": "mini_monopoly",
+            "大富翁": "mini_monopoly",
+            "starlight_settlers": "starlight_settlers",
+            "星海拓荒": "starlight_settlers",
+            "卡坦岛": "starlight_settlers",
+            "auto_battler": "auto_battler",
+            "星穹迷你自走棋": "auto_battler",
+            "自走棋": "auto_battler",
+            "starlight_chase": "starlight_chase",
+            "星海追凶": "starlight_chase",
+            "苏格兰场": "starlight_chase",
+            "blokus": "blokus",
+            "星界拼砖": "blokus",
+            "格格不入": "blokus",
+            "carcassonne": "carcassonne",
+            "星界卡卡颂": "carcassonne",
+            "卡卡颂": "carcassonne",
+            "starlight_court": "starlight_court",
+            "星穹荒诞法庭": "starlight_court",
+            "荒诞法庭": "starlight_court",
+            "mini_trpg": "mini_trpg",
+            "10回合微跑团": "mini_trpg",
+            "微跑团": "mini_trpg",
         }
         for game_type, names in cls._ROOM_CHAT_GAME_ALIASES:
             aliases.setdefault(game_type, game_type)
@@ -10232,7 +10981,7 @@ class GameCompanionPlugin(Star):
         resolved = aliases.get(normalized) or aliases.get(re.sub(r"\s+", "", normalized))
         if resolved is None:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜、二十一点、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒、星曜德州扑克、国际象棋、迷你围棋、昆虫棋、星穹2048、斗地主、星穹麻将、璀璨宝石、星穹密信、达芬奇密码、超新星炸弹猫、星盘波长和迷你搜证推理"
+                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜、二十一点、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒、星曜德州扑克、国际象棋、迷你围棋、昆虫棋、星穹2048、斗地主、星穹麻将、璀璨宝石、星穹密信、达芬奇密码、超新星炸弹猫、星盘波长、迷你搜证推理、行星大合成、星穹连词、星盘回响、星轨节拍、星穹爬塔、星穹拍卖行、迷你星际大富翁、星海拓荒、星穹迷你自走棋、星海追凶、星界拼砖、星界卡卡颂、星穹荒诞法庭和10回合微跑团"
             )
         return resolved
 
@@ -10287,6 +11036,20 @@ class GameCompanionPlugin(Star):
             "exploding_kittens": "超新星炸弹猫",
             "wavelength": "星盘波长",
             "micro_mystery": "迷你搜证推理",
+            "planet_merge": "行星大合成",
+            "word_connections": "星穹连词",
+            "starlight_echo": "星盘回响",
+            "starlight_rhythm": "星轨节拍",
+            "spire_climb": "星穹爬塔",
+            "starlight_auction": "星穹拍卖行",
+            "mini_monopoly": "迷你星际大富翁",
+            "starlight_settlers": "星海拓荒",
+            "auto_battler": "星穹迷你自走棋",
+            "starlight_chase": "星海追凶",
+            "blokus": "星界拼砖",
+            "carcassonne": "星界卡卡颂",
+            "starlight_court": "星穹荒诞法庭",
+            "mini_trpg": "10回合微跑团",
         }[game_type]
 
     @staticmethod

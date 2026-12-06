@@ -6,12 +6,15 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .auto_battler import AutoBattlerGame
 from .avalon import AvalonGame
 from .azul import AzulGame
 from .battleship import BattleshipGame
 from .blackjack import BlackjackGame
+from .blokus import BlokusGame
 from .bomb_defusal import BombDefusalGame
 from .boss_raid import BossRaidGame
+from .carcassonne import CarcassonneGame
 from .chain_reaction import ChainReactionGame
 from .chess_game import ChessGame
 from .codenames_duet import CodenamesDuetGame
@@ -37,11 +40,21 @@ from .ludo import LudoGame
 from .mahjong import MahjongGame
 from .mastermind import MastermindGame
 from .micro_mystery import MicroMysteryGame
+from .mini_monopoly import MiniMonopolyGame
+from .mini_trpg import MiniTrpgGame
 from .old_maid import OldMaidGame
 from .othello import OthelloGame
 from .peggle import PeggleGame
 from .pig_dice import PigDiceGame
+from .planet_merge import PlanetMergeGame
+from .spire_climb import SpireClimbGame
 from .splendor import SplendorGame
+from .starlight_auction import StarlightAuctionGame
+from .starlight_chase import StarlightChaseGame
+from .starlight_court import StarlightCourtGame
+from .starlight_echo import StarlightEchoGame
+from .starlight_rhythm import StarlightRhythmGame
+from .starlight_settlers import StarlightSettlersGame
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import TicTacToeGame
@@ -53,6 +66,7 @@ from .undercover import UndercoverGame
 from .uno import UnoGame
 from .wavelength import WavelengthGame
 from .werewolf import WerewolfGame
+from .word_connections import WordConnectionsGame
 from .xiangqi import XiangqiGame
 
 V13_DUEL_GAME_CLASSES = (
@@ -72,6 +86,26 @@ V13_MULTI_GAME_CLASSES = (
     MicroMysteryGame,
 )
 V13_GAME_CLASSES = (*V13_DUEL_GAME_CLASSES, *V13_MULTI_GAME_CLASSES)
+
+V15_DUEL_GAME_CLASSES = (
+    PlanetMergeGame,
+    WordConnectionsGame,
+    StarlightEchoGame,
+    StarlightRhythmGame,
+    SpireClimbGame,
+)
+V15_MULTI_GAME_CLASSES = (
+    StarlightAuctionGame,
+    MiniMonopolyGame,
+    StarlightSettlersGame,
+    AutoBattlerGame,
+    StarlightChaseGame,
+    BlokusGame,
+    CarcassonneGame,
+    StarlightCourtGame,
+    MiniTrpgGame,
+)
+V15_GAME_CLASSES = (*V15_DUEL_GAME_CLASSES, *V15_MULTI_GAME_CLASSES)
 
 RoomSource = Literal["group", "private"]
 GameType = Literal[
@@ -123,6 +157,20 @@ GameType = Literal[
     "exploding_kittens",
     "wavelength",
     "micro_mystery",
+    "planet_merge",
+    "word_connections",
+    "starlight_echo",
+    "starlight_rhythm",
+    "spire_climb",
+    "starlight_auction",
+    "mini_monopoly",
+    "starlight_settlers",
+    "auto_battler",
+    "starlight_chase",
+    "blokus",
+    "carcassonne",
+    "starlight_court",
+    "mini_trpg",
 ]
 RoomStatus = Literal[
     "waiting", "setup", "active", "finished", "rematch_pending", "paused", "closed"
@@ -380,9 +428,24 @@ class GameRoom:
         | ExplodingKittensGame
         | WavelengthGame
         | MicroMysteryGame
+        | PlanetMergeGame
+        | WordConnectionsGame
+        | StarlightEchoGame
+        | StarlightRhythmGame
+        | SpireClimbGame
+        | StarlightAuctionGame
+        | MiniMonopolyGame
+        | StarlightSettlersGame
+        | AutoBattlerGame
+        | StarlightChaseGame
+        | BlokusGame
+        | CarcassonneGame
+        | StarlightCourtGame
+        | MiniTrpgGame
         | None
     ) = None
     v13_game: Any = None
+    v15_game: Any = None
     scores: dict[GameType, GameScore] = field(
         default_factory=lambda: {
             "gomoku": GameScore(),
@@ -433,6 +496,20 @@ class GameRoom:
             "exploding_kittens": GameScore(),
             "wavelength": GameScore(),
             "micro_mystery": GameScore(),
+            "planet_merge": GameScore(),
+            "word_connections": GameScore(),
+            "starlight_echo": GameScore(),
+            "starlight_rhythm": GameScore(),
+            "spire_climb": GameScore(),
+            "starlight_auction": GameScore(),
+            "mini_monopoly": GameScore(),
+            "starlight_settlers": GameScore(),
+            "auto_battler": GameScore(),
+            "starlight_chase": GameScore(),
+            "blokus": GameScore(),
+            "carcassonne": GameScore(),
+            "starlight_court": GameScore(),
+            "mini_trpg": GameScore(),
         }
     )
     party_defaults: dict[str, Any] = field(default_factory=dict)
@@ -463,20 +540,24 @@ class GameRoom:
 
     @property
     def active_game(self) -> Any:
-        """Return the active game instance across legacy (game) and v0.13.0 (v13_game) engines."""
+        """Return the active game instance across legacy, v0.13.0, and v0.15.0 engines."""
         if self.game is not None:
             return self.game
-        return self.v13_game
+        if self.v13_game is not None:
+            return self.v13_game
+        return self.v15_game
 
     def set_game(self, instance: Any) -> None:
-        """Assign an active game and synchronize ``v13_game`` cleanly."""
+        """Assign an active game and synchronize ``v13_game`` / ``v15_game`` cleanly."""
         self.game = instance
         self.v13_game = instance if isinstance(instance, V13_GAME_CLASSES) else None
+        self.v15_game = instance if isinstance(instance, V15_GAME_CLASSES) else None
 
     def clear_game(self) -> None:
-        """Clear both legacy and v0.13.0 active game references."""
+        """Clear legacy, v0.13.0, and v0.15.0 active game references."""
         self.game = None
         self.v13_game = None
+        self.v15_game = None
 
     @property
     def current_score(self) -> GameScore:
@@ -724,6 +805,7 @@ class GameRoom:
                     DrawRelayGame,
                     TexasHoldemGame,
                     *V13_MULTI_GAME_CLASSES,
+                    *V15_MULTI_GAME_CLASSES,
                 ),
             )
             and not active_game.finished
@@ -836,7 +918,15 @@ class GameRoom:
                 )
             ],
             "game": (
-                active_game.snapshot(
+                active_game.public_snapshot(
+                    "human"
+                    if bool(visitor and visitor.token in player_tokens)
+                    else "spectator"
+                )
+                if isinstance(active_game, V15_DUEL_GAME_CLASSES)
+                else active_game.public_snapshot(visitor.number if visitor else None)
+                if isinstance(active_game, V15_MULTI_GAME_CLASSES)
+                else active_game.snapshot(
                     viewer_number=visitor.number if visitor else None,
                     viewer_is_player=bool(
                         visitor and visitor.token in player_tokens
@@ -982,6 +1072,7 @@ class GameRoom:
             "draw_relay_progress": self._draw_relay_progress(),
             "texas_holdem_progress": self._texas_holdem_progress(),
             "v13_progress": self._v13_progress(),
+            "v15_progress": self._v15_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -1493,6 +1584,45 @@ class GameRoom:
                 info["mode"] = str(active.mode)
                 info["human_score"] = int(active.human_score)
                 info["bot_score"] = int(active.bot_score)
+        else:
+            info["phase"] = str(getattr(active, "phase", ""))
+            info["round"] = int(getattr(active, "round", 1))
+            info["seat_count"] = len(getattr(active, "seats", ()))
+            info["winner_label"] = str(getattr(active, "winner_label", ""))
+        return info
+
+    def _v15_progress(self) -> dict[str, object] | None:
+        active = self.active_game
+        if not isinstance(active, V15_GAME_CLASSES):
+            return None
+        info: dict[str, object] = {
+            "game_type": str(getattr(active, "game_type", self.game_type)),
+            "finished": bool(getattr(active, "finished", False)),
+            "winner": str(getattr(active, "winner", "") or ""),
+            "seq": int(getattr(active, "seq", 0)),
+        }
+        if isinstance(active, V15_DUEL_GAME_CLASSES):
+            info["mode"] = str(getattr(active, "mode", ""))
+            info["turn"] = str(getattr(active, "turn", ""))
+            info["move_count"] = int(getattr(active, "move_count", 0))
+            if isinstance(active, PlanetMergeGame):
+                info["human_score"] = int(active.human_score)
+                info["bot_score"] = int(active.bot_score)
+                info["drops_used"] = int(active.drops_used)
+            elif isinstance(active, WordConnectionsGame):
+                info["solved_count"] = len(active.solved_groups)
+                info["mistakes_left"] = int(active.mistakes_left)
+            elif isinstance(active, StarlightEchoGame):
+                info["sequence_length"] = len(active.sequence)
+                info["round"] = int(active.round)
+            elif isinstance(active, StarlightRhythmGame):
+                info["phase"] = str(active.phase)
+                info["track_id"] = str(active.track_id)
+            elif isinstance(active, SpireClimbGame):
+                info["phase"] = str(active.phase)
+                info["act"] = int(active.act)
+                info["floor"] = int(active.floor)
+                info["hp"] = int(active.hp)
         else:
             info["phase"] = str(getattr(active, "phase", ""))
             info["round"] = int(getattr(active, "round", 1))

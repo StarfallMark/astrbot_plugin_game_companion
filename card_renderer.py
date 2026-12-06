@@ -55,7 +55,7 @@ DANGER: RGB = (238, 118, 102)
 DANGER_SOFT: RGB = _mix(CARD_BG, ROSE, 0.18)
 NEUTRAL_PILL_BG: RGB = _mix(CARD_BG, (255, 242, 210), 0.065)
 
-# Exact 24 (left, 4 sections) + 24 (right, 4 sections) balanced bento layout across all 48 games
+# Exact 31 (left, 4 sections) + 31 (right, 4 sections) balanced bento layout across all 62 games
 MENU_SECTIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "board",
@@ -78,8 +78,8 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "party_v10",
         "column": 0,
-        "title": "多人社交派对",
-        "subtitle": "2-9人同房 · AI 补位",
+        "title": "多人社交 & 综艺跑团",
+        "subtitle": "1-9人同房 · AI 补位",
         "accent": ROSE,
         "games": (
             ("werewolf", "月影狼人杀", "6/9人暗夜推理 · 狼队密聊"),
@@ -88,13 +88,15 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
             ("draw_relay", "灵魂画手传声筒", "同步画猜接龙 · 演变影院"),
             ("wavelength", "星盘波长", "64组光谱 · 灵媒调频默契猜"),
             ("micro_mystery", "迷你搜证推理", "6大原创密室 · 搜证盘问指凶"),
+            ("starlight_court", "星穹荒诞法庭", "24组荒诞案情 · 辩论投票裁决"),
+            ("mini_trpg", "10回合微跑团", "4部微剧本 · D20 检定共闯关"),
         ),
     },
     {
         "id": "coop",
         "column": 0,
-        "title": "双人协作共斗",
-        "subtitle": "1v1 默契共斗",
+        "title": "协作共斗 & 肉鸽爬塔",
+        "subtitle": "默契共斗 · 肉鸽构筑",
         "accent": JADE,
         "games": (
             ("hanabi", "烟花协奏", "盲牌线索 · 燃放五色花火"),
@@ -103,18 +105,23 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
             ("coop_minesweeper", "协力扫雷", "声呐扫描 · 共享护盾清场"),
             ("codenames_duet", "双人代号", "双面密钥 · 词海暗号联结"),
             ("the_mind", "心灵感应", "无声同频 · 升序直觉出牌"),
+            ("spire_climb", "星穹爬塔", "3层星图构筑 · 遗物首领肉鸽"),
         ),
     },
     {
         "id": "tabletop_v13",
         "column": 0,
-        "title": "轻策略桌游",
-        "subtitle": "2-4人同桌 · 智斗博弈",
+        "title": "经济谈判 & 版图策略",
+        "subtitle": "2-5人同桌 · 交易经营",
         "accent": AMBER,
         "games": (
             ("splendor", "璀璨宝石", "宝石引擎构建 · 贵族加冕"),
             ("love_letter", "星穹密信", "8种宫廷身份 · 极简推理"),
             ("da_vinci_code", "达芬奇密码", "黑白升序推理 · 连猜破译"),
+            ("starlight_auction", "星穹拍卖行", "四大拍卖制 · 暗标流派估价"),
+            ("mini_monopoly", "迷你星际大富翁", "24格星港 · 买地建塔自由交易"),
+            ("starlight_settlers", "星海拓荒", "19格星域 · 采矿交易8分建城"),
+            ("carcassonne", "星界卡卡颂", "36块星图瓦片 · 米宝圈地计分"),
         ),
     },
     {
@@ -135,8 +142,8 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "showstopper",
         "column": 1,
-        "title": "星穹视觉旗舰",
-        "subtitle": "0 Token 炫光动效",
+        "title": "星穹视觉 & 音律街机",
+        "subtitle": "0 Token 炫光音律",
         "accent": CYAN,
         "games": (
             ("laser_chess", "星镜折射", "8×10 光学镜阵 · 激光奇袭"),
@@ -145,15 +152,21 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
             ("tsuro", "星河航道", "贝塞尔星轨 · 航道诱敌"),
             ("peggle", "星辉弹珠", "物理弹射 · 0.1°狙击狂热"),
             ("game_2048", "星穹2048", "双屏对决 · 冰霜陨石冻结敌盘"),
+            ("planet_merge", "行星大合成", "2D物理碰撞 · 合成超新星对决"),
+            ("starlight_echo", "星盘回响", "8键星穹竖琴 · 轮替记忆协奏"),
+            ("starlight_rhythm", "星轨节拍", "4轨星穹音游 · 0ms本地打歌"),
         ),
     },
     {
         "id": "strategy",
         "column": 1,
-        "title": "心理博弈 & 骰牌",
-        "subtitle": "概率对抗 · 步步为营",
+        "title": "战棋追凶 & 心理博弈",
+        "subtitle": "战棋隐身 · 概率博弈",
         "accent": VIOLET,
         "games": (
+            ("auto_battler", "星穹迷你自走棋", "12星灵5羁绊 · 升星布阵回放"),
+            ("starlight_chase", "星海追凶", "隐身星盗12轮 · 交通网零剧透"),
+            ("blokus", "星界拼砖", "21块多格砖 · 角对角抢占领地"),
             ("liars_dice", "大话骰", "摇盅叫点 · 1点万能/斋局"),
             ("battleship", "海战棋", "8×8 双雷达 · 舰队追击"),
             ("pig_dice", "贪心骰子", "3D 实心骰 · 搏高分防爆"),
@@ -165,10 +178,11 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "deduction_diy",
         "column": 1,
-        "title": "推理问答 & DIY",
-        "subtitle": "互动解谜 · 自由工坊",
+        "title": "推理连词 & DIY",
+        "subtitle": "联想解谜 · 自由工坊",
         "accent": AMBER,
         "games": (
+            ("word_connections", "星穹连词", "32组4×4中文联想 · 四阶分组"),
             ("mastermind", "珠玑妙算", "6色密码 · 单人破译/互破"),
             ("turtle_soup", "海龟汤", "迷雾卷宗 · 双向出题/多人"),
             ("twenty_questions", "20 问", "默契猜心 · 72题库/双向"),
@@ -436,7 +450,7 @@ def render_game_menu_card(
     version: str = "",
     logo_path: Path | None = None,
 ) -> bytes | None:
-    """Render a high-DPI categorized PNG poster of all 48 games & room capacity."""
+    """Render a high-DPI categorized PNG poster of all 62 games & room capacity."""
     if not _PIL_AVAILABLE or Image is None:
         return None
     f_title = _font(28, bold=True)
@@ -496,7 +510,7 @@ def render_game_menu_card(
     ver_tag = f"v{version}  ·  " if version else ""
     draw.text(
         (title_x, 76),
-        f"{ver_tag}已开放 {enabled_total} / {total_games} 款游戏  ·  直接告诉 Bot「我想玩 XXX」即可建房",
+        f"{ver_tag}已开放 {enabled_total} / {total_games} 款内置游戏  ·  直接告诉 Bot「我想玩 XXX」即可建房",
         font=f_sub,
         fill=TEXT_SECONDARY,
     )
@@ -636,7 +650,7 @@ def render_game_menu_card(
     cmds = (
         "/game 房间  查看运行中房间与玩家",
         "/game 切换 <游戏>  原地切游",
-        "/game 战绩  个人战绩与 53 成就",
+        "/game 战绩  个人战绩与 67 成就",
         "/game 菜单 文字  纯文本版",
     )
     draw.text(
@@ -1032,7 +1046,7 @@ def render_rooms_status_card(
     )
     draw.text(
         (pad_x + 18, fy + 18),
-        "提示：/game 菜单 查看全部 36 款游戏  ·  /game 切换 <游戏> 原地换游  ·  /game 房间 文字 查看文本版",
+        "提示：/game 菜单 查看全部 62 款内置游戏  ·  /game 切换 <游戏> 原地换游  ·  /game 房间 文字 查看文本版",
         font=f_foot,
         fill=TEXT_SECONDARY,
     )

@@ -981,7 +981,7 @@
   "models": {
     "description": "通用游戏模型（全局默认）",
     "type": "object",
-    "hint": "统一指定全部 48 款游戏的默认对话模型；留空或选「无」则回退当前会话对话主模型。每款游戏仍可在「模型配置」页单独覆盖或强制回退主模型。",
+    "hint": "统一指定全部 62 款游戏的默认对话模型；留空或选「无」则回退当前会话对话主模型。每款游戏仍可在「模型配置」页单独覆盖或强制回退主模型。",
     "items": {
       "default_provider_id": {
         "description": "通用游戏模型 Provider",
@@ -1537,6 +1537,338 @@
         "type": "bool",
         "default": true,
         "hint": "开启后优先由房间模型以嫌疑人口吻沉浸式答辩；模型不可用或关闭时自动 0-Token 确定性兜底。"
+      }
+    }
+  },
+  "planet_merge": {
+    "description": "行星大合成",
+    "type": "object",
+    "hint": "10 阶星体 2D 物理碰撞合成（0 陨石至 9 超新星），支持 1v1 干扰对战与单人无尽模式（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用行星大合成",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "max_drops": {
+        "description": "1v1 对决默认星体投放上限",
+        "type": "int",
+        "default": 36,
+        "hint": "范围 16-80；1v1 干扰对战默认投放次数，单人无尽模式不受此限。"
+      }
+    }
+  },
+  "word_connections": {
+    "description": "星穹连词",
+    "type": "object",
+    "hint": "32 组精选 4×4 中文联想分组题库（金/翠/蓝/紫四阶难度，4 次容错），支持 1v1 竞速、单人挑战与双人协作（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹连词",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_echo": {
+    "description": "星盘回响",
+    "type": "object",
+    "hint": "8 音键星穹五声音阶竖琴记忆挑战，纯本地 Web Audio 0ms 合成，支持 1v1 轮替对决与双星协奏（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星盘回响",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "target_length": {
+        "description": "双星协奏目标旋律长度",
+        "type": "int",
+        "default": 10,
+        "hint": "范围 6-18；双星协奏模式下合力延续至该长度即可通关获胜。"
+      }
+    }
+  },
+  "starlight_rhythm": {
+    "description": "星轨节拍",
+    "type": "object",
+    "hint": "3 首内置星穹程序化谱面，客户端本地 0ms 判定 4 轨音符，支持 1v1 同谱面异步竞速与单人打歌（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星轨节拍",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "default_track": {
+        "description": "默认内置星穹曲目",
+        "type": "string",
+        "default": "star_waltz",
+        "options": [
+          "star_waltz",
+          "nebula_pulse",
+          "nova_sprint"
+        ],
+        "labels": [
+          "星穹华尔兹 (108 BPM)",
+          "星云脉冲 (124 BPM)",
+          "超新星疾驰 (140 BPM)"
+        ],
+        "hint": "新一局默认谱面；玩家开局前也可在页面自由切换曲目。"
+      }
+    }
+  },
+  "spire_climb": {
+    "description": "星穹爬塔",
+    "type": "object",
+    "hint": "3 层 12 阶星图分支肉鸽卡牌爬塔（24 张星穹牌含强化、12 种遗物），支持单人爬塔与双星共攀（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹爬塔",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_auction": {
+    "description": "星穹拍卖行",
+    "type": "object",
+    "hint": "3–5 人艺术流派拍卖策略桌游（支持 AI 补位），含公开竞价、暗标、一口价与荷兰式降价，严格隔离私密手牌与暗标（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹拍卖行",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "mini_monopoly": {
+    "description": "迷你星际大富翁",
+    "type": "object",
+    "hint": "2–4 人 24 格环线星港大富翁（支持 AI 补位），含购地、观星塔升级、命运星卡、抵押与自由地块交易（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用迷你星际大富翁",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "max_rounds": {
+        "description": "默认最大结算回合数",
+        "type": "int",
+        "default": 15,
+        "hint": "范围 8-30；打满回合按总资产结算，期间仅剩 1 人存活则提前决胜。"
+      }
+    }
+  },
+  "starlight_settlers": {
+    "description": "星海拓荒",
+    "type": "object",
+    "hint": "2–4 人 19 格六角星域资源拓荒（支持 AI 补位），含 5 种星矿、银行 4:1 与玩家自由交易、建航道/前哨/星城，严格隔离私密资源（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星海拓荒",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "target_vp": {
+        "description": "默认胜利拓荒分",
+        "type": "int",
+        "default": 8,
+        "hint": "范围 6-12；先累计达到该拓荒分数的玩家赢得胜利。"
+      }
+    }
+  },
+  "auto_battler": {
+    "description": "星穹迷你自走棋",
+    "type": "object",
+    "hint": "2–4 人 5×5 星灵自走棋（支持 AI 补位），12 种星灵棋子 × 5 大羁绊、三合一升星与服务端逐帧战斗回放（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹迷你自走棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_chase": {
+    "description": "星海追凶",
+    "type": "object",
+    "hint": "2–5 人 24 节点星海交通网追捕战（支持 AI 补位），1 名隐身星盗对抗星际侦探团，严格零剧透隐藏非显形坐标（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星海追凶",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "blokus": {
+    "description": "星界拼砖",
+    "type": "object",
+    "hint": "2–4 人多格砖领地拼图策略（支持 AI 补位），2 人 14×14 / 3-4 人 20×20，每人 21 块标准多格砖角对角拓展（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星界拼砖",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "carcassonne": {
+    "description": "星界卡卡颂",
+    "type": "object",
+    "hint": "2–4 人星图瓦片拼接桌游（支持 AI 补位），36 块星城/星路/星院瓦片动态延展，派驻星灵米宝封闭计分（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星界卡卡颂",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_court": {
+    "description": "星穹荒诞法庭",
+    "type": "object",
+    "hint": "3–6 人荒诞辩论与匿名投票派对（支持 AI 补位），内置 24 组无厘头案情与奇葩证物，支持可选 AI 法官锐评裁决与 0-Token 兜底。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹荒诞法庭",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "ai_judge_enabled": {
+        "description": "启用 AI 法官点评裁决",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后优先由房间模型生成荒诞法官点评裁决；模型不可用或关闭时自动 0-Token 规则点评兜底。"
+      }
+    }
+  },
+  "mini_trpg": {
+    "description": "10回合微跑团",
+    "type": "object",
+    "hint": "1–4 人轻量化 10 回合微剧本跑团（支持 AI 补位），4 部原创剧本 × 4 大职业与真实 D20 检定，支持可选 AI 主持旁白与 0-Token 分支兜底。",
+    "items": {
+      "enabled": {
+        "description": "启用 10 回合微跑团",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      },
+      "ai_dm_enabled": {
+        "description": "启用 AI 主持人跑团旁白",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后优先由房间模型为每次 D20 检定生成沉浸式跑团旁白；模型不可用或关闭时自动 0-Token 分支叙事兜底。"
       }
     }
   },

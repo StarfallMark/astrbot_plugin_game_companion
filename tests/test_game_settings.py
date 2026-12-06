@@ -78,6 +78,20 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "exploding_kittens",
         "wavelength",
         "micro_mystery",
+        "planet_merge",
+        "word_connections",
+        "starlight_echo",
+        "starlight_rhythm",
+        "spire_climb",
+        "starlight_auction",
+        "mini_monopoly",
+        "starlight_settlers",
+        "auto_battler",
+        "starlight_chase",
+        "blokus",
+        "carcassonne",
+        "starlight_court",
+        "mini_trpg",
     }
     assert all(item["enabled"] is True for item in games.values())
     pig_fields = {item["key"]: item for item in games["pig_dice"]["fields"]}
