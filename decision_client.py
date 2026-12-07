@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -11,10 +10,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-try:
-    from astrbot.api import logger
-except ImportError:  # pragma: no cover - standalone fallback
-    logger = logging.getLogger(__name__)
+from astrbot.api import logger
 
 try:
     from astrbot.core.provider.entities import (

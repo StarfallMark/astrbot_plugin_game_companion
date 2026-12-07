@@ -19,7 +19,6 @@ Privacy & Security invariants:
 from __future__ import annotations
 
 import json
-import logging
 import os
 import re
 import secrets
@@ -30,10 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-try:
-    from astrbot.api import logger
-except ImportError:  # pragma: no cover - standalone fallback
-    logger = logging.getLogger(__name__)
+from astrbot.api import logger
 
 RecapScope = Literal["private", "group"]
 RecapDetailLevel = Literal["detailed", "result_only", "off"]

@@ -2,6 +2,22 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.16.1 - 2026-12-07
+
+### AstrBot 插件市场审核合规与前缀缓存优化
+
+- **彻底移除内置 `logging` / `logging.getLogger` 与 `LogManager`（`main.py`, `custom_board.py`, `truth_or_dare.py`, `stats_store.py`, `match_recap.py`, `decision_client.py`, `guest_bot_runner.py`）**：
+  - 全仓统一仅从 `astrbot.api` 导入 `logger`（`from astrbot.api import logger`），移除全部 `import logging` 与 `except ImportError` 兜底分支。
+  - `_apply_log_level()` 改用字符串白名单（`DEBUG` / `INFO` / `WARNING` / `ERROR` / `CRITICAL`），仅当 `logger.name == "astrbot.plugin.astrbot_plugin_game_companion"` 时对插件专属 logger 调用 `setLevel`，避免改动 AstrBot 全局日志等级。
+- **动态上下文注入改用 `req.extra_user_content_parts` + `TextPart.mark_as_temp()`（`main.py`）**：
+  - `inject_game_context` 不再改写 `req.system_prompt`，保持系统提示词前缀稳定以显著提升 LLM Prompt Cache 命中率、降低费用与延迟；每条临时游戏事实与复盘块均调用 `mark_as_temp()`（`_no_save = True`），仅本轮对模型可见、绝不写入永久会话历史（已核实原生兼容 AstrBot `v4.28.2` 与 `v4.29.4`）。
+- **废弃 API 清理、元数据完善与开源协议（`main.py`, `metadata.yaml`, `requirements.txt`, `LICENSE`）**：
+  - 移除已废弃的 `@register(...)` 装饰器（通过 `Star.__init_subclass__` 与 `metadata.yaml` 自动加载），消除 `DeprecationWarning`。
+  - `metadata.yaml` 为 `version` 添加引号、补充 `short_desc`（保持 `astrbot_version: ">=4.24.2"` 与 `pages` 兼容字段不变）；`requirements.txt` 显式补充 `pillow>=11.2.1`。
+  - 新增标准 **GNU Affero General Public License v3.0（`AGPL-3.0`）** 开源协议文件 `LICENSE`。
+- **防回归合规契约测试（`tests/test_static_contracts.py`, `tests/test_live_context.py`, `tests/test_match_recap.py`, `tests/test_token_optimizations.py`, `tests/test_decision_client.py`）**：
+  - 新增 `test_marketplace_compliance_logger_context_injection_and_metadata`，静态拦截任意 `.py` 文件引入 `logging` / `getLogger(` / `LogManager`、使用 `@register(` 或赋值 `req.system_prompt =`，并通过 AstrBot 内置 `_PluginUpdater.validate_plugin_metadata` 校验；全量 **638 passed / 0 failed**，`ruff check` 与 `node --check` 零报错。
+
 ## 0.16.0 - 2026-12-07
 
 ### 4 层渐进式披露记忆与赛后复盘系统 + 管理台「复盘记忆」总览与诊断中心

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import re
 import secrets
@@ -12,14 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
+from astrbot.api import logger
+
 from .custom_board import sanitize_plain_text
 from .gomoku import Difficulty
 from .stats_store import normalize_qq
-
-try:
-    from astrbot.api import logger
-except ImportError:  # pragma: no cover - standalone fallback
-    logger = logging.getLogger(__name__)
 
 TodTier = Literal["chill", "fun", "sweet", "custom"]
 TodPhase = Literal["spin", "choose", "reveal", "finished"]

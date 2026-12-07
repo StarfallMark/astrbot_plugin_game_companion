@@ -6,7 +6,6 @@ import binascii
 import inspect
 import io
 import json
-import logging
 import math
 import re
 import socket
@@ -23,8 +22,9 @@ from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Image as MsgImage
 from astrbot.api.message_components import Plain
 from astrbot.api.provider import ProviderRequest
-from astrbot.api.star import Context, Star, StarTools, register
+from astrbot.api.star import Context, Star, StarTools
 from astrbot.api.web import request
+from astrbot.core.agent.message import TextPart
 
 from .auto_battler import AutoBattlerGame
 from .avalon import AvalonGame
@@ -218,7 +218,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.16.0"
+PLUGIN_VERSION = "0.16.1"
 FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
 _VISION_PROBE_PNG_DATA_URL = (
     "data:image/png;base64,"
@@ -1135,14 +1135,8 @@ class _RecentPrivateGameResult:
     expires_at: float = 0.0
 
 
-@register(
-    PLUGIN_NAME,
-    "StarfallMark",
-    "让 Bot 与用户通过可视化房间自然地一起玩游戏。",
-    PLUGIN_VERSION,
-)
 class GameCompanionPlugin(Star):
-    """Game rooms that preserve AstrBot's normal conversation pipeline."""
+    """星光游戏伴侣：让 Bot 与用户通过安全的可视化房间自然地一起玩游戏。"""
 
     def __init__(self, context: Context, config: AstrBotConfig) -> None:
         super().__init__(context)
@@ -2722,9 +2716,20 @@ class GameCompanionPlugin(Star):
         if not blocks:
             return
 
-        req.system_prompt = (
-            str(req.system_prompt or "") + "\n\n" + "\n\n".join(blocks)
-        ).strip()
+        # Append read-only per-request facts via extra_user_content_parts marked
+        # as temporary (_no_save) so req.system_prompt stays immutable and LLM
+        # prompt prefix caching remains intact without polluting chat history.
+        parts = getattr(req, "extra_user_content_parts", None)
+        if not isinstance(parts, list):
+            parts = []
+            req.extra_user_content_parts = parts
+        for block in blocks:
+            part = TextPart(text=block)
+            mark_temp = getattr(part, "mark_as_temp", None)
+            if callable(mark_temp):
+                parts.append(mark_temp())
+            else:
+                parts.append({"type": "text", "text": block, "_no_save": True})
 
     @staticmethod
     def _private_context_user(room: GameRoom) -> str:
@@ -11781,23 +11786,18 @@ class GameCompanionPlugin(Star):
         return str(self._cfg(dotted_key, default) or "").strip()
 
     def _apply_log_level(self) -> None:
-        """Apply an optional plugin-only override; inherit leaves AstrBot's level intact."""
+        """Apply an optional plugin-only override via astrbot.api.logger."""
         if self.log_level in {"inherit", ""}:
             return
-        level = getattr(logging, self.log_level.upper(), None)
-        if isinstance(level, int):
-            try:
-                from astrbot.core.log import LogManager
-
-                plugin_logger = LogManager.get_plugin_logger(PLUGIN_NAME)
-            except (ImportError, AttributeError):
-                plugin_logger = logging.getLogger(f"astrbot.plugin.{PLUGIN_NAME}")
-            plugin_logger.setLevel(level)
-        else:
+        level_name = self.log_level.upper()
+        if level_name not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             logger.warning(
                 "[GameCompanion] 未知日志等级 %s，将跟随 AstrBot 全局设置",
                 self.log_level,
             )
+            return
+        if getattr(logger, "name", "") == f"astrbot.plugin.{PLUGIN_NAME}":
+            logger.setLevel(level_name)
 
     def _cfg_bool(self, dotted_key: str, default: bool) -> bool:
         value = self._cfg(dotted_key, default)

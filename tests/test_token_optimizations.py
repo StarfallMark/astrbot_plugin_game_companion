@@ -426,15 +426,24 @@ async def test_private_qq_context_deduplicates_active_room_and_supports_blackjac
     event = SimpleNamespace(
         unified_msg_origin=room.session_id, get_sender_id=lambda: "10001"
     )
-    request = SimpleNamespace(system_prompt="")
+    request = SimpleNamespace(system_prompt="", extra_user_content_parts=[])
     await plugin.inject_game_context(event, request)
 
-    assert "游戏=二十一点" in request.system_prompt
-    assert "庄家明牌9♦" in request.system_prompt
-    assert "5♣" not in request.system_prompt
-    assert "上局结果：二十一点，玩家获胜" in request.system_prompt
+    assert request.system_prompt == ""
+    injected = "\n\n".join(
+        p["text"] if isinstance(p, dict) else p.model_dump_for_context()["text"]
+        for p in request.extra_user_content_parts
+    )
+    assert all(
+        (p if isinstance(p, dict) else p.model_dump_for_context()).get("_no_save") is True
+        for p in request.extra_user_content_parts
+    )
+    assert "游戏=二十一点" in injected
+    assert "庄家明牌9♦" in injected
+    assert "5♣" not in injected
+    assert "上局结果：二十一点，玩家获胜" in injected
     # Cumulative score appears only once (not duplicated by recent summary)
-    assert request.system_prompt.count("共1局") == 1
+    assert injected.count("共1局") == 1
 
 
 def test_draw_guess_image_optimization_downscales_and_compresses_real_sketch() -> None:

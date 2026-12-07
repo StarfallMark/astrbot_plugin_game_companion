@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -351,7 +350,7 @@ async def test_timeout_http_error_invalid_payload_and_zero_secret_leak(
         assert "***" in repr(client)
 
         try:
-            with caplog.at_level(logging.DEBUG):
+            with caplog.at_level("DEBUG"):
                 with pytest.raises(DecisionUnavailableError) as exc_info:
                     await client.yes_no("测试401？")
                 assert "401" in str(exc_info.value)

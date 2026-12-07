@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import logging
 import random
 import re
 import time
@@ -20,6 +19,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import aiohttp
+from astrbot.api import logger
 
 from .bot_guest import (
     build_bot_state_payload,
@@ -28,8 +28,6 @@ from .bot_guest import (
     sanitize_bot_text,
 )
 from .models import GameRoom
-
-logger = logging.getLogger(__name__)
 
 CallLlmFn = Callable[[str, str, str, float], Awaitable[str]]
 PostChatFn = Callable[[GameRoom, str, str], Awaitable[Any]]

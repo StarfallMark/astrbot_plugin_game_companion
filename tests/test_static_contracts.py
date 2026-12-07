@@ -191,7 +191,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.16.0"
+    assert metadata["version"] == "0.16.1"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:
@@ -455,3 +455,43 @@ def test_browser_reports_departure_with_heartbeat_fallback() -> None:
     assert 'endpoint("leave")' in script
     assert "FINISHED_PLAYER_LEAVE_GRACE_SECONDS = 8" in manager
     assert "FINISHED_PLAYER_HEARTBEAT_TIMEOUT_SECONDS = 60" in manager
+
+
+def test_marketplace_compliance_logger_context_injection_and_metadata() -> None:
+    """Guard against recurring AstrBot Cloud marketplace review rejections."""
+    import ast
+
+    from astrbot.core.star.updater import _PluginUpdater
+
+    py_files = sorted(ROOT.glob("*.py"))
+    assert py_files
+    for py_path in py_files:
+        src = py_path.read_text(encoding="utf-8")
+        tree = ast.parse(src, filename=py_path.name)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert alias.name != "logging", (
+                        f"{py_path.name}:{node.lineno} must not import builtin logging"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                mod = node.module or ""
+                assert mod != "logging" and not mod.startswith("logging."), (
+                    f"{py_path.name}:{node.lineno} must not import from builtin logging"
+                )
+                assert mod != "astrbot.core.log", (
+                    f"{py_path.name}:{node.lineno} must not import LogManager directly"
+                )
+        assert "getLogger(" not in src, f"{py_path.name} must not call getLogger()"
+
+    main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "@register(" not in main_src
+    assert "req.system_prompt =" not in main_src
+    assert "extra_user_content_parts" in main_src
+    assert "mark_as_temp" in main_src
+
+    metadata = yaml.safe_load((ROOT / "metadata.yaml").read_text(encoding="utf-8"))
+    _PluginUpdater.validate_plugin_metadata(metadata, "metadata.yaml")
+    assert isinstance(metadata.get("short_desc"), str) and metadata["short_desc"].strip()
+    reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
+    assert "aiohttp" in reqs and "pillow" in reqs and "py7zr" in reqs
