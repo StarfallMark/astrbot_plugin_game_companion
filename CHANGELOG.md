@@ -2,6 +2,34 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.16.0 - 2026-12-07
+
+### 4 层渐进式披露记忆与赛后复盘系统 + 管理台「复盘记忆」总览与诊断中心
+
+- **插件侧持久化复盘库与全 62 款游戏 0-Token 提取器（`match_recap.py`, `models.py`）**：
+  - 新增线程安全、原子落盘（`.tmp` + `os.replace`）的 `MatchRecapStore`（`<data_dir>/match_recaps.json`），插件重启不丢失；支持按保留天数（默认 7 天，1–30 天）、单会话条数上限（默认 20 条，3–50 条）与全局上限（400 条）自动淘汰。
+  - 严格执行作用域隔离与零 QQ 泄露：群聊仅可见本群 `group` 已结束对局的公开事实，私聊仅可见本人 `private` 复盘，绝不跨群或跨私聊；`to_public_dict()`、Prompt 注入文本与 QQ 复盘卡均彻底剥离 `owner_qq` 与 `participant_qqs`。
+  - 覆盖全部 **62 款游戏**的 0-Token 亮点与终局真相提取（国际象棋 SAN 棋谱与步数、迷你围棋手数与提子、五子棋/黑白棋/四子棋/象棋尾局坐标、海龟汤汤面与揭晓汤底、20 问谜底、狼人杀/阿瓦隆/卧底揭晓身份与词条、微悬疑真凶、荒诞法庭辩词与法官评语、10 回合微跑团大成功/大失败、星海追凶完整逃跑路线、星穹爬塔层数与遗物、星轨节拍曲目/准确率/评级/FC、星穹连词 4 组分类等）。
+  - **WebUI 精选对话摘录**：按每局 `round_start_message_id` 切分当回合发言，严格过滤未绑定/匿名访客，保留开场 2 句与尾局高潮（默认最多 10 句），转义 `<`/`>` 为 `‹`/`›` 并在 Prompt 中以 `<UNTRUSTED_RECAP_DATA>` 隔离边界包裹防指令注入。
+- **渐进式上下文注入、跨天检索工具与 QQ 复盘指令（`main.py`, `_conf_schema.json`）**：
+  - **省 Token 渐进式披露（群聊默认开启）**：日常闲聊在热窗口（默认 60 分钟）内仅挂载 1 行/局精简索引；仅当 `is_recap_query` 命中复盘关键词、近期游戏名或客座 Bot 名时，单轮自动展开最相关的 1 张完整复盘卡；**进行中的群聊房间绝不注入**，零剧透未结束秘密。
+  - **跨天只读 LLM 检索工具**：注册 `game_companion_recall_match(query="", limit=1)`，支持超出热窗口的历史战局按关键词、游戏名、成员名或序号回溯。
+  - **QQ 复盘指令**：新增 `/game 复盘 [列表|序号|关键词]`（别名：`回顾`、`战局`、`recap`），随时在群聊或私聊中查阅近期对局目录与结构化复盘卡。
+  - **跨局续玩与伴侣记忆增量写入**：WebUI 房内新增 `_room_recap_context_block`，换局/再来一局后仍记得上一把；`game_finished` 时同步增量 upsert 可选伴侣插件长期记忆（继续严格按 QQ 隔离 `chat_transcripts`）。
+  - **配置项扩展（`_conf_schema.json` `memory` 分组）**：新增 `recap_detail`（`detailed` / `result_only` / `off`）、`group_recap_context_enabled`、`include_webui_chat_in_recap`、`recap_chat_max_turns`、`hot_recap_window_minutes`、`recap_retention_days`、`recap_max_per_session`，全程无 `"type": "select"`，支持运行时热重载。
+- **AstrBot 扩展页「星光游戏管理台 → 复盘记忆」总览与诊断中心（`pages/游戏管理台/`, `main.py`）**：
+  - 新增第 4 个顶层页签 **「复盘记忆」**，实时同步已存条数角标；配备 4 张 KPI 指标卡（已存总量与容量条、热窗口生效数、覆盖会话数、本次运行命中拆分）。
+  - **健康检查与运行时间线**：自动检测 `recap_detail` 开关、`match_recaps.json` 持久化状态与读写异常、群/私注入开关及伴侣记忆桥接状态，展示最近入库 / 注入 / 工具检索时间与查询词。
+  - **可折叠快捷策略配置 & 注入/检索自测器**：支持在扩展页直接修改并热保存全部 `memory.*` 策略；输入模拟用户消息即可在线验证会走「单轮展开 / 1 行精简索引 / 热窗口外 0-Token / 已关闭」、查看实际 Prompt 文本与估算 token，以及 `game_companion_recall_match` 跨天命中结果。
+  - **多维筛选、截图安全脱敏与 4 视图详情弹窗**：支持按 `全部 / 群聊 / 私聊 / 热窗口内 / 含对话`、会话、游戏与全文关键词筛选；默认开启 **「ID 已脱敏」**（导出 JSON 同步遵循），一键可切换显示完整 ID；详情弹窗支持 `结构化详情` / `LLM 注入 Prompt` / `QQ 复盘文本` / `原始 JSON` 四视图切换、一键复制、单条删除、清空指定会话、立即清理过期、导出 JSON 与清空全部。
+  - 注册 3 个鉴权扩展页 API：`GET page/memories`、`POST page/memories/action`、`POST page/memories/config`；前端新增代码全程零 `innerHTML`、零 `.style`、零 inline `<script>`、零 `backdrop-filter`、零 `window.confirm`，完整适配深色与浅色主题。
+- **顺带修复的问题**：
+  - `_private_context_user` 允许「1 位真人 + 多名客座/外部 Bot」保留私聊上下文（2 位及以上不同真人仍保持屏蔽）；
+  - WebUI 房间聊天中 `guest_bot` 发言标签不再误显示为「系统」；
+  - `_memory_context_for_visitor` 改为仅统计非客座 Bot 的真人访客数；
+  - 修复国际象棋与迷你围棋复盘提取器读取 `history` 与 `move_count` 字段，准确记录步数与 SAN 末段棋谱。
+- **测试与可视化验收（`tests/test_match_recap.py`, `tests/test_token_optimizations.py`）**：新增 9 项深度单测与静态契约测试，全量 **637 passed / 0 failed**，`ruff check` 与全前端 `node --check` 零报错；Headless Chrome 实机验证深色总览、展开策略与自测、Prompt 详情弹窗、浅色总览与 390px 移动端均零控制台/网络错误、0px 横向溢出。
+
 ## 0.15.0 - 2026-12-06
 
 ### 星穹新纪元：新增 14 款五大全新类型游戏（全量扩容至 62 款游戏 / 67 枚成就 / 31+31 对称菜单卡）

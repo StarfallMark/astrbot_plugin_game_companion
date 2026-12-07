@@ -10,6 +10,9 @@
   const filterEmptyState = document.getElementById("filterEmptyState");
   const assignDialog = document.getElementById("assignDialog");
   const confirmDialog = document.getElementById("confirmDialog");
+  const memoryDetailDialog = document.getElementById("memoryDetailDialog");
+  const memSearchInput = document.getElementById("memSearch");
+  const clearMemSearchBtn = document.getElementById("clearMemSearch");
   const toast = document.getElementById("toast");
   const toastIcon = document.getElementById("toastIcon");
   const toastText = document.getElementById("toastText");
@@ -188,6 +191,17 @@
   let settingsSearchQuery = "";
   let activeModelsFilter = "all";
   let modelsSearchQuery = "";
+  let memorySnapshot = null;
+  let memoryItems = [];
+  let savedMemoryConfig = null;
+  let activeMemFilter = "all";
+  let memSessionFilterVal = "";
+  let memGameFilterVal = "";
+  let memSearchQuery = "";
+  let memMaskIds = true;
+  let activeDetailRecap = null;
+  let activeDetailTab = "structured";
+  let isFetchingMemories = false;
   let activePanel = "rooms";
   let lastRenderedSignature = "";
   let activeAssignRoom = null;
@@ -533,7 +547,7 @@
   }
 
   function isUserInteracting() {
-    if (assignDialog.open || confirmDialog.open) return true;
+    if (assignDialog.open || confirmDialog.open || memoryDetailDialog?.open) return true;
     const active = document.activeElement;
     return Boolean(active && active.classList?.contains("game-select"));
   }
@@ -1679,6 +1693,10 @@
       renderLatencySuccess(rttMs, { announce: probeToast });
       rooms = Array.isArray(data.rooms) ? data.rooms : [];
       enabledGames = data.enabled_games || {};
+      if (Number.isFinite(Number(data.memory_count))) {
+        const tabMem = document.getElementById("tabMemoriesCount");
+        if (tabMem) tabMem.textContent = String(Number(data.memory_count));
+      }
       renderMetrics(data);
       renderService(data);
       renderEngine(data);
@@ -3222,17 +3240,928 @@
     }
   }
 
+  // ==========================
+  // Match Recap Memories Panel
+  // ==========================
+  function maskIdentifier(raw) {
+    const str = String(raw || "").trim();
+    if (!str) return "";
+    if (!memMaskIds) return str;
+    if (str.length <= 4) return `${str[0] || "*"}***`;
+    return `${str.slice(0, 2)}***${str.slice(-2)}`;
+  }
+
+  function maskSessionId(sessionId) {
+    const raw = String(sessionId || "").trim();
+    if (!raw || !memMaskIds) return raw;
+    return raw.replace(/\d{5,}/g, (digits) => maskIdentifier(digits));
+  }
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return "0 B";
+    if (n < 1024) return `${n} B`;
+    if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  function formatDateTime(epochSeconds) {
+    const ts = Number(epochSeconds);
+    if (!Number.isFinite(ts) || ts <= 0) return "—";
+    const d = new Date(ts * 1000);
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function formatShortTime(epochSeconds) {
+    const ts = Number(epochSeconds);
+    if (!Number.isFinite(ts) || ts <= 0) return "暂无";
+    const d = new Date(ts * 1000);
+    const pad = (v) => String(v).padStart(2, "0");
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function estimateTokens(chars) {
+    const c = Number(chars) || 0;
+    return Math.max(0, Math.round(c * 0.65));
+  }
+
+  function formatSessionLabel(session) {
+    if (!session) return "未知会话";
+    const scope = session.scope === "group" ? "群聊" : "私聊";
+    if (session.scope === "group") {
+      const gid = session.group_id ? maskIdentifier(session.group_id) : maskSessionId(session.session_id);
+      return `${scope} ${gid}`;
+    }
+    const nm = String(session.owner_name || "").trim();
+    const qq = session.owner_qq ? maskIdentifier(session.owner_qq) : maskSessionId(session.session_id);
+    return nm ? `${scope} · ${nm} (${qq})` : `${scope} · ${qq}`;
+  }
+
+  function recapSessionLabel(recap) {
+    if (recap.scope === "group") {
+      const gid = recap.group_id ? maskIdentifier(recap.group_id) : maskSessionId(recap.session_id);
+      return `群 ${gid}`;
+    }
+    const human = (recap.participants || []).find((p) => p.kind === "human" && p.name);
+    const qq = recap.owner_qq ? maskIdentifier(recap.owner_qq) : maskSessionId(recap.session_id);
+    return human ? `${human.name} · ${qq}` : `私聊 · ${qq}`;
+  }
+
+  function detailModeLabel(detail) {
+    return {
+      detailed: "详细复盘",
+      result_only: "仅记录结局",
+      off: "已关闭",
+    }[detail] || String(detail || "详细复盘");
+  }
+
+  function readMemoryConfigForm() {
+    return {
+      recap_detail: document.getElementById("memCfgDetail")?.value || "detailed",
+      hot_recap_window_minutes: Number(document.getElementById("memCfgHotMinutes")?.value || 60),
+      recap_retention_days: Number(document.getElementById("memCfgRetentionDays")?.value || 7),
+      recap_max_per_session: Number(document.getElementById("memCfgMaxPerSession")?.value || 20),
+      recap_chat_max_turns: Number(document.getElementById("memCfgChatMaxTurns")?.value || 10),
+      group_recap_context_enabled: Boolean(document.getElementById("memCfgGroupEnabled")?.checked),
+      private_qq_game_context_enabled: Boolean(document.getElementById("memCfgPrivateEnabled")?.checked),
+      include_webui_chat_in_recap: Boolean(document.getElementById("memCfgIncludeChat")?.checked),
+      record_shared_experience: Boolean(document.getElementById("memCfgSharedExp")?.checked),
+    };
+  }
+
+  function updateMemoryDirtyState() {
+    const badge = document.getElementById("memDirtyBadge");
+    if (!badge || !savedMemoryConfig) return;
+    const current = readMemoryConfigForm();
+    const dirty = Object.keys(current).some((k) => current[k] !== savedMemoryConfig[k]);
+    badge.hidden = !dirty;
+  }
+
+  function applyMemoryConfigForm(cfg) {
+    if (!cfg) return;
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = String(v);
+    };
+    const setChk = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(v);
+    };
+    setVal("memCfgDetail", cfg.recap_detail || "detailed");
+    setVal("memCfgHotMinutes", cfg.hot_recap_window_minutes ?? 60);
+    setVal("memCfgRetentionDays", cfg.recap_retention_days ?? 7);
+    setVal("memCfgMaxPerSession", cfg.recap_max_per_session ?? 20);
+    setVal("memCfgChatMaxTurns", cfg.recap_chat_max_turns ?? 10);
+    setChk("memCfgGroupEnabled", cfg.group_recap_context_enabled !== false);
+    setChk("memCfgPrivateEnabled", cfg.private_qq_game_context_enabled !== false);
+    setChk("memCfgIncludeChat", cfg.include_webui_chat_in_recap !== false);
+    setChk("memCfgSharedExp", cfg.record_shared_experience !== false);
+    savedMemoryConfig = readMemoryConfigForm();
+    updateMemoryDirtyState();
+  }
+
+  function populateMemoryDropdowns(stats) {
+    const sessions = Array.isArray(stats?.sessions) ? stats.sessions : [];
+    const games = Array.isArray(stats?.game_types) ? stats.game_types : [];
+
+    const sSelect = document.getElementById("memSessionFilter");
+    if (sSelect) {
+      const prev = memSessionFilterVal;
+      const opts = [new Option(`全部会话 (${sessions.length})`, "")];
+      sessions.forEach((s) => {
+        opts.push(new Option(`${formatSessionLabel(s)} · ${s.count} 条`, s.session_id));
+      });
+      sSelect.replaceChildren(...opts);
+      const exists = sessions.some((s) => s.session_id === prev);
+      memSessionFilterVal = exists ? prev : "";
+      sSelect.value = memSessionFilterVal;
+    }
+
+    const clearSessBtn = document.getElementById("clearSelectedSessionBtn");
+    if (clearSessBtn) clearSessBtn.hidden = !memSessionFilterVal;
+
+    const gSelect = document.getElementById("memGameFilter");
+    if (gSelect) {
+      const prev = memGameFilterVal;
+      const opts = [new Option(`全部游戏 (${games.length})`, "")];
+      games.forEach((g) => {
+        opts.push(new Option(`${g.game_label || gameLabel(g.game_type)} · ${g.count}`, g.game_type));
+      });
+      gSelect.replaceChildren(...opts);
+      const exists = games.some((g) => g.game_type === prev);
+      memGameFilterVal = exists ? prev : "";
+      gSelect.value = memGameFilterVal;
+    }
+
+    const simSelect = document.getElementById("memSimSession");
+    if (simSelect) {
+      const prevSim = simSelect.value;
+      const opts = [];
+      if (!sessions.length) {
+        opts.push(new Option("暂无已存会话（请先完成一局游戏）", ""));
+      } else {
+        sessions.forEach((s) => {
+          const opt = new Option(`${formatSessionLabel(s)} (${s.count} 条)`, s.session_id);
+          opt.dataset.scope = s.scope || "private";
+          opt.dataset.qq = s.owner_qq || "";
+          opts.push(opt);
+        });
+      }
+      simSelect.replaceChildren(...opts);
+      if (prevSim && sessions.some((s) => s.session_id === prevSim)) {
+        simSelect.value = prevSim;
+      }
+      const runBtn = document.getElementById("runMemSimBtn");
+      if (runBtn) runBtn.disabled = !sessions.length;
+    }
+  }
+
+  function filteredMemoryItems() {
+    const q = String(memSearchQuery || "").trim().toLowerCase();
+    return memoryItems.filter((rec) => {
+      if (activeMemFilter === "group" && rec.scope !== "group") return false;
+      if (activeMemFilter === "private" && rec.scope !== "private") return false;
+      if (activeMemFilter === "hot" && !rec.is_hot) return false;
+      if (activeMemFilter === "chat" && !(rec.chat_count > 0)) return false;
+      if (memSessionFilterVal && rec.session_id !== memSessionFilterVal) return false;
+      if (memGameFilterVal && rec.game_type !== memGameFilterVal) return false;
+      if (q) {
+        const hay = [
+          rec.game_label,
+          rec.game_type,
+          rec.outcome_text,
+          rec.summary_line,
+          rec.score_line,
+          rec.room_id,
+          rec.recap_id,
+          rec.session_id,
+          rec.group_id,
+          rec.owner_qq,
+          rec.move_excerpt,
+          ...(rec.highlights || []),
+          ...(rec.revealed_facts || []),
+          ...(rec.participants || []).map((p) => `${p.name || ""} ${p.model || ""}`),
+          ...(rec.chat_excerpt || []).map((c) => `${c.speaker || ""} ${c.text || ""}`),
+        ].join(" ").toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }
+
+  function renderMemoryFilterCounts() {
+    const counts = {
+      all: memoryItems.length,
+      group: memoryItems.filter((r) => r.scope === "group").length,
+      private: memoryItems.filter((r) => r.scope === "private").length,
+      hot: memoryItems.filter((r) => r.is_hot).length,
+      chat: memoryItems.filter((r) => r.chat_count > 0).length,
+    };
+    Object.entries(counts).forEach(([key, val]) => {
+      const node = document.querySelector(`[data-mem-count="${key}"]`);
+      if (node) node.textContent = String(val);
+    });
+  }
+
+  function buildMemoryCard(rec, index, { animate = false } = {}) {
+    const card = document.createElement("article");
+    card.className = `memory-card is-${rec.scope === "group" ? "group" : "private"}${rec.is_hot ? " is-hot" : ""}`;
+    card.dataset.recapId = rec.recap_id;
+    if (animate) applyCardStagger(card, index);
+
+    // Header
+    const head = document.createElement("div");
+    head.className = "memory-card-head";
+
+    const idGroup = document.createElement("div");
+    idGroup.className = "memory-game-id";
+    const iconBox = document.createElement("span");
+    iconBox.className = `memory-game-icon ${rec.scope === "group" ? "icon-info" : "icon-gold"}`;
+    iconBox.setAttribute("aria-hidden", "true");
+    iconBox.appendChild(createLucideIcon(gameIcon(rec.game_type)));
+
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "memory-title-wrap";
+    const titleRow = document.createElement("div");
+    titleRow.className = "memory-title-row";
+    titleRow.appendChild(createText("strong", rec.game_label || gameLabel(rec.game_type), "memory-game-title"));
+    titleRow.appendChild(
+      createText("span", rec.scope === "group" ? "群聊" : "私聊", `mem-badge is-${rec.scope === "group" ? "group" : "private"}`),
+    );
+    if (rec.is_hot) {
+      titleRow.appendChild(createText("span", "热窗口", "mem-badge is-hot"));
+    }
+    const subMeta = createText(
+      "span",
+      `${recapSessionLabel(rec)} · 房 #${rec.room_id || "—"} · ${rec.when || formatDateTime(rec.created_at)}`,
+      "memory-sub-meta",
+    );
+    subMeta.title = `时间：${formatDateTime(rec.created_at)} | 过期：${formatDateTime(rec.expires_at)}`;
+    titleWrap.append(titleRow, subMeta);
+    idGroup.append(iconBox, titleWrap);
+
+    const tokenPill = createText(
+      "span",
+      `约 ${estimateTokens(rec.prompt_chars)} tok`,
+      "mem-tok-pill",
+    );
+    tokenPill.title = `Prompt 展开字符数：${rec.prompt_chars || 0}`;
+    head.append(idGroup, tokenPill);
+
+    // Outcome
+    const outcomeBox = document.createElement("div");
+    outcomeBox.className = "memory-outcome";
+    outcomeBox.appendChild(createText("p", rec.outcome_text || rec.summary_line || "已完成对局", "memory-outcome-text"));
+    if (rec.score_line) {
+      outcomeBox.appendChild(createText("span", rec.score_line, "memory-score-line"));
+    }
+
+    card.append(head, outcomeBox);
+
+    // Participants
+    const participants = Array.isArray(rec.participants) ? rec.participants : [];
+    if (participants.length) {
+      const pRow = document.createElement("div");
+      pRow.className = "memory-chips-row";
+      participants.slice(0, 6).forEach((p) => {
+        const kind = p.kind === "external" ? "external" : (p.kind === "local_guest" ? "local_guest" : "human");
+        const suffix = kind === "external"
+          ? `外部Bot${p.model ? `·${p.model}` : ""}`
+          : (kind === "local_guest" ? `客座AI${p.model ? `·${p.model}` : ""}` : "");
+        const label = suffix ? `${p.name} (${suffix})` : p.name;
+        const chip = createText("span", label, `mem-participant-chip is-${kind}`);
+        pRow.appendChild(chip);
+      });
+      if (participants.length > 6) {
+        pRow.appendChild(createText("span", `+${participants.length - 6}`, "mem-participant-chip"));
+      }
+      card.appendChild(pRow);
+    }
+
+    // Highlights & revealed facts preview
+    const facts = document.createElement("div");
+    facts.className = "memory-facts";
+    const highlights = Array.isArray(rec.highlights) ? rec.highlights : [];
+    const revealed = Array.isArray(rec.revealed_facts) ? rec.revealed_facts : [];
+    if (highlights.length) {
+      const row = document.createElement("div");
+      row.className = "memory-fact-line";
+      row.appendChild(createText("span", "亮点", "mem-fact-tag is-highlight"));
+      row.appendChild(createText("span", highlights.slice(0, 2).join(" ｜ "), "mem-fact-text"));
+      facts.appendChild(row);
+    }
+    if (revealed.length) {
+      const row = document.createElement("div");
+      row.className = "memory-fact-line";
+      row.appendChild(createText("span", "真相", "mem-fact-tag is-revealed"));
+      row.appendChild(createText("span", revealed.slice(0, 2).join(" ｜ "), "mem-fact-text"));
+      facts.appendChild(row);
+    }
+    if (rec.move_excerpt) {
+      const row = document.createElement("div");
+      row.className = "memory-fact-line";
+      row.appendChild(createText("span", "步序", "mem-fact-tag is-move"));
+      row.appendChild(createText("span", rec.move_excerpt, "mem-fact-text is-mono"));
+      facts.appendChild(row);
+    }
+    if (facts.childNodes.length) card.appendChild(facts);
+
+    // Footer
+    const foot = document.createElement("div");
+    foot.className = "memory-card-footer";
+    const footMeta = document.createElement("div");
+    footMeta.className = "memory-foot-meta";
+    const chatTag = createText(
+      "span",
+      rec.chat_count > 0 ? `对话摘录 ${rec.chat_count} 句` : "无对话摘录",
+      `mem-mini-chip${rec.chat_count > 0 ? " is-active" : ""}`,
+    );
+    const timeTag = createText("span", formatDateTime(rec.created_at), "mem-mini-time");
+    footMeta.append(chatTag, timeTag);
+
+    const actions = document.createElement("div");
+    actions.className = "memory-card-actions";
+    const inspectBtn = document.createElement("button");
+    inspectBtn.type = "button";
+    inspectBtn.className = "secondary-button compact";
+    setIconContent(inspectBtn, "eye", "详情 / Prompt");
+    inspectBtn.addEventListener("click", () => openMemoryDetail(rec, "structured"));
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "mini-icon-button mem-del-btn";
+    delBtn.title = "删除此条记忆";
+    delBtn.setAttribute("aria-label", "删除此条记忆");
+    delBtn.appendChild(createLucideIcon("trash-2"));
+    delBtn.addEventListener("click", () => deleteMemoryRecord(rec));
+
+    actions.append(inspectBtn, delBtn);
+    foot.append(footMeta, actions);
+    card.appendChild(foot);
+    return card;
+  }
+
+  function renderMemoriesList({ animate = false } = {}) {
+    const grid = document.getElementById("memoriesGrid");
+    const emptyEl = document.getElementById("memoriesEmptyState");
+    const filterEmptyEl = document.getElementById("memoriesFilterEmpty");
+    if (!grid) return;
+
+    renderMemoryFilterCounts();
+    if (!memoryItems.length) {
+      grid.replaceChildren();
+      if (emptyEl) emptyEl.hidden = false;
+      if (filterEmptyEl) filterEmptyEl.hidden = true;
+      const desc = document.getElementById("memoriesEmptyDesc");
+      if (desc && memorySnapshot?.config?.recap_detail === "off") {
+        desc.textContent = "注意：当前 memory.recap_detail 已设为 off（关闭状态），完结对局不会写入记忆。可在上方「展开策略与自测」中切换为 detailed 并保存。";
+      } else if (desc) {
+        desc.textContent = "在 QQ 群聊或私聊中完成任意一局游戏后，系统会自动以 0-Token 提取亮点、终局真相与精选房内对话并落盘到 match_recaps.json。";
+      }
+      icons();
+      return;
+    }
+
+    const visible = filteredMemoryItems();
+    if (emptyEl) emptyEl.hidden = true;
+    if (!visible.length) {
+      grid.replaceChildren();
+      if (filterEmptyEl) filterEmptyEl.hidden = false;
+      icons();
+      return;
+    }
+
+    if (filterEmptyEl) filterEmptyEl.hidden = true;
+    const frag = document.createDocumentFragment();
+    visible.forEach((rec, idx) => frag.appendChild(buildMemoryCard(rec, idx, { animate })));
+    grid.replaceChildren(frag);
+    icons();
+  }
+
+  function renderMemoriesSnapshot(data, { animate = false } = {}) {
+    memorySnapshot = data || {};
+    memoryItems = Array.isArray(data?.recaps) ? data.recaps : [];
+    const stats = data?.stats || {};
+    const cfg = data?.config || {};
+    const diag = data?.diagnostics || {};
+    const counters = diag.counters || {};
+
+    const total = Number(stats.total) || 0;
+    const globalCap = Number(stats.global_cap) || 400;
+    const tabBadge = document.getElementById("tabMemoriesCount");
+    if (tabBadge) tabBadge.textContent = String(total);
+
+    const modePill = document.getElementById("memoriesModePill");
+    if (modePill) {
+      modePill.textContent = `模式：${detailModeLabel(cfg.recap_detail)}`;
+      modePill.className = `count-pill${cfg.recap_detail === "off" ? " is-warn" : ""}`;
+    }
+    const filePill = document.getElementById("memoriesFilePill");
+    if (filePill) {
+      filePill.textContent = stats.file_exists
+        ? `${stats.storage_file || "match_recaps.json"} · ${formatBytes(stats.file_size_bytes)}`
+        : `${stats.storage_file || "match_recaps.json"} · 未创建`;
+    }
+
+    const setText = (id, text) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = text;
+    };
+    setText("memTotalCount", String(total));
+    setText("memGlobalCap", `上限 ${globalCap}`);
+    const qBar = document.getElementById("memQuotaBar");
+    if (qBar) {
+      qBar.max = Math.max(1, globalCap);
+      qBar.value = Math.min(total, globalCap);
+    }
+    setText("memScopeSplit", `群聊 ${stats.group_count || 0} · 私聊 ${stats.private_count || 0}`);
+    setText("memHotCount", String(stats.hot_count || 0));
+    setText("memHotWindowLabel", `${cfg.hot_recap_window_minutes || 60} 分钟内`);
+    setText("memSessionCount", String(stats.session_count || 0));
+    setText("memRichSub", `含对话摘录 ${stats.chat_recap_count || 0} · 含客座 Bot ${stats.with_guest_bot_count || 0}`);
+
+    const hitTotal = (Number(counters.index_injected) || 0)
+      + (Number(counters.expanded_injected) || 0)
+      + (Number(counters.tool_calls) || 0)
+      + (Number(counters.qq_cmd_calls) || 0);
+    setText("memHitTotal", String(hitTotal));
+    setText(
+      "memHitBreakdown",
+      `入库 ${counters.recorded || 0} · 索引 ${counters.index_injected || 0} · 展开 ${counters.expanded_injected || 0} · 工具 ${counters.tool_calls || 0} · 指令 ${counters.qq_cmd_calls || 0}`,
+    );
+
+    const pathChip = document.getElementById("memStoragePathChip");
+    if (pathChip) {
+      const sp = String(stats.storage_path || stats.storage_file || "match_recaps.json");
+      pathChip.textContent = `保留 ${stats.retention_days || 7} 天 · 每会话 ${stats.max_per_session || 20} 条`;
+      pathChip.title = `文件路径：${sp}`;
+    }
+
+    // Health checks strip
+    const checksEl = document.getElementById("memHealthChecks");
+    if (checksEl) {
+      const nodes = (diag.checks || []).map((chk) => {
+        const level = ["ok", "warn", "error", "info"].includes(chk.level) ? chk.level : "info";
+        const iconName = level === "ok"
+          ? "check-circle-2"
+          : (level === "warn" ? "alert-triangle" : (level === "error" ? "x-circle" : "info"));
+        const pill = document.createElement("div");
+        pill.className = `mem-health-item is-${level}`;
+        pill.title = chk.detail || "";
+        pill.appendChild(createLucideIcon(iconName));
+        const copy = document.createElement("div");
+        copy.className = "mem-health-copy";
+        copy.appendChild(createText("strong", chk.label || ""));
+        if (chk.detail) copy.appendChild(createText("span", chk.detail));
+        pill.appendChild(copy);
+        return pill;
+      });
+      checksEl.replaceChildren(...nodes);
+    }
+
+    // Runtime timeline strip
+    const rtEl = document.getElementById("memRuntimeStrip");
+    if (rtEl) {
+      const bits = [
+        `最近入库：${counters.last_recorded_at ? `${formatShortTime(counters.last_recorded_at)} (${counters.last_recorded_game || ""})` : "本次启动后暂无"}`,
+        `最近注入：${counters.last_injected_at ? `${formatShortTime(counters.last_injected_at)} (${counters.last_injected_mode === "expanded" ? "单轮展开" : "精简索引"} · ${counters.last_injected_scope === "group" ? "群" : "私"})` : "暂无"}`,
+        `最近工具检索：${counters.last_tool_at ? `${formatShortTime(counters.last_tool_at)} (“${counters.last_tool_query || "最近"}” → ${counters.last_tool_hits || 0} 条)` : "暂无"}`,
+      ];
+      if (counters.record_errors > 0) {
+        bits.push(`入库异常：${counters.record_errors} 次`);
+      }
+      rtEl.replaceChildren(...bits.map((txt) => createText("span", txt, "mem-rt-item")));
+    }
+
+    applyMemoryConfigForm(cfg);
+    populateMemoryDropdowns(stats);
+
+    const clearAllBtn = document.getElementById("clearAllMemoriesAction");
+    if (clearAllBtn) clearAllBtn.disabled = total === 0;
+    const exportBtn = document.getElementById("exportMemoriesAction");
+    if (exportBtn) exportBtn.disabled = total === 0;
+
+    renderMemoriesList({ animate });
+  }
+
+  async function loadMemories({ animate = false, silent = false } = {}) {
+    if (isFetchingMemories) return;
+    isFetchingMemories = true;
+    const btn = document.getElementById("reloadMemoriesAction");
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.add("is-loading");
+    }
+    try {
+      const data = await endpoint("GET", "memories");
+      renderMemoriesSnapshot(data, { animate });
+    } catch (error) {
+      if (!silent) showToast(error?.message || "无法读取复盘记忆", "error");
+    } finally {
+      isFetchingMemories = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.classList.remove("is-loading");
+      }
+    }
+  }
+
+  function renderMemoryDetailContent() {
+    const body = document.getElementById("memDetailBody");
+    const rec = activeDetailRecap;
+    if (!body || !rec) return;
+
+    document.querySelectorAll(".mem-detail-tab[data-detail-tab]").forEach((tab) => {
+      const isAct = tab.dataset.detailTab === activeDetailTab;
+      tab.classList.toggle("active", isAct);
+      tab.setAttribute("aria-selected", String(isAct));
+    });
+
+    if (activeDetailTab === "prompt") {
+      const note = createText(
+        "p",
+        `以下为 Bot 单轮展开时实际收到的 Prompt 文本（已剥离 QQ 号，房内发言位于 <UNTRUSTED_RECAP_DATA> 隔离边界内，共 ${rec.prompt_chars || 0} 字符 / 约 ${estimateTokens(rec.prompt_chars)} token）：`,
+        "mem-detail-note",
+      );
+      const pre = createText("pre", rec.prompt_preview || "(空)", "mem-code-block is-tall");
+      body.replaceChildren(note, pre);
+      return;
+    }
+
+    if (activeDetailTab === "qq") {
+      const note = createText("p", "以下为 QQ 指令 `/game 复盘` 直接展示给用户的文本卡片：", "mem-detail-note");
+      const pre = createText("pre", rec.qq_preview || "(空)", "mem-code-block is-tall");
+      body.replaceChildren(note, pre);
+      return;
+    }
+
+    if (activeDetailTab === "json") {
+      const copyObj = { ...rec };
+      delete copyObj.prompt_preview;
+      delete copyObj.qq_preview;
+      if (memMaskIds) {
+        copyObj.session_id = maskSessionId(copyObj.session_id);
+        copyObj.group_id = maskIdentifier(copyObj.group_id);
+        copyObj.owner_qq = maskIdentifier(copyObj.owner_qq);
+        copyObj.participant_qqs = (copyObj.participant_qqs || []).map((q) => maskIdentifier(q));
+      }
+      const pre = createText("pre", JSON.stringify(copyObj, null, 2), "mem-code-block is-tall");
+      body.replaceChildren(pre);
+      return;
+    }
+
+    // Structured tab
+    const wrap = document.createElement("div");
+    wrap.className = "mem-detail-structured";
+
+    const addSection = (title, contentNode) => {
+      const sec = document.createElement("div");
+      sec.className = "mem-detail-section";
+      sec.appendChild(createText("h4", title));
+      sec.appendChild(contentNode);
+      wrap.appendChild(sec);
+    };
+
+    const kv = document.createElement("div");
+    kv.className = "mem-detail-kv";
+    [
+      ["记忆 ID", rec.recap_id],
+      ["房间号", rec.room_id || "—"],
+      ["作用域", rec.scope === "group" ? "群聊公开复盘" : "私聊专属复盘"],
+      ["会话标识", maskSessionId(rec.session_id)],
+      ["结局", rec.outcome_text || "—"],
+      ["累计战绩", rec.score_line || "—"],
+      ["记录时间", `${formatDateTime(rec.created_at)}（${rec.when || ""}）`],
+      ["自动过期", formatDateTime(rec.expires_at)],
+      ["热窗口状态", rec.is_hot ? "生效中（自动挂载索引）" : "已出热窗口（需工具/指令检索）"],
+    ].forEach(([k, v]) => {
+      const row = document.createElement("div");
+      row.className = "mem-kv-item";
+      row.appendChild(createText("span", k, "mem-kv-k"));
+      row.appendChild(createText("strong", String(v || "—"), "mem-kv-v"));
+      kv.appendChild(row);
+    });
+    addSection("基础信息", kv);
+
+    if ((rec.participants || []).length) {
+      const pRow = document.createElement("div");
+      pRow.className = "memory-chips-row";
+      rec.participants.forEach((p) => {
+        const kind = p.kind === "external" ? "external" : (p.kind === "local_guest" ? "local_guest" : "human");
+        const suffix = kind === "external"
+          ? `外部Bot${p.model ? `·${p.model}` : ""}`
+          : (kind === "local_guest" ? `客座AI${p.model ? `·${p.model}` : ""}` : "真人");
+        pRow.appendChild(createText("span", `${p.name} · ${suffix}`, `mem-participant-chip is-${kind}`));
+      });
+      addSection("同桌成员", pRow);
+    }
+
+    if ((rec.highlights || []).length) {
+      const ul = document.createElement("ul");
+      ul.className = "mem-detail-list";
+      rec.highlights.forEach((h) => ul.appendChild(createText("li", h)));
+      addSection("关键亮点", ul);
+    }
+
+    if ((rec.revealed_facts || []).length) {
+      const ul = document.createElement("ul");
+      ul.className = "mem-detail-list is-revealed";
+      rec.revealed_facts.forEach((f) => ul.appendChild(createText("li", f)));
+      addSection("终局已揭晓真相", ul);
+    }
+
+    if (rec.move_excerpt) {
+      addSection("关键步序 / 棋谱摘录", createText("pre", rec.move_excerpt, "mem-code-block"));
+    }
+
+    if ((rec.chat_excerpt || []).length) {
+      const list = document.createElement("div");
+      list.className = "mem-chat-list";
+      rec.chat_excerpt.forEach((c) => {
+        const item = document.createElement("div");
+        const role = c.role === "bot" ? "bot" : (c.role === "guest_bot" ? "guest" : "user");
+        item.className = `mem-chat-item is-${role}`;
+        item.appendChild(createText("span", c.speaker || "成员", "mem-chat-speaker"));
+        item.appendChild(createText("span", c.text || "", "mem-chat-text"));
+        list.appendChild(item);
+      });
+      addSection(`WebUI 房内精选对话（${rec.chat_excerpt.length} 句）`, list);
+    } else {
+      addSection("WebUI 房内精选对话", createText("p", "本局未收录房内对话摘录（无人发言、仅匿名访客发言或已关闭收录）。", "mem-detail-note"));
+    }
+
+    body.replaceChildren(wrap);
+  }
+
+  function openMemoryDetail(rec, tab = "structured") {
+    if (!memoryDetailDialog || !rec) return;
+    activeDetailRecap = rec;
+    activeDetailTab = tab;
+    const iconWrap = document.getElementById("memDetailIconWrap");
+    if (iconWrap) {
+      iconWrap.className = `dialog-icon ${rec.scope === "group" ? "icon-info" : "icon-gold"}`;
+      setIconContent(iconWrap, gameIcon(rec.game_type));
+    }
+    const eyebrow = document.getElementById("memDetailEyebrow");
+    if (eyebrow) eyebrow.textContent = `${rec.scope === "group" ? "群聊公开复盘" : "私聊专属复盘"} · 房 #${rec.room_id || "—"}`;
+    const title = document.getElementById("memDetailTitle");
+    if (title) title.textContent = `${rec.game_label || gameLabel(rec.game_type)} · ${rec.when || ""}`;
+    const meta = document.getElementById("memDetailMeta");
+    if (meta) meta.textContent = `${recapSessionLabel(rec)} · ${formatDateTime(rec.created_at)} · Prompt ${rec.prompt_chars || 0} 字符（约 ${estimateTokens(rec.prompt_chars)} token）`;
+    renderMemoryDetailContent();
+    memoryDetailDialog.showModal();
+    icons();
+  }
+
+  function currentDetailCopyText() {
+    const rec = activeDetailRecap;
+    if (!rec) return "";
+    if (activeDetailTab === "prompt") return rec.prompt_preview || "";
+    if (activeDetailTab === "qq") return rec.qq_preview || "";
+    if (activeDetailTab === "json") {
+      const copyObj = { ...rec };
+      delete copyObj.prompt_preview;
+      delete copyObj.qq_preview;
+      if (memMaskIds) {
+        copyObj.session_id = maskSessionId(copyObj.session_id);
+        copyObj.group_id = maskIdentifier(copyObj.group_id);
+        copyObj.owner_qq = maskIdentifier(copyObj.owner_qq);
+        copyObj.participant_qqs = (copyObj.participant_qqs || []).map((q) => maskIdentifier(q));
+      }
+      return JSON.stringify(copyObj, null, 2);
+    }
+    return rec.qq_preview || rec.prompt_preview || rec.summary_line || "";
+  }
+
+  async function deleteMemoryRecord(rec) {
+    if (!rec?.recap_id) return;
+    const ok = await confirmAction({
+      title: "删除复盘记忆",
+      message: `确认删除「${rec.game_label || gameLabel(rec.game_type)}（${rec.when || formatDateTime(rec.created_at)}）」的复盘记录？删除后无法恢复。`,
+      label: "确认删除",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const data = await endpoint("POST", "memories/action", {
+        action: "delete",
+        recap_id: rec.recap_id,
+      });
+      if (memoryDetailDialog?.open && activeDetailRecap?.recap_id === rec.recap_id) {
+        memoryDetailDialog.close();
+      }
+      renderMemoriesSnapshot(data, { animate: false });
+      showToast("已删除该条复盘记忆", "success");
+    } catch (error) {
+      showToast(error?.message || "删除复盘记忆失败", "error");
+    }
+  }
+
+  async function clearSelectedMemorySession() {
+    if (!memSessionFilterVal) return;
+    const ok = await confirmAction({
+      title: "清空该会话记忆",
+      message: `确认清空会话 ${maskSessionId(memSessionFilterVal)} 下的全部对局复盘记忆？`,
+      label: "清空此会话",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const data = await endpoint("POST", "memories/action", {
+        action: "clear_session",
+        session_id: memSessionFilterVal,
+      });
+      memSessionFilterVal = "";
+      renderMemoriesSnapshot(data, { animate: false });
+      showToast(`已清空该会话的 ${data?.removed || 0} 条复盘记忆`, "success");
+    } catch (error) {
+      showToast(error?.message || "清空会话记忆失败", "error");
+    }
+  }
+
+  async function clearAllMemories() {
+    if (!memoryItems.length) return;
+    const ok = await confirmAction({
+      title: "清空全部复盘记忆",
+      message: `确认清空全部 ${memoryItems.length} 条已保存的对局复盘记忆？此操作会立即写入 match_recaps.json 且不可撤销。`,
+      label: "全部清空",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const data = await endpoint("POST", "memories/action", { action: "clear_all" });
+      renderMemoriesSnapshot(data, { animate: false });
+      showToast(`已清空全部 ${data?.removed || 0} 条复盘记忆`, "success");
+    } catch (error) {
+      showToast(error?.message || "清空记忆失败", "error");
+    }
+  }
+
+  async function pruneMemoriesNow() {
+    const btn = document.getElementById("pruneMemoriesAction");
+    if (btn) btn.disabled = true;
+    try {
+      const data = await endpoint("POST", "memories/action", { action: "prune" });
+      renderMemoriesSnapshot(data, { animate: false });
+      const removed = Number(data?.removed) || 0;
+      showToast(removed > 0 ? `已清理 ${removed} 条过期或超限记忆` : "所有记忆均在保留期内，无需清理", "info");
+    } catch (error) {
+      showToast(error?.message || "清理失败", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function exportMemoriesJson() {
+    const list = filteredMemoryItems();
+    if (!list.length) {
+      showToast("当前筛选结果为空，无可导出内容", "info");
+      return;
+    }
+    const sanitized = list.map((rec) => {
+      const item = { ...rec };
+      delete item.prompt_preview;
+      delete item.qq_preview;
+      if (memMaskIds) {
+        item.session_id = maskSessionId(item.session_id);
+        item.group_id = maskIdentifier(item.group_id);
+        item.owner_qq = maskIdentifier(item.owner_qq);
+        item.participant_qqs = (item.participant_qqs || []).map((q) => maskIdentifier(q));
+      }
+      return item;
+    });
+    const payload = {
+      exported_at: new Date().toISOString(),
+      ids_masked: memMaskIds,
+      count: sanitized.length,
+      config: memorySnapshot?.config || {},
+      recaps: sanitized,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    link.href = url;
+    link.download = `starlight_match_recaps_${stamp}.json`;
+    link.className = "sr-only";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(
+      memMaskIds
+        ? `已导出 ${sanitized.length} 条记忆（ID 已脱敏，如需原始 ID 请先点切换）`
+        : `已导出 ${sanitized.length} 条完整复盘记忆`,
+      "success",
+    );
+  }
+
+  async function saveMemoryConfig() {
+    const btn = document.getElementById("saveMemoryConfigBtn");
+    const numericIds = ["memCfgHotMinutes", "memCfgRetentionDays", "memCfgMaxPerSession", "memCfgChatMaxTurns"];
+    for (const id of numericIds) {
+      const el = document.getElementById(id);
+      if (el && !el.reportValidity()) {
+        showToast("请修正超出范围的记忆参数", "error");
+        return;
+      }
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const data = await endpoint("POST", "memories/config", readMemoryConfigForm());
+      renderMemoriesSnapshot(data, { animate: false });
+      showToast("记忆策略已保存并即时热生效", "success");
+    } catch (error) {
+      showToast(error?.message || "保存记忆策略失败", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function runMemorySimulation() {
+    const simSelect = document.getElementById("memSimSession");
+    const msgInput = document.getElementById("memSimMessage");
+    const btn = document.getElementById("runMemSimBtn");
+    const selectedOpt = simSelect?.selectedOptions?.[0];
+    const sessionId = simSelect?.value || "";
+    if (!sessionId) {
+      showToast("请先选择一个已有记忆的会话", "info");
+      return;
+    }
+    if (btn) btn.disabled = true;
+    try {
+      const data = await endpoint("POST", "memories/action", {
+        action: "test_query",
+        session_id: sessionId,
+        scope: selectedOpt?.dataset?.scope || "private",
+        sender_qq: selectedOpt?.dataset?.qq || "",
+        message: msgInput?.value || "",
+      });
+      const sim = data?.simulation || {};
+      const box = document.getElementById("memSimResult");
+      const badge = document.getElementById("memSimModeBadge");
+      const meta = document.getElementById("memSimMeta");
+      const reason = document.getElementById("memSimReason");
+      const hitsEl = document.getElementById("memSimToolHits");
+      const pre = document.getElementById("memSimPrompt");
+      if (box) box.hidden = false;
+      const modeMap = {
+        expanded: ["单轮展开完整复盘", "is-hot"],
+        index: ["仅挂载 1 行精简索引", "is-group"],
+        none: ["热窗口外 · 0 Token 不注入", "is-muted"],
+        blocked: ["策略已关闭 · 未注入", "is-warn"],
+      };
+      const [label, cls] = modeMap[sim.injection_mode] || ["已完成", "is-muted"];
+      if (badge) {
+        badge.textContent = label;
+        badge.className = `mem-badge ${cls}`;
+      }
+      if (meta) {
+        meta.textContent = `热窗口 ${sim.hot_count || 0} 条 · 注入 ${sim.prompt_chars || 0} 字（约 ${estimateTokens(sim.prompt_chars)} tok）· 工具命中 ${(sim.tool_hits || []).length} 条`;
+      }
+      if (reason) reason.textContent = sim.reason || "";
+      if (hitsEl) {
+        const hits = Array.isArray(sim.tool_hits) ? sim.tool_hits : [];
+        if (hits.length) {
+          const nodes = [createText("span", "跨天工具 game_companion_recall_match 命中：", "mem-sim-hits-label")];
+          hits.forEach((h) => {
+            nodes.push(createText("span", `${h.game_label}（${h.when}）`, "mem-mini-chip is-active"));
+          });
+          hitsEl.replaceChildren(...nodes);
+        } else {
+          hitsEl.replaceChildren(createText("span", "跨天工具未命中匹配项（可换游戏名或留空检索最近局）。", "mem-sim-hits-label"));
+        }
+      }
+      if (pre) {
+        if (sim.prompt_block) {
+          pre.textContent = sim.prompt_block;
+          pre.hidden = false;
+        } else {
+          pre.textContent = "";
+          pre.hidden = true;
+        }
+      }
+    } catch (error) {
+      showToast(error?.message || "模拟测试失败", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
   function showPanel(panel) {
-    const valid = panel === "models" || panel === "settings" ? panel : "rooms";
+    const valid = panel === "models" || panel === "settings" || panel === "memories" ? panel : "rooms";
     const roomsPanel = document.getElementById("roomsPanel");
     const modelsPanel = document.getElementById("modelsPanel");
     const settingsPanel = document.getElementById("settingsPanel");
+    const memoriesPanel = document.getElementById("memoriesPanel");
     const changed = activePanel !== valid;
     activePanel = valid;
 
     if (roomsPanel) roomsPanel.hidden = valid !== "rooms";
     if (modelsPanel) modelsPanel.hidden = valid !== "models";
     if (settingsPanel) settingsPanel.hidden = valid !== "settings";
+    if (memoriesPanel) memoriesPanel.hidden = valid !== "memories";
 
     document.querySelectorAll(".manager-tab").forEach((tab) => {
       const isActive = tab.dataset.panel === valid;
@@ -3243,12 +4172,16 @@
     if (changed) {
       const targetPanel = valid === "models"
         ? modelsPanel
-        : (valid === "settings" ? settingsPanel : roomsPanel);
+        : (valid === "settings"
+          ? settingsPanel
+          : (valid === "memories" ? memoriesPanel : roomsPanel));
       if (targetPanel) animatePanelEnter(targetPanel);
     }
 
     if (valid === "models" || valid === "settings") {
       loadSettings({ animate: true, target: valid });
+    } else if (valid === "memories") {
+      loadMemories({ animate: true });
     }
   }
 
@@ -3261,7 +4194,10 @@
   }
 
   // Event bindings
-  document.getElementById("refreshAction").addEventListener("click", () => loadRooms({ force: true, manual: true }));
+  document.getElementById("refreshAction").addEventListener("click", () => {
+    loadRooms({ force: true, manual: true });
+    if (activePanel === "memories") loadMemories({ animate: false });
+  });
   latencyPill?.addEventListener("click", () => loadRooms({ force: true, manual: true, probeToast: true }));
   document.getElementById("perfToggle").addEventListener("click", togglePerfMode);
   document.getElementById("themeToggle").addEventListener("click", toggleTheme);
@@ -3406,6 +4342,148 @@
 
   confirmDialog.addEventListener("close", () => {
     if (confirmResolver) resolveConfirmation(false);
+  });
+
+  // Memories panel event bindings
+  document.getElementById("reloadMemoriesAction")?.addEventListener("click", () => loadMemories({ animate: false }));
+  document.getElementById("pruneMemoriesAction")?.addEventListener("click", pruneMemoriesNow);
+  document.getElementById("exportMemoriesAction")?.addEventListener("click", exportMemoriesJson);
+  document.getElementById("clearAllMemoriesAction")?.addEventListener("click", clearAllMemories);
+  document.getElementById("saveMemoryConfigBtn")?.addEventListener("click", saveMemoryConfig);
+  document.getElementById("runMemSimBtn")?.addEventListener("click", runMemorySimulation);
+  document.getElementById("clearSelectedSessionBtn")?.addEventListener("click", clearSelectedMemorySession);
+
+  document.getElementById("memSimMessage")?.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runMemorySimulation();
+    }
+  });
+
+  document.getElementById("toggleMemoryToolsBtn")?.addEventListener("click", () => {
+    const collapse = document.getElementById("memoryToolsCollapse");
+    const btn = document.getElementById("toggleMemoryToolsBtn");
+    if (!collapse || !btn) return;
+    const willShow = collapse.hidden;
+    collapse.hidden = !willShow;
+    btn.setAttribute("aria-expanded", String(willShow));
+    const labelSpan = createText("span", willShow ? "收起策略与自测" : "展开策略与自测");
+    labelSpan.id = "toggleMemoryToolsLabel";
+    btn.replaceChildren(labelSpan, createLucideIcon(willShow ? "chevron-up" : "chevron-down"));
+    icons();
+  });
+
+  [
+    "memCfgDetail",
+    "memCfgHotMinutes",
+    "memCfgRetentionDays",
+    "memCfgMaxPerSession",
+    "memCfgChatMaxTurns",
+    "memCfgGroupEnabled",
+    "memCfgPrivateEnabled",
+    "memCfgIncludeChat",
+    "memCfgSharedExp",
+  ].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("input", updateMemoryDirtyState);
+    el.addEventListener("change", updateMemoryDirtyState);
+  });
+
+  document.querySelectorAll(".mem-filter-pill[data-mem-filter]").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      activeMemFilter = pill.dataset.memFilter || "all";
+      document.querySelectorAll(".mem-filter-pill[data-mem-filter]").forEach((p) => {
+        p.classList.toggle("active", p.dataset.memFilter === activeMemFilter);
+      });
+      renderMemoriesList({ animate: true });
+    });
+  });
+
+  document.getElementById("memSessionFilter")?.addEventListener("change", (event) => {
+    memSessionFilterVal = event.target.value || "";
+    const clearBtn = document.getElementById("clearSelectedSessionBtn");
+    if (clearBtn) clearBtn.hidden = !memSessionFilterVal;
+    renderMemoriesList({ animate: true });
+  });
+
+  document.getElementById("memGameFilter")?.addEventListener("change", (event) => {
+    memGameFilterVal = event.target.value || "";
+    renderMemoriesList({ animate: true });
+  });
+
+  document.getElementById("toggleMaskIdBtn")?.addEventListener("click", () => {
+    memMaskIds = !memMaskIds;
+    const btn = document.getElementById("toggleMaskIdBtn");
+    if (btn) {
+      btn.setAttribute("aria-pressed", String(memMaskIds));
+      setIconContent(btn, memMaskIds ? "eye-off" : "eye", memMaskIds ? "ID 已脱敏" : "显示完整 ID");
+    }
+    if (memorySnapshot?.stats) populateMemoryDropdowns(memorySnapshot.stats);
+    renderMemoriesList({ animate: false });
+    if (memoryDetailDialog?.open && activeDetailRecap) {
+      const meta = document.getElementById("memDetailMeta");
+      if (meta) {
+        meta.textContent = `${recapSessionLabel(activeDetailRecap)} · ${formatDateTime(activeDetailRecap.created_at)} · Prompt ${activeDetailRecap.prompt_chars || 0} 字符（约 ${estimateTokens(activeDetailRecap.prompt_chars)} token）`;
+      }
+      renderMemoryDetailContent();
+    }
+    icons();
+  });
+
+  if (memSearchInput) {
+    memSearchInput.addEventListener("input", () => {
+      memSearchQuery = memSearchInput.value;
+      if (clearMemSearchBtn) clearMemSearchBtn.hidden = !memSearchQuery;
+      renderMemoriesList({ animate: true });
+    });
+  }
+
+  clearMemSearchBtn?.addEventListener("click", () => {
+    if (memSearchInput) memSearchInput.value = "";
+    memSearchQuery = "";
+    clearMemSearchBtn.hidden = true;
+    memSearchInput?.focus();
+    renderMemoriesList({ animate: true });
+  });
+
+  document.getElementById("resetMemFilters")?.addEventListener("click", () => {
+    activeMemFilter = "all";
+    memSessionFilterVal = "";
+    memGameFilterVal = "";
+    memSearchQuery = "";
+    if (memSearchInput) memSearchInput.value = "";
+    if (clearMemSearchBtn) clearMemSearchBtn.hidden = true;
+    const sSel = document.getElementById("memSessionFilter");
+    if (sSel) sSel.value = "";
+    const gSel = document.getElementById("memGameFilter");
+    if (gSel) gSel.value = "";
+    const cBtn = document.getElementById("clearSelectedSessionBtn");
+    if (cBtn) cBtn.hidden = true;
+    document.querySelectorAll(".mem-filter-pill[data-mem-filter]").forEach((p) => {
+      p.classList.toggle("active", p.dataset.memFilter === "all");
+    });
+    renderMemoriesList({ animate: true });
+  });
+
+  document.querySelectorAll(".mem-detail-tab[data-detail-tab]").forEach((tab) => {
+    tab.addEventListener("click", () => {
+      activeDetailTab = tab.dataset.detailTab || "structured";
+      renderMemoryDetailContent();
+    });
+  });
+
+  document.getElementById("memDetailCopyBtn")?.addEventListener("click", () => {
+    const text = currentDetailCopyText();
+    if (text) copyText(text, "已复制当前复盘内容");
+  });
+
+  document.getElementById("memDetailDeleteBtn")?.addEventListener("click", () => {
+    if (activeDetailRecap) deleteMemoryRecord(activeDetailRecap);
+  });
+
+  memoryDetailDialog?.addEventListener("click", (event) => {
+    if (event.target === memoryDetailDialog) memoryDetailDialog.close();
   });
 
   initPerfMode();

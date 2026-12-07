@@ -1064,14 +1064,62 @@
     }
   },
   "memory": {
-    "description": "陪伴记忆",
+    "description": "复盘记忆与陪伴联动",
     "type": "object",
+    "hint": "本地持久化结构化对局复盘卡（支持全部 62 款游戏，不依赖陪伴插件），配合极轻索引、按需热召回与 game_companion_recall_match 检索工具实现赛后自然复盘，绝不把整局流水直接塞进主对话历史。",
     "items": {
       "record_shared_experience": {
-        "description": "记录确认身份后的完整游戏经历",
+        "description": "同步写入陪伴插件长期记忆",
         "type": "bool",
         "default": true,
-        "hint": "只在房间销毁时写一条摘要；不会保存逐步棋谱。"
+        "hint": "若已安装陪伴插件，每局结束及房间销毁时会按玩家 QQ 幂等写入精炼复盘亮点与本人对话摘录（严格隔离他人及匿名发言）。"
+      },
+      "recap_detail": {
+        "description": "对局复盘记忆档位",
+        "type": "string",
+        "default": "detailed",
+        "options": [
+          "detailed",
+          "result_only",
+          "off"
+        ],
+        "hint": "detailed=完整复盘卡（亮点、终局真相、末段棋谱与精选对话，推荐）；result_only=仅胜负比分（兼容旧版）；off=完全关闭复盘持久化与召回。"
+      },
+      "group_recap_context_enabled": {
+        "description": "群聊开启赛后公开复盘衔接",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后，群聊中仅注入本群已结束对局的公开复盘索引与已揭晓真相（绝不泄露进行中暗牌、汤底或任何私聊记录）。"
+      },
+      "include_webui_chat_in_recap": {
+        "description": "复盘卡收录房内精选 WebUI 对话",
+        "type": "bool",
+        "default": true,
+        "hint": "每局结束时摘录该局已绑定玩家、Bot 与客座 AI 的关键互动（自动过滤匿名访客与控制字符），方便回 QQ 接梗复盘。"
+      },
+      "recap_chat_max_turns": {
+        "description": "单局复盘最多收录对话条数",
+        "type": "int",
+        "default": 10,
+        "hint": "范围 0-20，默认 10 条（自动保留开局破冰与终局高潮片段，控制 Token 体积）。"
+      },
+      "hot_recap_window_minutes": {
+        "description": "赛后热复盘自动索引窗口（分钟）",
+        "type": "int",
+        "default": 60,
+        "hint": "范围 5-360，默认 60 分钟。窗口内仅常驻极简 1 行目录索引；当用户聊到复盘或该游戏时才单轮展开完整复盘卡；超时后仍可通过检索工具或 /game 复盘 回溯。"
+      },
+      "recap_retention_days": {
+        "description": "本地复盘记忆保留天数",
+        "type": "int",
+        "default": 7,
+        "hint": "范围 1-30 天，默认 7 天，过期记录自动清理。"
+      },
+      "recap_max_per_session": {
+        "description": "单会话最多保留复盘局数",
+        "type": "int",
+        "default": 20,
+        "hint": "范围 3-50 局，默认 20 局，超出后按时间滚动淘汰最旧记录。"
       }
     }
   },
