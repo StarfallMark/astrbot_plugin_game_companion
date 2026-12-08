@@ -123,3 +123,65 @@ async def test_persona_fallback_supports_legacy_no_argument_getter() -> None:
 
     assert await plugin._persona_prompt(room) == "旧版默认人格"
     assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_persona_resolver_supports_astrbot_430_strict_two_arg_signature() -> None:
+    room = make_room()
+    seen: list[tuple[str, str]] = []
+
+    async def strict_v430_resolver(*, umo: str, platform_name: str):
+        seen.append((umo, platform_name))
+        return ("星汐", {"name": "星汐", "prompt": "4.30 会话覆写人格"}, False)
+
+    conv_getter = Mock(side_effect=AssertionError("4.30 should not query legacy conv"))
+    default_getter = Mock(side_effect=AssertionError("should not fall back to default"))
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.context = SimpleNamespace(
+        persona_manager=SimpleNamespace(
+            resolve_selected_persona=strict_v430_resolver,
+            get_default_persona_v3=default_getter,
+        ),
+        conversation_manager=SimpleNamespace(
+            get_curr_conversation_id=conv_getter,
+            get_conversation=conv_getter,
+        ),
+    )
+
+    prompt, name = await plugin._resolve_persona_data(room.session_id)
+    assert prompt == "4.30 会话覆写人格"
+    assert name == "星汐"
+    assert seen == [(room.session_id, "aiocqhttp")]
+
+    # Explicit [%None] in 4.30 returns empty prompt/name without default fallback
+    async def strict_none_resolver(*, umo: str, platform_name: str):
+        return ("[%None]", None, False)
+
+    plugin.context.persona_manager.resolve_selected_persona = strict_none_resolver
+    assert await plugin._resolve_persona_data(room.session_id) == ("", "")
+
+
+@pytest.mark.asyncio
+async def test_context_using_provider_async_prefers_async_with_sync_fallback() -> None:
+    room = make_room()
+    async_provider = SimpleNamespace(text_chat=AsyncMock())
+    sync_provider = SimpleNamespace(text_chat=AsyncMock())
+
+    # 4.30+ host exposing get_using_provider_async
+    sync_spy = Mock(return_value=sync_provider)
+    async_spy = AsyncMock(return_value=async_provider)
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.context = SimpleNamespace(
+        get_using_provider_async=async_spy,
+        get_using_provider=sync_spy,
+    )
+    resolved = await plugin._resolve_room_provider_async(room)
+    assert resolved is async_provider
+    async_spy.assert_awaited_once_with(room.session_id)
+    sync_spy.assert_not_called()
+
+    # 4.24-4.29 host exposing only sync get_using_provider
+    plugin.context = SimpleNamespace(get_using_provider=sync_spy)
+    resolved_legacy = await plugin._resolve_room_provider_async(room)
+    assert resolved_legacy is sync_provider
+    sync_spy.assert_called_once_with(room.session_id)

@@ -454,17 +454,17 @@
   }
 
   function detectPluginBridge() {
-    if (window.AstrBotPluginPage?.apiGet && window.AstrBotPluginPage?.apiPost) {
-      return window.AstrBotPluginPage;
+    const localBridge = window.AstrBotPluginView || window.AstrBotPluginPage;
+    if (localBridge?.apiGet && localBridge?.apiPost) {
+      return localBridge;
     }
     try {
-      if (
-        window.parent &&
-        window.parent !== window &&
-        window.parent.AstrBotPluginPage?.apiGet &&
-        window.parent.AstrBotPluginPage?.apiPost
-      ) {
-        return window.parent.AstrBotPluginPage;
+      if (window.parent && window.parent !== window) {
+        const parentBridge =
+          window.parent.AstrBotPluginView || window.parent.AstrBotPluginPage;
+        if (parentBridge?.apiGet && parentBridge?.apiPost) {
+          return parentBridge;
+        }
       }
     } catch {
       // Cross-origin parent frame; ignore safely.

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import yaml
@@ -190,8 +191,23 @@ def test_metadata_registers_default_management_page() -> None:
     assert metadata["repo"] == (
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
-    assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.16.2"
+    # Scheme A: omit `pages`/`views` declarations in metadata.yaml so AstrBot
+    # >=4.30 ViewSpec (^[a-zA-Z0-9_-]+$) never rejects the plugin, while both
+    # 4.24-4.29 (incl. 4.28.2) and 4.30.x auto-discover pages/游戏管理台/index.html.
+    declared_views = metadata.get("views", metadata.get("pages", []))
+    assert declared_views == []
+    assert (ROOT / "pages" / "游戏管理台" / "index.html").is_file()
+    # AstrBot >=4.30 resolve_market_category requires lowercase ASCII slug
+    assert metadata.get("category") == "entertainment"
+    assert re.fullmatch(r"[a-z0-9][a-z0-9_]*", str(metadata.get("category", "")))
+    assert metadata["version"] == "0.16.3"
+
+    # Forward-compat guard: manager.js accepts both AstrBotPluginView (4.30+)
+    # and AstrBotPluginPage (4.24-4.29), and main.py avoids bare request.args.
+    admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(encoding="utf-8")
+    assert "AstrBotPluginView" in admin_js and "AstrBotPluginPage" in admin_js
+    main_src = (ROOT / "main.py").read_text(encoding="utf-8")
+    assert "request.args" not in main_src
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:

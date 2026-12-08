@@ -1,12 +1,12 @@
 name: astrbot_plugin_game_companion
 display_name: 星光游戏伴侣
 author: StarfallMark
-version: "0.16.2"
+version: "0.16.3"
 short_desc: 让 Bot 与用户通过安全的可视化房间自然地一起玩游戏，并延续现有陪伴人格与长期记忆。
 description: 让 Bot 与用户通过安全的可视化房间自然地一起玩游戏，并延续现有陪伴人格与长期记忆。
 desc: 支持星穹拍卖行、迷你星际大富翁、星海拓荒、星穹迷你自走棋、星海追凶、星界拼砖、星界卡卡颂、星穹荒诞法庭、10回合微跑团、行星大合成、星穹连词、星盘回响、星轨节拍、星穹爬塔、斗地主、星穹麻将、国际象棋、狼人杀等共 62 款游戏，支持跨实例客座 Bot 与同机多模型联机。
 repo: https://github.com/StarfallMark/astrbot_plugin_game_companion
-category: 娱乐
+category: entertainment
 tags:
   - 游戏
   - 多人派对
@@ -47,6 +47,3 @@ tags:
 support_platforms:
   - aiocqhttp
 astrbot_version: ">=4.24.2"
-pages:
-  - name: 游戏管理台
-    title: 游戏管理台

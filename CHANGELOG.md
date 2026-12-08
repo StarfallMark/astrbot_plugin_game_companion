@@ -2,6 +2,23 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.16.3 - 2026-12-09
+
+### AstrBot 4.30.x 全量兼容修复（完整保留 4.24.2 / 4.28.2 向后兼容）
+
+- **修复 AstrBot `>=4.30.0` 加载插件报错拒载（`metadata.yaml`）**：
+  - 移除 `metadata.yaml` 末尾中文 `pages:` 声明（`name: 游戏管理台` 在 4.30 `ViewSpec` 校验中因不满足 `^[a-zA-Z0-9_-]+$` 被拒载）；完整保留 `pages/游戏管理台/` 目录与 `astrbot_version: ">=4.24.2"`，`4.24.2–4.29.4`（含 `4.28.2`）与 `4.30.0–4.30.3` 均可自动发现该独立页面并在侧栏显示「游戏管理台」。
+  - 将 `category` 从中文 `娱乐` 规范化为官方插件市场分类 ID `entertainment`（匹配 4.30 `^[a-z0-9][a-z0-9_]*$` 规则）。
+- **修复管理台「复盘记忆」接口 `AttributeError` 500 报错（`main.py`，影响 4.28–4.30）**：
+  - `page_memories()` 改用 `getattr(request, "query", None)`（兜底 `getattr(request, "args", None)`）并将 `AttributeError` 纳入异常兜底，解决真实 `astrbot.api.web.PluginRequest` 无 `.args` 属性导致的报错。
+- **修复 AstrBot 4.30 人格解析签名变更导致的静默回退（`main.py`）**：
+  - `_resolve_persona_data()` 使用 `inspect.signature(resolver)` 按宿主实际参数动态传参：`4.30+` 仅传 `umo` 与 `platform_name`（免去多余的旧会话查询），`4.24–4.29` 继续完整传入 `conversation_persona_id` 与 `provider_settings`；若被装饰器包裹引发 `TypeError` 则自动回退双参调用，正确保留 `"[%None]"` 禁用人格语义。
+- **前向兼容增强（`main.py`, `pages/游戏管理台/manager.js`）**：
+  - 保留同步 `_resolve_room_provider()` 兼容旧路径，新增 `_context_using_provider_async()` / `_resolve_room_provider_async()` 在异步 LLM 调用中优先使用 `context.get_using_provider_async()`（`4.30+`），旧版自动回退 `context.get_using_provider()`。
+  - 管理台 `detectPluginBridge()` 改为 `window.AstrBotPluginView || window.AstrBotPluginPage`（含 `window.parent`）双向兼容。
+- **回归与契约测试（`tests/test_static_contracts.py`, `tests/test_persona_resolution.py`, `tests/test_match_recap.py`）**：
+  - 新增真实 `PluginRequest` + `bind_request_context` 查询解析测试、4.30 严格双参 `resolve_selected_persona` 与 `get_using_provider_async` 回归测试，以及 `metadata.yaml` / `manager.js` / 禁用裸 `request.args` 静态守卫；全量 **656 passed / 0 failed**，`ruff check` 与 `node --check` 零报错。
+
 ## 0.16.2 - 2026-12-08
 
 ### 多平台非纯数字用户 ID 支持 & 趣味棋牌交互 / 解说防抖调度（合入 PR #9、PR #8 并完成安全加固）

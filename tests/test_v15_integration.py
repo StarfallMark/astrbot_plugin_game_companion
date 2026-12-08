@@ -289,8 +289,8 @@ async def _setup_multi_lobby(
 def test_v15_62_game_registry_schema_qq_card_starlight_admin_and_csp_contracts(
     tmp_path: Path,
 ) -> None:
-    # 1. Version bumped to 0.16.2 & core counts hit 62 games / 67 badges
-    assert PLUGIN_VERSION == "0.16.2"
+    # 1. Version bumped to 0.16.3 & core counts hit 62 games / 67 badges
+    assert PLUGIN_VERSION == "0.16.3"
     assert V15_DUEL_GAMES == (
         "planet_merge",
         "word_connections",

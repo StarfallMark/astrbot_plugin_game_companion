@@ -218,7 +218,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.16.2"
+PLUGIN_VERSION = "0.16.3"
 FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
 _VISION_PROBE_PNG_DATA_URL = (
     "data:image/png;base64,"
@@ -4550,7 +4550,7 @@ class GameCompanionPlugin(Star):
                     return
                 game = room.game
                 speech_mode = game.ai_speech_mode
-            provider = self._resolve_room_provider(room)
+            provider = await self._resolve_room_provider_async(room)
             llm_call = None
             if (
                 speech_mode != "rule"
@@ -4607,7 +4607,7 @@ class GameCompanionPlugin(Star):
             self, "mini_trpg_ai_dm_enabled", True
         ):
             return ""
-        provider = self._resolve_room_provider(room)
+        provider = await self._resolve_room_provider_async(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             return ""
         try:
@@ -5895,7 +5895,7 @@ class GameCompanionPlugin(Star):
             if provider is None:
                 raise RuntimeError("你画我猜配置的视觉模型 Provider 不存在")
         else:
-            provider = self._resolve_room_provider(room)
+            provider = await self._resolve_room_provider_async(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             raise RuntimeError("当前会话没有可用的视觉模型")
         previous = "、".join(item["guess"] for item in game.guesses)
@@ -8287,6 +8287,72 @@ class GameCompanionPlugin(Star):
             return using(room.session_id)
         return None
 
+    @staticmethod
+    async def _context_using_provider_async(
+        ctx: Any, session_id: str | None = None
+    ) -> Any:
+        """Prefer AstrBot >=4.30 get_using_provider_async(), falling back cleanly."""
+        if ctx is None:
+            return None
+        using_async = getattr(ctx, "get_using_provider_async", None)
+        if callable(using_async):
+            try:
+                return await using_async(session_id)
+            except TypeError:
+                return await using_async()
+        using = getattr(ctx, "get_using_provider", None)
+        if callable(using):
+            try:
+                return using(session_id)
+            except TypeError:
+                return using()
+        return None
+
+    async def _resolve_room_provider_async(self, room: GameRoom) -> Any:
+        ctx = getattr(self, "context", None)
+        if ctx is None:
+            return None
+        getter = getattr(ctx, "get_provider_by_id", None)
+        provider_map = getattr(self, "game_provider_ids", None)
+        override_id = (
+            str(provider_map.get(room.game_type, "") or "").strip()
+            if isinstance(provider_map, dict)
+            else ""
+        )
+        if override_id == FORCE_MAIN_PROVIDER_SENTINEL:
+            return await self._context_using_provider_async(ctx, room.session_id)
+        if override_id:
+            if callable(getter):
+                try:
+                    override = getter(override_id)
+                except Exception:
+                    override = None
+                if override is not None and callable(
+                    getattr(override, "text_chat", None)
+                ):
+                    return override
+            logger.warning(
+                "[GameCompanion] 游戏 %s 配置的专属模型 Provider '%s' 不可用，尝试回退通用/对话主模型",
+                room.game_type,
+                override_id,
+            )
+        default_id = str(getattr(self, "default_game_provider_id", "") or "").strip()
+        if default_id and default_id != FORCE_MAIN_PROVIDER_SENTINEL:
+            if callable(getter):
+                try:
+                    default_prov = getter(default_id)
+                except Exception:
+                    default_prov = None
+                if default_prov is not None and callable(
+                    getattr(default_prov, "text_chat", None)
+                ):
+                    return default_prov
+            logger.warning(
+                "[GameCompanion] 通用游戏模型 Provider '%s' 不可用，已自动回退对话主模型",
+                default_id,
+            )
+        return await self._context_using_provider_async(ctx, room.session_id)
+
     async def _call_room_model(
         self,
         room: GameRoom,
@@ -8295,7 +8361,7 @@ class GameCompanionPlugin(Star):
         prompt: str,
         timeout: int,
     ) -> str:
-        provider = self._resolve_room_provider(room)
+        provider = await self._resolve_room_provider_async(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             raise RuntimeError("当前会话没有可用的大语言模型")
         try:
@@ -8332,7 +8398,7 @@ class GameCompanionPlugin(Star):
     async def _generate_persona_text(
         self, room: GameRoom, prompt: str, *, include_memory: bool = True
     ) -> str:
-        provider = self._resolve_room_provider(room)
+        provider = await self._resolve_room_provider_async(room)
         if provider is None or not callable(getattr(provider, "text_chat", None)):
             return ""
         persona = await self._persona_prompt(room)
@@ -8468,54 +8534,96 @@ class GameCompanionPlugin(Star):
         if manager is None:
             return "", ""
 
-        conversation_persona_id: str | None = None
-        try:
-            conversation_manager = getattr(ctx, "conversation_manager", None)
-            current_getter = getattr(
-                conversation_manager, "get_curr_conversation_id", None
-            )
-            conversation_getter = getattr(conversation_manager, "get_conversation", None)
-            if callable(current_getter) and callable(conversation_getter):
-                conversation_id = await self._resolve_maybe_awaitable(
-                    current_getter(session_id)
-                )
-                if conversation_id:
-                    conversation = await self._resolve_maybe_awaitable(
-                        conversation_getter(session_id, conversation_id)
-                    )
-                    if isinstance(conversation, dict):
-                        raw_persona_id = conversation.get("persona_id")
-                    else:
-                        raw_persona_id = getattr(conversation, "persona_id", None)
-                    if raw_persona_id is not None:
-                        conversation_persona_id = str(raw_persona_id)
-        except Exception as exc:
-            logger.debug("[GameCompanion] 读取当前会话人格选择失败: %s", exc)
-
         resolver = getattr(manager, "resolve_selected_persona", None)
         if callable(resolver):
-            provider_settings: dict[str, Any] | None = None
             try:
-                config_manager = getattr(manager, "acm", None) or getattr(
-                    self.context, "astrbot_config_mgr", None
+                sig_params: dict[str, inspect.Parameter] | None = None
+                try:
+                    sig_params = dict(inspect.signature(resolver).parameters)
+                except (TypeError, ValueError):
+                    sig_params = None
+                accepts_var_kw = sig_params is None or any(
+                    p.kind is inspect.Parameter.VAR_KEYWORD
+                    for p in sig_params.values()
                 )
-                config_getter = getattr(config_manager, "get_conf", None)
-                if callable(config_getter):
-                    config = await self._resolve_maybe_awaitable(
-                        config_getter(session_id)
-                    )
-                    if callable(getattr(config, "get", None)):
-                        settings = config.get("provider_settings", {})
-                        if isinstance(settings, dict):
-                            provider_settings = settings
-                resolved = await self._resolve_maybe_awaitable(
-                    resolver(
-                        umo=session_id,
-                        conversation_persona_id=conversation_persona_id,
-                        platform_name=session_id.split(":", 1)[0],
-                        provider_settings=provider_settings,
-                    )
+                wants_conv_persona = (
+                    accepts_var_kw or "conversation_persona_id" in (sig_params or {})
                 )
+                wants_provider_settings = (
+                    accepts_var_kw or "provider_settings" in (sig_params or {})
+                )
+
+                conversation_persona_id: str | None = None
+                if wants_conv_persona:
+                    try:
+                        conversation_manager = getattr(ctx, "conversation_manager", None)
+                        current_getter = getattr(
+                            conversation_manager, "get_curr_conversation_id", None
+                        )
+                        conversation_getter = getattr(
+                            conversation_manager, "get_conversation", None
+                        )
+                        if callable(current_getter) and callable(conversation_getter):
+                            conversation_id = await self._resolve_maybe_awaitable(
+                                current_getter(session_id)
+                            )
+                            if conversation_id:
+                                conversation = await self._resolve_maybe_awaitable(
+                                    conversation_getter(session_id, conversation_id)
+                                )
+                                if isinstance(conversation, dict):
+                                    raw_persona_id = conversation.get("persona_id")
+                                else:
+                                    raw_persona_id = getattr(
+                                        conversation, "persona_id", None
+                                    )
+                                if raw_persona_id is not None:
+                                    conversation_persona_id = str(raw_persona_id)
+                    except Exception as exc:
+                        logger.debug(
+                            "[GameCompanion] 读取当前会话人格选择失败: %s", exc
+                        )
+
+                provider_settings: dict[str, Any] | None = None
+                if wants_provider_settings:
+                    config_manager = getattr(manager, "acm", None) or getattr(
+                        self.context, "astrbot_config_mgr", None
+                    )
+                    config_getter = getattr(config_manager, "get_conf", None)
+                    if callable(config_getter):
+                        config = await self._resolve_maybe_awaitable(
+                            config_getter(session_id)
+                        )
+                        if callable(getattr(config, "get", None)):
+                            settings = config.get("provider_settings", {})
+                            if isinstance(settings, dict):
+                                provider_settings = settings
+
+                call_kwargs: dict[str, Any] = {
+                    "umo": session_id,
+                    "platform_name": session_id.split(":", 1)[0],
+                }
+                if wants_conv_persona:
+                    call_kwargs["conversation_persona_id"] = conversation_persona_id
+                if wants_provider_settings:
+                    call_kwargs["provider_settings"] = provider_settings
+
+                try:
+                    resolved = await self._resolve_maybe_awaitable(
+                        resolver(**call_kwargs)
+                    )
+                except TypeError:
+                    # Fallback for AstrBot >=4.30 strict signature when wrapped/decorated
+                    if len(call_kwargs) > 2:
+                        resolved = await self._resolve_maybe_awaitable(
+                            resolver(
+                                umo=session_id,
+                                platform_name=session_id.split(":", 1)[0],
+                            )
+                        )
+                    else:
+                        raise
+
                 if isinstance(resolved, (tuple, list)):
                     resolved_id = str(resolved[0] or "") if len(resolved) > 0 else ""
                     persona = resolved[1] if len(resolved) > 1 else None
@@ -10200,15 +10308,18 @@ class GameCompanionPlugin(Star):
         query = ""
         limit = 200
         try:
-            args = request.args
-            scope = str(args.get("scope", "") or "")
-            game_type = str(args.get("game_type", "") or "")
-            session_id = str(args.get("session_id", "") or "")
-            query = str(args.get("q", "") or "")
-            raw_limit = args.get("limit", "")
-            if raw_limit:
-                limit = max(1, min(int(raw_limit), 400))
-        except (RuntimeError, TypeError, ValueError):
+            args = getattr(request, "query", None)
+            if args is None:
+                args = getattr(request, "args", None)
+            if args is not None and callable(getattr(args, "get", None)):
+                scope = str(args.get("scope", "") or "")
+                game_type = str(args.get("game_type", "") or "")
+                session_id = str(args.get("session_id", "") or "")
+                query = str(args.get("q", "") or "")
+                raw_limit = args.get("limit", "")
+                if raw_limit:
+                    limit = max(1, min(int(raw_limit), 400))
+        except (AttributeError, RuntimeError, TypeError, ValueError):
             pass
         return {
             "status": "ok",

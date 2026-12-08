@@ -901,3 +901,44 @@ def test_admin_extension_page_wires_memories_panel_safely() -> None:
     assert "dialog.memory-detail-dialog" in css
     mem_css = css[css.index("Match Recap Memories Overview") :]
     assert "backdrop-filter" not in mem_css
+
+
+@pytest.mark.asyncio
+async def test_page_memories_reads_real_astrbot_plugin_request_query() -> None:
+    from types import SimpleNamespace
+
+    from astrbot.api.web import PluginRequest, bind_request_context
+    from starlette.datastructures import Headers, QueryParams
+
+    raw_req = SimpleNamespace(
+        method="GET",
+        url=SimpleNamespace(path="/api/v1/plugins/extensions/astrbot_plugin_game_companion/page/memories"),
+        headers=Headers({}),
+        cookies={},
+        client=SimpleNamespace(host="127.0.0.1"),
+        query_params=QueryParams(
+            [("scope", "private"), ("game_type", "gomoku"), ("q", "天元"), ("limit", "5")]
+        ),
+    )
+    plugin_req = PluginRequest(raw_req, plugin_name="astrbot_plugin_game_companion", username="admin")
+    assert not hasattr(plugin_req, "args")
+
+    captured: dict[str, object] = {}
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+
+    def fake_snapshot(**kwargs):
+        captured.update(kwargs)
+        return {"records": [], "summary": {}}
+
+    plugin._memories_snapshot = fake_snapshot  # type: ignore[method-assign]
+    with bind_request_context(plugin_req):
+        resp = await plugin.page_memories()
+
+    assert resp["status"] == "ok"
+    assert captured == {
+        "scope": "private",
+        "game_type": "gomoku",
+        "session_id": "",
+        "query": "天元",
+        "limit": 5,
+    }
