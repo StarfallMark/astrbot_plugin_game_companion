@@ -578,6 +578,9 @@ class GameRoomServer:
             from_column=int(payload.get("from_column", -1)),
             to_row=int(payload.get("to_row", -1)),
             to_column=int(payload.get("to_column", -1)),
+            interaction=str(payload.get("interaction") or "click"),
+            pair_row=int(payload.get("pair_row", -1)),
+            pair_column=int(payload.get("pair_column", -1)),
         )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
 
@@ -2252,6 +2255,11 @@ class GameRoomServer:
         snapshot["lite_ui_default"] = self._lite_ui_default()
         snapshot["guest_bots_enabled"] = bool(
             getattr(self.manager, "guest_bots_enabled", True)
+        )
+        snapshot["gomoku_playful_drag"] = (
+            bool(getattr(self.manager, "gomoku_allow_playful_drag", False))
+            and not room.multiplayer.enabled
+            and not any(v.is_bot_guest for v in room.visitors.values())
         )
         return snapshot
 

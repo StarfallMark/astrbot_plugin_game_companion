@@ -78,6 +78,61 @@ class GomokuGame:
             return
         self.turn = WHITE if color == BLACK else BLACK
 
+    def assist_bot_move(self, row: int, column: int) -> None:
+        """Place one legal stone for the Bot on the Bot's turn (opt-in playful drag)."""
+        if self.finished:
+            raise ValueError("对局已经结束")
+        if self.turn != self.bot_color:
+            raise ValueError("只有在轮到 Bot 时才能协助落子")
+        self.place(row, column, self.bot_color)
+
+    def place_pair_atomic(
+        self,
+        first_row: int,
+        first_column: int,
+        second_row: int,
+        second_column: int,
+    ) -> bool:
+        """Atomically place ``(human, bot)`` stones on the human's turn.
+
+        Validates both coordinates upfront so an invalid second coordinate never
+        leaves the first stone half-committed on ``board`` or ``history``.
+
+        Returns:
+            ``True`` when both stones were placed, or ``False`` if the first
+            stone already won or filled the board.
+        """
+        if self.finished:
+            raise ValueError("对局已经结束")
+        if self.turn != self.human_color:
+            raise ValueError("现在还没有轮到玩家回合")
+        for r, c in ((first_row, first_column), (second_row, second_column)):
+            if not (0 <= r < BOARD_SIZE and 0 <= c < BOARD_SIZE):
+                raise ValueError("落子位置超出棋盘")
+            if self.board[r][c] != EMPTY:
+                raise ValueError("这个位置已经有棋子")
+        if (first_row, first_column) == (second_row, second_column):
+            raise ValueError("这两枚棋子不能落在同一个位置")
+
+        prev_history_len = len(self.history)
+        prev_turn = self.turn
+        prev_winner = self.winner
+        prev_draw = self.draw
+        try:
+            self.place(first_row, first_column, self.human_color)
+            if self.finished:
+                return False
+            self.place(second_row, second_column, self.bot_color)
+            return True
+        except Exception:
+            self.board[first_row][first_column] = EMPTY
+            self.board[second_row][second_column] = EMPTY
+            del self.history[prev_history_len:]
+            self.turn = prev_turn
+            self.winner = prev_winner
+            self.draw = prev_draw
+            raise
+
     def choose_bot_move(
         self, *, seed: int | None = None, time_limit: float = 0.45
     ) -> tuple[int, int]:

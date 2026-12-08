@@ -174,8 +174,20 @@
   let busy = false;
   let chatBusy = false;
   let pendingMove = null;
+  let pendingGomokuMoves = [];
+  let gomokuDrag = null;
+  let gomokuDragCommitTimer = 0;
+  let gomokuDropAnimations = [];
+  let lastTurnSignature = "";
+  let boardLongPressTimer = 0;
+  let suppressNextBoardClick = false;
+  let xiangqiDragStart = null;
   let activeRoomView = "game";
   let lastSeenMessageId = 0;
+  let lastRenderedMessageId = 0;
+  let lastBoardSignature = "";
+  let lastSoupEntrySignature = "";
+  let lastBlackjackEventSignature = "";
   let renderedDiceSequence = 0;
   let diceRollParity = 0;
   let diceHopParity = 0;
@@ -485,6 +497,7 @@
     fxParticles = [];
     if (fxContext && fxCanvas) fxContext.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
     gomokuRipple = null;
+    gomokuDropAnimations = [];
     xiangqiSlide = null;
     xiangqiCaptureFx = null;
     tttMarkAnim = null;
@@ -498,6 +511,16 @@
     v15GamesA?.stopAllEffects?.();
     v15GamesB?.stopAllEffects?.();
     v15GamesC?.stopAllEffects?.();
+  }
+
+  function pulse(element, className, duration = 520) {
+    if (!element || isLiteEffects()) return;
+    window.clearTimeout(Number(element.dataset.pulseTimer || 0));
+    element.classList.remove(className);
+    void element.offsetWidth;
+    element.classList.add(className);
+    const timer = window.setTimeout(() => element.classList.remove(className), duration);
+    element.dataset.pulseTimer = String(timer);
   }
 
   function triggerStageEnter(element) {
@@ -819,6 +842,18 @@
   function onGameTypeChanged() {
     selectedPiece = null;
     pendingMove = null;
+    pendingGomokuMoves = [];
+    window.clearTimeout(gomokuDragCommitTimer);
+    gomokuDragCommitTimer = 0;
+    cancelGomokuDrag();
+    cancelBoardLongPress();
+    xiangqiDragStart = null;
+    suppressNextBoardClick = false;
+    lastBoardSignature = "";
+    lastSoupEntrySignature = "";
+    lastBlackjackEventSignature = "";
+    lastTurnSignature = "";
+    gomokuDropAnimations = [];
     boardHover = null;
     prevBoardSnapshot = Array.isArray(room?.game?.board)
       ? room.game.board.map((row) => (Array.isArray(row) ? row.slice() : row))
@@ -1905,6 +1940,10 @@
         if (now - gomokuRipple.start < gomokuRipple.duration) active = true;
         else gomokuRipple = null;
       }
+      if (gomokuDropAnimations.length) {
+        gomokuDropAnimations = gomokuDropAnimations.filter((item) => now - item.startedAt < 430);
+        if (gomokuDropAnimations.length) active = true;
+      }
       if (xiangqiSlide) {
         if (now - xiangqiSlide.start < xiangqiSlide.duration) active = true;
         else xiangqiSlide = null;
@@ -1963,6 +2002,7 @@
     window.localStorage.setItem(storageKey, visitorToken);
     setRoom(data.room);
     lastSeenMessageId = latestMessageId(room);
+    lastRenderedMessageId = lastSeenMessageId;
     syncGameUi();
     render();
   }
@@ -2518,6 +2558,7 @@
 
     boardColumn.hidden = !isBoardGame;
     boardStage.hidden = !isBoardGame;
+    syncGomokuTray();
     soupStage.hidden = !turtleSoup;
     diceStage.hidden = !pigDice;
     blackjackStage.hidden = !blackjack;
@@ -2923,7 +2964,9 @@
     v4Features?.syncMatchCardTrigger();
     v4Features?.checkNewBadges(room);
     renderBoardHud();
+    syncGomokuTray();
     drawBoard();
+    animateBoardChange();
     renderTurn();
   }
 
@@ -3307,18 +3350,22 @@
 
     const list = document.getElementById("messages");
     const wasNearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 64;
+    const previousRenderedMessageId = lastRenderedMessageId;
     list.replaceChildren();
     if (!messages.length) {
       const empty = document.createElement("span");
       empty.className = "empty-message";
       empty.textContent = `房间对话会显示在这里，随时可以和 ${bName} 聊聊局势。`;
       list.appendChild(empty);
+      lastRenderedMessageId = 0;
       return;
     }
     messages.forEach((message) => {
       const role = message.role || "system";
       const item = document.createElement("article");
-      item.className = `message ${role} ${message.message_type || "chat"}`;
+      const messageId = Number(message.id || 0);
+      const isNew = messageId > previousRenderedMessageId;
+      item.className = `message ${role} ${message.message_type || "chat"}${isNew ? " is-new" : ""}`;
       if (role !== "system") {
         const meta = document.createElement("span");
         meta.className = "message-meta";
@@ -3356,6 +3403,7 @@
       list.appendChild(item);
     });
     if (wasNearBottom || activeRoomView === "chat") list.scrollTop = list.scrollHeight;
+    lastRenderedMessageId = latestMessageId(room);
     if (activeRoomView === "chat") lastSeenMessageId = latestMessageId(room);
   }
 
@@ -3459,15 +3507,20 @@
       const history = document.getElementById("soupHistory");
       history.replaceChildren();
       if (!entries.length) {
+        lastSoupEntrySignature = "";
         const empty = document.createElement("span");
         empty.className = "soup-empty";
         empty.textContent = game?.preparing ? "题目生成并校验后会显示在这里" : "还没有公开问答，快在右侧发起第一个问题吧。";
         history.appendChild(empty);
       } else {
-        entries.forEach((entry) => {
+        const latestIndex = entries.length - 1;
+        const latestEntry = entries[latestIndex] || {};
+        const latestSignature = `${latestEntry.kind || ""}|${latestEntry.prompt || ""}|${latestEntry.response || ""}|${Boolean(latestEntry.pending)}`;
+        const latestChanged = Boolean(lastSoupEntrySignature && latestSignature && latestSignature !== lastSoupEntrySignature);
+        entries.forEach((entry, index) => {
           const verdictMeta = soupVerdictMeta(entry);
           const item = document.createElement("article");
-          item.className = `soup-entry ${entry.kind || "question"} verdict-${verdictMeta.cls} ${entry.pending ? "pending" : ""}`;
+          item.className = `soup-entry ${entry.kind || "question"} verdict-${verdictMeta.cls} ${entry.pending ? "pending" : ""}${latestChanged && index === latestIndex ? " is-latest" : ""}`;
 
           const prompt = document.createElement("p");
           prompt.className = "prompt";
@@ -3503,6 +3556,7 @@
           item.append(prompt, responseRow);
           history.appendChild(item);
         });
+        lastSoupEntrySignature = latestSignature;
         history.scrollTop = history.scrollHeight;
       }
     }
@@ -3718,6 +3772,7 @@
     dicePlaybackStep = ev;
     renderedDiceSequence = Math.max(renderedDiceSequence, Number(ev.sequence || 0));
     triggerPigDiceStepFx(ev);
+    pulse(document.querySelector(".dice-table"), "dice-action", 500);
     renderPigDice();
     renderTurn();
 
@@ -3855,6 +3910,15 @@
         cube.setAttribute("aria-label", showVal ? `骰子点数 ${showVal}` : "尚未掷骰");
       }
       renderFlatDieFace(showVal, Boolean(cube?.classList.contains("is-bust")));
+    }
+
+    const diceStageEl = document.getElementById("diceStage");
+    if (diceStageEl) {
+      diceStageEl.classList.toggle("is-finished", displayFinished);
+      diceStageEl.classList.toggle(
+        "is-bust",
+        step ? step.action === "bust" : Number(game?.last_roll || 0) === 1,
+      );
     }
 
     const actorPill = document.getElementById("diceActorPill");
@@ -4067,7 +4131,9 @@
       const slot = existing[index];
       if (!slot) {
         SoundFX.card();
-        dealerCards.appendChild(blackjackCardNode(item.card, item.hidden, true));
+        const dealt = blackjackCardNode(item.card, item.hidden, true);
+        dealt.classList.add("is-new-card");
+        dealerCards.appendChild(dealt);
         return;
       }
       const nextKey = item.hidden ? "HIDDEN" : `${item.card.rank}${item.card.suit}`;
@@ -4102,6 +4168,11 @@
   function renderBlackjack() {
     if (room?.game_type !== "blackjack") return;
     const game = room.game || {};
+    const historyEntries = Array.isArray(game.history) ? game.history : [];
+    const latestHistory = historyEntries[historyEntries.length - 1] || {};
+    const latestEventSignature = `${latestHistory.action || ""}|${latestHistory.number || ""}|${latestHistory.card?.rank || ""}|${latestHistory.dealer_total || ""}|${latestHistory.value || ""}`;
+    const latestEventChanged = Boolean(lastBlackjackEventSignature && latestEventSignature && latestEventSignature !== lastBlackjackEventSignature);
+    document.getElementById("blackjackStage")?.classList.toggle("is-finished", Boolean(game.finished));
     document.getElementById("blackjackDifficulty").textContent = difficultyLabel(room.difficulty);
     document.getElementById("blackjackHouseRule").textContent = room.difficulty === "hard"
       ? "BLACKJACK 21 · 庄家软 17 补牌"
@@ -4135,6 +4206,8 @@
       isCur: room.is_current_player,
       labels: room.player_labels || [],
       start: game.started_at || 0,
+      finished: Boolean(game.finished),
+      busy: Boolean(busy),
     });
     if (handsKey !== lastBlackjackHandsKey) {
       lastBlackjackHandsKey = handsKey;
@@ -4190,12 +4263,33 @@
               const slot = existingSlots[idx];
               const key = `${card.rank}${card.suit}`;
               if (!slot) {
-                cardsWrap.appendChild(blackjackCardNode(card, false, true));
+                const dealt = blackjackCardNode(card, false, true);
+                dealt.classList.add("is-new-card");
+                cardsWrap.appendChild(dealt);
               } else if (slot.dataset.cardKey !== key) {
                 updateBlackjackCardFront(slot, card);
               }
             });
           }
+        }
+
+        const cardsWrapRef = item.querySelector(".playing-cards");
+        const canDragCard = Boolean(own && current && !busy && !game.finished && room.status === "active");
+        if (cardsWrapRef) {
+          Array.from(cardsWrapRef.children).forEach((slot) => {
+            slot.draggable = canDragCard;
+            if (!slot.dataset.dragBound) {
+              slot.dataset.dragBound = "1";
+              slot.addEventListener("dragstart", (event) => {
+                if (!slot.draggable) {
+                  event.preventDefault();
+                  return;
+                }
+                event.dataTransfer?.setData("text/plain", "hit");
+                event.dataTransfer?.setData("application/x-game-action", "hit");
+              });
+            }
+          });
         }
 
         item.className = `blackjack-hand ${hand.status || "playing"} ${own ? "own" : ""} ${current ? "current" : ""}`;
@@ -4224,21 +4318,23 @@
 
     updateBlackjackCountdown();
 
-    const events = Array.isArray(game.history) ? game.history.slice(-12).reverse() : [];
+    const events = historyEntries.slice(-12).reverse();
     const histKey = JSON.stringify(events);
     if (histKey !== lastBlackjackHistoryKey) {
       lastBlackjackHistoryKey = histKey;
       const history = document.getElementById("blackjackHistory");
       history.replaceChildren();
       if (!events.length) {
+        lastBlackjackEventSignature = "";
         const empty = document.createElement("p");
         empty.className = "blackjack-empty";
         empty.textContent = "发牌后，要牌、停牌和庄家补牌都会记录在这里。";
         history.appendChild(empty);
       } else {
-        events.forEach((entry) => {
+        events.forEach((entry, index) => {
           const item = document.createElement("div");
-          item.className = `blackjack-event ${entry.action || ""}`;
+          const isLatest = latestEventChanged && index === 0;
+          item.className = `blackjack-event ${entry.action || ""}${isLatest ? " is-latest" : ""}`;
           let text;
           if (entry.action === "hit") {
             text = `${entry.number} 号要牌 ${entry.card?.rank || ""}${entry.card?.suit || ""}，当前 ${entry.value} 点`;
@@ -4256,6 +4352,7 @@
           item.textContent = text;
           history.appendChild(item);
         });
+        lastBlackjackEventSignature = latestEventSignature;
       }
     }
 
@@ -4282,6 +4379,10 @@
     const deadline = Number(room.turn_deadline || 0);
     const timeout = Number(room.turn_timeout_seconds || 60);
     const remaining = deadline ? Math.max(0, Math.ceil(deadline - currentServerSeconds())) : 0;
+    turn.classList.toggle(
+      "is-your-turn",
+      Boolean(room.is_current_player && !game.finished && room.status === "active" && game.phase === "player_turns"),
+    );
 
     if (game.finished) {
       turn.textContent = "本局已经结算，可在右侧申请再来一局";
@@ -4382,6 +4483,7 @@
     const remaining = Math.ceil(remainingExact);
 
     if (!room.game) {
+      drawStage?.classList.remove("is-urgent", "is-finished");
       timer.textContent = "等待开始";
       pill.className = "draw-timer-pill";
       bar.className = "draw-timer-fill";
@@ -4389,6 +4491,8 @@
       return;
     }
     if (game.finished) {
+      drawStage?.classList.remove("is-urgent");
+      drawStage?.classList.add("is-finished");
       timer.textContent = game.solved ? "已猜中" : game.timed_out ? "已超时" : "本轮结束";
       pill.className = "draw-timer-pill";
       bar.className = "draw-timer-fill";
@@ -4396,6 +4500,11 @@
       return;
     }
 
+    drawStage?.classList.toggle(
+      "is-urgent",
+      Boolean(room.status === "active" && remaining > 0 && remaining <= 10),
+    );
+    drawStage?.classList.remove("is-finished");
     timer.textContent = `${remaining} 秒`;
     const pct = Math.max(0, Math.min(100, (remainingExact / totalDuration) * 100));
     const urgent = remaining <= 15;
@@ -4676,6 +4785,11 @@
     const panel = document.getElementById("turnPanel");
     const stone = document.getElementById("turnStone");
     const label = document.getElementById("turnLabel");
+    const turnSignature = `${room?.game_type || ""}|${room?.game?.turn ?? ""}|${room?.current_player_number ?? ""}|${room?.status || ""}`;
+    if (lastTurnSignature && turnSignature !== lastTurnSignature) {
+      pulse(panel, "turn-swapped", 560);
+    }
+    lastTurnSignature = turnSignature;
     stone.className = "turn-stone";
     stone.textContent = "";
     panel.classList.remove("is-human-turn", "is-thinking");
@@ -5985,12 +6099,15 @@
     const replay = v4Features?.getReplayOverride?.();
     const cells = replay ? replay.board : (room?.game?.board || []);
 
-    // Hover ghost stone preview
-    const canHover = !replay && !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
+    // Hover ghost stone preview (or active tray-drag snapped ghost — zero DOM .style.*)
+    const dragHover = !replay && gomokuDrag?.hoverPoint && gomokuPointIsValid(gomokuDrag.hoverPoint)
+      ? gomokuDrag.hoverPoint
+      : null;
+    const canHover = !replay && !dragHover && !pendingMove && room?.status === "active" && room.game?.turn === room.game?.human_color && room.is_player;
     if (canHover && boardHover?.kind === "gomoku" && !cells?.[boardHover.row]?.[boardHover.col]) {
       const hx = margin + boardHover.col * gap;
       const hy = margin + boardHover.row * gap;
-      drawGomokuStone(boardHover.row, boardHover.col, room.game.human_color, margin, gap, 0.45);
+      drawGomokuStone(boardHover.row, boardHover.col, room.game.human_color, margin, gap, 0.45, 1);
       context.save();
       context.beginPath();
       context.arc(hx, hy, gap * 0.46, 0, Math.PI * 2);
@@ -6000,12 +6117,48 @@
       context.restore();
     }
 
-    // Render all placed stones
+    // Render all placed stones (with cubic ease-out drop scale/opacity animation)
     cells.forEach((row, rowIndex) => row.forEach((color, columnIndex) => {
-      if (color) drawGomokuStone(rowIndex, columnIndex, color, margin, gap, 1);
+      if (color) {
+        const drop = !replay
+          ? gomokuDropAnimations.find((item) => item.row === rowIndex && item.column === columnIndex)
+          : null;
+        if (drop && !isLiteEffects()) {
+          const progress = Math.max(0, Math.min(1, (now - drop.startedAt) / 430));
+          const eased = 1 - ((1 - progress) ** 3);
+          drawGomokuStone(rowIndex, columnIndex, color, margin, gap, 0.35 + eased * 0.65, 0.72 + eased * 0.28);
+        } else {
+          drawGomokuStone(rowIndex, columnIndex, color, margin, gap, 1, 1);
+        }
+      }
     }));
-    if (!replay && pendingMove?.kind === "gomoku" && !room?.game?.board?.[pendingMove.row]?.[pendingMove.column]) {
-      drawGomokuStone(pendingMove.row, pendingMove.column, pendingMove.color, margin, gap, 0.92);
+
+    const previewMoves = !replay
+      ? (pendingMove?.kind === "gomoku" ? [...pendingGomokuMoves, pendingMove] : pendingGomokuMoves)
+      : [];
+    previewMoves.forEach((move) => {
+      if (!room?.game?.board?.[move.row]?.[move.column]) {
+        drawGomokuStone(move.row, move.column, move.color, margin, gap, 0.92, 1);
+      }
+    });
+
+    if (dragHover) {
+      const occupied = Boolean(
+        cells?.[dragHover.row]?.[dragHover.column]
+        || previewMoves.some((m) => m.row === dragHover.row && m.column === dragHover.column),
+      );
+      const dx = margin + dragHover.column * gap;
+      const dy = margin + dragHover.row * gap;
+      if (!occupied) {
+        drawGomokuStone(dragHover.row, dragHover.column, gomokuDrag.color, margin, gap, 0.68, 1.08);
+      }
+      context.save();
+      context.beginPath();
+      context.arc(dx, dy, gap * 0.5, 0, Math.PI * 2);
+      context.strokeStyle = occupied ? "rgba(240, 106, 96, 0.92)" : "rgba(34, 197, 139, 0.95)";
+      context.lineWidth = 2.6;
+      context.stroke();
+      context.restore();
     }
 
     // Placement ripple wave
@@ -6025,8 +6178,8 @@
     // Glowing last-move jewel marker
     const lastMove = replay
       ? replay.lastMove
-      : pendingMove?.kind === "gomoku"
-      ? [pendingMove.row, pendingMove.column]
+      : previewMoves.length
+      ? [previewMoves[previewMoves.length - 1].row, previewMoves[previewMoves.length - 1].column]
       : room?.game?.last_move;
     if (Array.isArray(lastMove)) {
       const lx = margin + lastMove[1] * gap;
@@ -6072,10 +6225,10 @@
     }
   }
 
-  function drawGomokuStone(row, column, color, margin, gap, alpha = 1) {
+  function drawGomokuStone(row, column, color, margin, gap, alpha = 1, scale = 1) {
     const x = margin + column * gap;
     const y = margin + row * gap;
-    const radius = gap * 0.43;
+    const radius = gap * 0.43 * scale;
 
     context.save();
     context.globalAlpha = alpha;
@@ -6117,6 +6270,18 @@
     context.fill();
 
     context.restore();
+  }
+
+  function animateGomokuDrops(moves) {
+    if (isLiteEffects()) {
+      gomokuDropAnimations = [];
+      return;
+    }
+    const now = performance.now();
+    gomokuDropAnimations = (Array.isArray(moves) ? moves : [])
+      .filter((move) => move && gomokuPointIsValid(move))
+      .map((move) => ({ row: move.row, column: move.column, startedAt: now }));
+    if (gomokuDropAnimations.length) startBoardAnimation();
   }
 
   /* ========================================================================
@@ -6659,7 +6824,12 @@
   }
 
   async function moveAt(event) {
+    if (suppressNextBoardClick) {
+      suppressNextBoardClick = false;
+      return;
+    }
     if (busy || !room?.is_player || room.status !== "active" || !room.game) return;
+    if (room.game_type === "gomoku" && (pendingGomokuMoves.length || gomokuDragCommitTimer)) return;
     if ([
       "pig_dice", "turtle_soup", "draw_guess", "blackjack",
       "liars_dice", "battleship", "mastermind", "twenty_questions",
@@ -6762,17 +6932,291 @@
     }
   }
 
+  function canUsePlayfulGomokuDrag() {
+    const guestSeated = Array.isArray(room?.guest_bots) && room.guest_bots.length > 0;
+    return Boolean(room?.gomoku_playful_drag && !room?.multiplayer_enabled && !guestSeated);
+  }
+
+  function syncGomokuTray() {
+    const tray = document.getElementById("gomokuTray");
+    if (!tray) return;
+    const isGomoku = room?.game_type === "gomoku";
+    tray.hidden = !isGomoku;
+    if (!isGomoku) {
+      tray.classList.remove("is-playful");
+      return;
+    }
+    const game = room.game;
+    const playful = canUsePlayfulGomokuDrag();
+    tray.classList.toggle("is-playful", playful);
+    const humanPiece = document.getElementById("gomokuHumanPiece");
+    const botPiece = document.getElementById("gomokuBotPiece");
+    const hint = document.getElementById("gomokuTrayHint");
+    const humanColor = Number(game?.human_color || 1);
+    const botColor = Number(game?.bot_color || 2);
+    const activePlay = Boolean(room.is_player && room.status === "active" && game && !game.finished && !busy);
+
+    if (humanPiece) {
+      humanPiece.classList.toggle("black", humanColor === 1);
+      humanPiece.classList.toggle("white", humanColor !== 1);
+      const labelEl = humanPiece.querySelector("span:last-child");
+      if (labelEl) labelEl.textContent = `玩家棋子（${humanColor === 1 ? "黑" : "白"}）`;
+      humanPiece.disabled = !activePlay || game.turn !== humanColor;
+    }
+    if (botPiece) {
+      botPiece.hidden = !playful;
+      botPiece.classList.toggle("black", botColor === 1);
+      botPiece.classList.toggle("white", botColor !== 1);
+      const labelEl = botPiece.querySelector("span:last-child");
+      if (labelEl) labelEl.textContent = `Bot 棋子（${botColor === 1 ? "黑" : "白"}）`;
+      botPiece.disabled = !activePlay;
+    }
+    if (hint) {
+      if (!room.is_player) {
+        hint.textContent = "入座成为玩家后可拖拽或点击落子";
+      } else if (game?.finished || room.status === "finished") {
+        hint.textContent = "本局已结束，可使用下方复盘或再来一局";
+      } else if (playful && pendingGomokuMoves.length === 1) {
+        hint.textContent = "已放己方棋子，可立即补拖 Bot 棋子完成双落";
+      } else if (playful) {
+        hint.textContent = "趣味拖拽已开启：支持快拖己子 + Bot 子双落，Bot 回合可拖子或长按代下";
+      } else {
+        hint.textContent = "支持拖拽己方棋子或直接点击交叉点落子";
+      }
+    }
+  }
+
+  function animateBoardChange() {
+    if (!boardStage || !room?.game || isLiteEffects()) return;
+    if (!["gomoku", "xiangqi", "tictactoe", "othello", "connect4"].includes(room.game_type)) return;
+    const move = room.game.last_move;
+    const moveKey = Array.isArray(move) ? move.join(",") : String(move ?? "");
+    const signature = `${room.game_type}:${room.game.move_count ?? ""}:${moveKey}:${room.status}`;
+    if (!lastBoardSignature) {
+      lastBoardSignature = signature;
+      return;
+    }
+    if (signature === lastBoardSignature) return;
+    lastBoardSignature = signature;
+    pulse(boardStage, "board-updated", 480);
+  }
+
+  function gomokuPointFromClient(clientX, clientY) {
+    const rect = board.getBoundingClientRect();
+    if (!rect.width || !rect.height) return { row: -1, column: -1 };
+    const size = logicalBoardWidth();
+    const scale = size / rect.width;
+    const x = (clientX - rect.left) * scale;
+    const y = (clientY - rect.top) * scale;
+    const margin = 48;
+    const gap = (size - margin * 2) / 14;
+    return {
+      row: Math.round((y - margin) / gap),
+      column: Math.round((x - margin) / gap),
+    };
+  }
+
+  function gomokuPointIsValid(point) {
+    return Boolean(point && point.row >= 0 && point.row <= 14 && point.column >= 0 && point.column <= 14);
+  }
+
+  function gomokuColorForToken(token) {
+    return token === "bot" ? Number(room?.game?.bot_color || 2) : Number(room?.game?.human_color || 1);
+  }
+
+  function queueGomokuDrag(point, token) {
+    const color = gomokuColorForToken(token);
+    if (!gomokuPointIsValid(point) || room?.game?.board?.[point.row]?.[point.column]) {
+      showToast("把棋子放在空的交叉点上");
+      return;
+    }
+    if (pendingGomokuMoves.some((move) => move.row === point.row && move.column === point.column)) {
+      showToast("这两枚棋子不能落在同一个位置");
+      return;
+    }
+    const playful = canUsePlayfulGomokuDrag();
+    const isBotTurn = room?.game?.turn === room?.game?.bot_color;
+    if (token === "bot" && !playful) {
+      showToast("当前房间未开启五子棋趣味双落 / 代下");
+      return;
+    }
+    if (isBotTurn) {
+      if (!playful || token !== "bot") {
+        showToast("当前轮到对方思考，请稍候");
+        return;
+      }
+      pendingGomokuMoves = [{ ...point, color, token: "bot" }];
+      SoundFX.wood();
+      submitGomokuDrag();
+      return;
+    }
+    if (pendingGomokuMoves.length === 0 && token === "bot") {
+      showToast("双落请先拖己方棋子，再补拖 Bot 棋子");
+      return;
+    }
+    if (pendingGomokuMoves.length === 1 && token !== "bot") {
+      showToast("第二枚请拖 Bot 棋子完成双落");
+      return;
+    }
+    pendingGomokuMoves.push({ ...point, color, token });
+    SoundFX.wood();
+    render();
+    window.clearTimeout(gomokuDragCommitTimer);
+    gomokuDragCommitTimer = 0;
+    if (!playful || pendingGomokuMoves.length >= 2) {
+      submitGomokuDrag();
+    } else {
+      gomokuDragCommitTimer = window.setTimeout(() => {
+        gomokuDragCommitTimer = 0;
+        submitGomokuDrag();
+      }, 360);
+    }
+  }
+
+  async function submitGomokuDrag() {
+    if (busy || !pendingGomokuMoves.length || !room?.game) return;
+    const moves = pendingGomokuMoves.slice(0, 2);
+    pendingGomokuMoves = moves;
+    busy = true;
+    boardHover = null;
+    render();
+    const first = moves[0];
+    const second = moves[1];
+    const playful = canUsePlayfulGomokuDrag();
+    const interaction = playful && room.game.turn === room.game.bot_color
+      ? "drag_assist"
+      : (playful && second && first.token === "human" && second.token === "bot" ? "drag_pair" : "drag");
+    const payload = {
+      visitor_token: visitorToken,
+      row: first.row,
+      column: first.column,
+      interaction,
+    };
+    if (interaction === "drag_pair" && second) {
+      payload.pair_row = second.row;
+      payload.pair_column = second.column;
+    }
+    try {
+      const data = await request("POST", "move", payload);
+      pendingGomokuMoves = [];
+      setRoom(data.room);
+      render();
+      const settledMoves = [first];
+      if (interaction === "drag_pair" && second) {
+        settledMoves.push(second);
+      } else {
+        const lastMove = data.room?.game?.last_move;
+        if (Array.isArray(lastMove) && (lastMove[0] !== first.row || lastMove[1] !== first.column)) {
+          settledMoves.push({ row: lastMove[0], column: lastMove[1] });
+        }
+      }
+      animateGomokuDrops(settledMoves);
+    } catch (error) {
+      pendingGomokuMoves = [];
+      try { await loadState(); } catch (_syncError) { /* polling will retry */ }
+      showToast(error?.message || "这枚棋子暂时放不上去");
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  function beginGomokuDrag(event) {
+    if (
+      busy
+      || room?.game_type !== "gomoku"
+      || !room?.is_player
+      || room.status !== "active"
+      || !room.game
+      || room.game.finished
+    ) return;
+    const button = event.currentTarget;
+    if (button?.disabled) return;
+    const colorToken = button?.dataset?.pieceColor === "bot" ? "bot" : "human";
+    if (colorToken === "bot" && !canUsePlayfulGomokuDrag()) return;
+    if (colorToken === "human" && room.game.turn !== room.game.human_color) {
+      showToast("当前轮到对方思考，请稍候");
+      return;
+    }
+    if (
+      colorToken === "bot"
+      && room.game.turn === room.game.human_color
+      && !(pendingGomokuMoves.length === 1 && pendingGomokuMoves[0].token === "human")
+    ) {
+      showToast("双落请先拖己方棋子，再补拖 Bot 棋子");
+      return;
+    }
+    event.preventDefault();
+    cancelGomokuDrag();
+    gomokuDrag = {
+      pointerId: event.pointerId,
+      token: colorToken,
+      color: gomokuColorForToken(colorToken),
+      button,
+      hoverPoint: null,
+    };
+    button.classList.add("is-dragging");
+    boardStage?.classList.add("is-gomoku-dragging");
+    updateGomokuDrag(event);
+    window.addEventListener("pointermove", updateGomokuDrag, { passive: false });
+    window.addEventListener("pointerup", finishGomokuDrag);
+    window.addEventListener("pointercancel", cancelGomokuDrag);
+  }
+
+  function updateGomokuDrag(event) {
+    if (!gomokuDrag) return;
+    if (event.pointerId !== undefined && gomokuDrag.pointerId !== undefined && event.pointerId !== gomokuDrag.pointerId) {
+      return;
+    }
+    event.preventDefault?.();
+    const point = gomokuPointFromClient(event.clientX, event.clientY);
+    const nextHover = gomokuPointIsValid(point) ? point : null;
+    const prevHover = gomokuDrag.hoverPoint;
+    if (prevHover?.row !== nextHover?.row || prevHover?.column !== nextHover?.column) {
+      gomokuDrag.hoverPoint = nextHover;
+      drawBoard();
+    }
+  }
+
+  function clearGomokuDragListeners() {
+    window.removeEventListener("pointermove", updateGomokuDrag);
+    window.removeEventListener("pointerup", finishGomokuDrag);
+    window.removeEventListener("pointercancel", cancelGomokuDrag);
+    gomokuDrag?.button?.classList.remove("is-dragging");
+    boardStage?.classList.remove("is-gomoku-dragging");
+  }
+
+  function cancelGomokuDrag(event) {
+    if (!gomokuDrag) return;
+    if (event?.pointerId !== undefined && gomokuDrag.pointerId !== undefined && event.pointerId !== gomokuDrag.pointerId) {
+      return;
+    }
+    clearGomokuDragListeners();
+    gomokuDrag = null;
+    if (room?.game_type === "gomoku") drawBoard();
+  }
+
+  function finishGomokuDrag(event) {
+    if (!gomokuDrag) return;
+    if (event?.pointerId !== undefined && gomokuDrag.pointerId !== undefined && event.pointerId !== gomokuDrag.pointerId) {
+      return;
+    }
+    const drag = gomokuDrag;
+    clearGomokuDragListeners();
+    gomokuDrag = null;
+    const point = gomokuPointFromClient(event.clientX, event.clientY);
+    if (gomokuPointIsValid(point)) {
+      queueGomokuDrag(point, drag.token);
+    } else {
+      drawBoard();
+      showToast("把棋子拖到棋盘交叉点上");
+    }
+  }
+
   async function moveGomoku(event) {
     if (room.game.turn !== room.game.human_color) return;
-    const rect = board.getBoundingClientRect();
-    const scale = logicalBoardWidth() / rect.width;
-    const x = (event.clientX - rect.left) * scale;
-    const y = (event.clientY - rect.top) * scale;
-    const margin = 48;
-    const gap = (logicalBoardWidth() - margin * 2) / 14;
-    const column = Math.round((x - margin) / gap);
-    const row = Math.round((y - margin) / gap);
-    if (row < 0 || row > 14 || column < 0 || column > 14) return;
+    const { row, column } = gomokuPointFromClient(event.clientX, event.clientY);
+    if (!gomokuPointIsValid({ row, column })) return;
     if (room.game.board?.[row]?.[column]) {
       showToast("这个位置已经有棋子了");
       return;
@@ -6787,6 +7231,12 @@
       pendingMove = null;
       setRoom(data.room);
       render();
+      const settledMoves = [{ row, column }];
+      const botMove = data.room?.game?.last_move;
+      if (Array.isArray(botMove) && (botMove[0] !== row || botMove[1] !== column)) {
+        settledMoves.push({ row: botMove[0], column: botMove[1] });
+      }
+      animateGomokuDrops(settledMoves);
     } catch (error) {
       pendingMove = null;
       try { await loadState(); } catch (_syncError) { /* polling will retry */ }
@@ -6795,6 +7245,84 @@
       busy = false;
       render();
     }
+  }
+
+  function beginBoardLongPress(event) {
+    if (room?.game_type === "xiangqi") {
+      beginXiangqiDrag(event);
+      return;
+    }
+    if (
+      room?.game_type !== "gomoku"
+      || !canUsePlayfulGomokuDrag()
+      || busy
+      || !room?.is_player
+      || room.status !== "active"
+      || !room.game
+      || room.game.finished
+    ) return;
+    const isBotTurn = room.game.turn === room.game.bot_color;
+    const completingPair = room.game.turn === room.game.human_color
+      && pendingGomokuMoves.length === 1
+      && pendingGomokuMoves[0].token === "human";
+    if (!isBotTurn && !completingPair) return;
+    const point = gomokuPointFromClient(event.clientX, event.clientY);
+    if (!gomokuPointIsValid(point) || room.game.board?.[point.row]?.[point.column]) return;
+    window.clearTimeout(boardLongPressTimer);
+    boardLongPressTimer = window.setTimeout(() => {
+      boardLongPressTimer = 0;
+      if (busy || !canUsePlayfulGomokuDrag() || room.game?.board?.[point.row]?.[point.column]) return;
+      suppressNextBoardClick = true;
+      pulse(boardStage, "board-long-press", 520);
+      queueGomokuDrag(point, "bot");
+    }, 520);
+  }
+
+  function cancelBoardLongPress() {
+    window.clearTimeout(boardLongPressTimer);
+    boardLongPressTimer = 0;
+  }
+
+  function xiangqiPointFromClient(clientX, clientY) {
+    const rect = board.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const width = logicalBoardWidth();
+    const height = logicalBoardHeight();
+    const scaleX = width / rect.width;
+    const scaleY = height / rect.height;
+    const marginX = 54;
+    const marginY = 48;
+    const gapX = (width - marginX * 2) / 8;
+    const gapY = (height - marginY * 2) / 9;
+    const displayColumn = Math.round(((clientX - rect.left) * scaleX - marginX) / gapX);
+    const displayRow = Math.round(((clientY - rect.top) * scaleY - marginY) / gapY);
+    if (displayRow < 0 || displayRow > 9 || displayColumn < 0 || displayColumn > 8) return null;
+    const [row, column] = modelPoint(displayRow, displayColumn);
+    return { row, column, displayRow, displayColumn };
+  }
+
+  function beginXiangqiDrag(event) {
+    if (busy || !room?.is_player || room.status !== "active" || !room.game || room.game.finished) return;
+    if (room.game.turn !== room.game.human_side) return;
+    const point = xiangqiPointFromClient(event.clientX, event.clientY);
+    if (!point) return;
+    const legal = Array.isArray(room.game.legal_moves) ? room.game.legal_moves : [];
+    if (!legal.some((move) => move[0] === point.row && move[1] === point.column)) return;
+    xiangqiDragStart = { x: event.clientX, y: event.clientY, point };
+    selectedPiece = [point.row, point.column];
+    drawBoard();
+  }
+
+  function finishXiangqiDrag(event) {
+    if (!xiangqiDragStart) return;
+    const start = xiangqiDragStart;
+    xiangqiDragStart = null;
+    const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+    if (distance < 8) return;
+    const target = xiangqiPointFromClient(event.clientX, event.clientY);
+    if (!target) return;
+    suppressNextBoardClick = true;
+    moveXiangqi(event);
   }
 
   async function moveXiangqi(event) {
@@ -6951,10 +7479,34 @@
     chatInput.style.height = `${Math.min(chatInput.scrollHeight, 126)}px`;
   });
 
-  document.getElementById("diceRollAction").addEventListener("click", () => diceAction("roll"));
+  const diceRollAction = document.getElementById("diceRollAction");
+  diceRollAction.addEventListener("click", () => diceAction("roll"));
+  diceRollAction.addEventListener("pointerdown", () => diceRollAction.classList.add("is-pressed"));
+  ["pointerup", "pointercancel", "pointerleave"].forEach((name) => {
+    diceRollAction.addEventListener(name, () => diceRollAction.classList.remove("is-pressed"));
+  });
   document.getElementById("diceHoldAction").addEventListener("click", () => diceAction("hold"));
-  document.getElementById("blackjackHitAction").addEventListener("click", () => blackjackAction("hit"));
-  document.getElementById("blackjackStandAction").addEventListener("click", () => blackjackAction("stand"));
+  const blackjackHitAction = document.getElementById("blackjackHitAction");
+  const blackjackStandAction = document.getElementById("blackjackStandAction");
+  blackjackHitAction.addEventListener("click", () => blackjackAction("hit"));
+  blackjackStandAction.addEventListener("click", () => blackjackAction("stand"));
+  [
+    [blackjackHitAction, "hit"],
+    [blackjackStandAction, "stand"],
+  ].forEach(([target, action]) => {
+    target.addEventListener("dragover", (event) => {
+      if (target.disabled) return;
+      event.preventDefault();
+      target.classList.add("drop-ready");
+    });
+    target.addEventListener("dragleave", () => target.classList.remove("drop-ready"));
+    target.addEventListener("drop", (event) => {
+      event.preventDefault();
+      target.classList.remove("drop-ready");
+      if (target.disabled) return;
+      if (event.dataTransfer?.getData("application/x-game-action") === "hit") blackjackAction(action);
+    });
+  });
 
   document.querySelectorAll("[data-swatch]").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -6984,8 +7536,18 @@
   document.getElementById("drawGuessAction").addEventListener("click", guessDrawing);
 
   board.addEventListener("click", moveAt);
+  board.addEventListener("pointerdown", beginBoardLongPress);
+  board.addEventListener("pointerup", cancelBoardLongPress);
+  board.addEventListener("pointerup", finishXiangqiDrag);
+  board.addEventListener("pointercancel", cancelBoardLongPress);
+  board.addEventListener("pointercancel", () => { xiangqiDragStart = null; });
   board.addEventListener("pointermove", handleBoardPointerMove);
+  board.addEventListener("pointerleave", cancelBoardLongPress);
   board.addEventListener("pointerleave", handleBoardPointerLeave);
+  document.querySelectorAll(".tray-piece").forEach((piece) => {
+    piece.addEventListener("pointerdown", beginGomokuDrag);
+    piece.addEventListener("dragstart", (event) => event.preventDefault());
+  });
 
   window.addEventListener("resize", () => {
     if (room) {

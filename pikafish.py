@@ -10,6 +10,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -326,9 +327,19 @@ class PikafishService:
         self.error = ""
         self._lines = asyncio.Queue()
         creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        command = [str(binary)]
+        # On Windows, run POSIX-style Python UCI fixture scripts via active interpreter
+        # while leaving compiled Pikafish engine binaries untouched.
+        if os.name == "nt":
+            try:
+                header = binary.read_bytes()[:128]
+            except OSError:
+                header = b""
+            if header.startswith(b"#!") and b"python" in header.lower():
+                command = [sys.executable, str(binary)]
         try:
             self._process = await asyncio.create_subprocess_exec(
-                str(binary),
+                *command,
                 cwd=str(binary.parent),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,

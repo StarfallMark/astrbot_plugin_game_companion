@@ -191,7 +191,7 @@ def test_metadata_registers_default_management_page() -> None:
         "https://github.com/StarfallMark/astrbot_plugin_game_companion"
     )
     assert metadata["pages"] == [{"name": "游戏管理台", "title": "游戏管理台"}]
-    assert metadata["version"] == "0.16.1"
+    assert metadata["version"] == "0.16.2"
 
 
 def test_frontends_do_not_use_external_cdn_or_inline_scripts() -> None:
@@ -495,3 +495,32 @@ def test_marketplace_compliance_logger_context_injection_and_metadata() -> None:
     assert isinstance(metadata.get("short_desc"), str) and metadata["short_desc"].strip()
     reqs = (ROOT / "requirements.txt").read_text(encoding="utf-8").lower()
     assert "aiohttp" in reqs and "pillow" in reqs and "py7zr" in reqs
+
+
+def test_pr8_and_pr9_frontend_contracts_are_csp_safe() -> None:
+    index_html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    app_js = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+    app_css = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
+    admin_html = (ROOT / "pages" / "游戏管理台" / "index.html").read_text(encoding="utf-8")
+    admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(encoding="utf-8")
+
+    # PR #8 tray, animations, Xiangqi/Blackjack drag & zero .style.left/top ghost
+    assert 'id="gomokuTray"' in index_html
+    assert 'data-piece-color="human"' in index_html
+    assert 'data-piece-color="bot"' in index_html
+    assert "submitGomokuDrag" in app_js
+    assert "gomokuDropAnimations" in app_js
+    assert "beginXiangqiDrag" in app_js
+    assert "drop-ready" in app_js
+    assert "gomokuDrag.ghost" not in app_js
+    assert ".style.left" not in app_js.split("function beginGomokuDrag")[1].split("function moveGomoku")[0]
+    assert ".style.top" not in app_js.split("function beginGomokuDrag")[1].split("function moveGomoku")[0]
+    assert ".message.bot.commentary .message-content" in app_css
+    assert ".piece-tray" in app_css
+
+    # PR #9 admin UI accepts non-numeric platform user IDs & masks them
+    assert 'pattern="[A-Za-z0-9_.@-]{1,64}"' in admin_html
+    assert 'id="assignQq"' in admin_html
+    assign_line = next(line for line in admin_html.splitlines() if 'id="assignQq"' in line)
+    assert 'inputmode="numeric"' not in assign_line
+    assert "function isValidPlatformUserId" in admin_js

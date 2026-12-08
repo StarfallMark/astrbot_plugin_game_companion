@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -802,12 +803,23 @@ BADGE_DEFINITIONS: tuple[BadgeDefinition, ...] = (
 _BADGE_IDS = frozenset(item.id for item in BADGE_DEFINITIONS)
 
 
+_USER_ID_RE = re.compile(r"[A-Za-z0-9_.@\-]{1,64}")
+_USER_ID_ALNUM_RE = re.compile(r"[A-Za-z0-9]")
+_ANONYMOUS_ID_RE = re.compile(r"^(?:anonymous|anon|visitor)(?:$|[-_0-9])", re.IGNORECASE)
+
+
 def normalize_qq(qq: Any) -> str:
-    """Return an ASCII digit QQ string, or empty string for anonymous/invalid inputs."""
+    """Return a validated platform user ID (QQ, WeChat, etc.), or empty string if anonymous/invalid."""
     normalized = str(qq or "").strip()
-    if not normalized or not normalized.isascii() or not normalized.isdigit():
+    if not normalized or not normalized.isascii():
         return ""
-    if len(normalized) > 32:
+    if not _USER_ID_RE.fullmatch(normalized):
+        return ""
+    # Reject pure punctuation such as ".", "..", "---"
+    if not _USER_ID_ALNUM_RE.search(normalized):
+        return ""
+    # Reject anonymous guest placeholder tokens without blocking real handles like "anona123"
+    if _ANONYMOUS_ID_RE.match(normalized):
         return ""
     return normalized
 

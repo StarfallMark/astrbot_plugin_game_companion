@@ -106,7 +106,26 @@ def test_badge_definitions_and_lucide_icons_contract() -> None:
 def test_anonymous_and_invalid_qq_are_strictly_ignored(tmp_path: Path) -> None:
     store = PlayerStatsStore(tmp_path)
 
-    for bad_qq in ("", "   ", None, "anonymous", "visitor-1", "qq10001", "¹²³⁴⁵", "1" * 33):
+    for bad_qq in (
+        "",
+        "   ",
+        None,
+        ".",
+        "..",
+        "---",
+        "__@",
+        "<script>",
+        "user id",
+        "anonymous",
+        "anon",
+        "anon-1",
+        "anon_x",
+        "anon1",
+        "visitor",
+        "visitor-1",
+        "¹²³⁴⁵",
+        "1" * 65,
+    ):
         unlocked = store.record_match(bad_qq, "路人", "gomoku", "win")
         assert unlocked == []
         profile = store.get_profile(bad_qq)
@@ -117,6 +136,96 @@ def test_anonymous_and_invalid_qq_are_strictly_ignored(tmp_path: Path) -> None:
     assert store.player_count == 0
     assert not (tmp_path / "player_stats.json").exists()
     assert "暂未识别" in store.format_qq_summary("")
+
+
+@pytest.mark.asyncio
+async def test_non_numeric_platform_user_ids_are_supported_end_to_end(tmp_path: Path) -> None:
+    from astrbot_plugin_game_companion.main import GameCompanionPlugin
+    from astrbot_plugin_game_companion.room_manager import RoomManager
+    from astrbot_plugin_game_companion.stats_store import normalize_qq
+    from astrbot_plugin_game_companion.trusted_identity import TrustedIdentityStore
+
+    valid_ids = [
+        "10001",
+        "wxid_abc123",
+        "a895665504",
+        "ou_" + "a" * 32,
+        "anona123",
+        "user.name@corp-1",
+    ]
+    for uid in valid_ids:
+        assert normalize_qq(uid) == uid
+
+    # Stats persistence & privacy for non-numeric platform IDs
+    store = PlayerStatsStore(tmp_path / "stats.json")
+    store.record_match("wxid_abc123", "微信好友", "gomoku", "win")
+    store.record_match("a895665504", "企微好友", "tictactoe", "draw")
+    reloaded = PlayerStatsStore(tmp_path / "stats.json")
+    wx_profile = reloaded.get_profile("wxid_abc123")
+    assert wx_profile["bound"] is True
+    assert wx_profile["total_wins"] == 1
+    assert "qq" not in wx_profile
+    assert "wxid_abc123" not in reloaded.format_qq_summary("wxid_abc123")
+
+    # Trusted browser issuance & reload
+    import time
+
+    now_ts = time.time()
+    trusted = TrustedIdentityStore(tmp_path / "trusted.json")
+    raw_token, identity = await trusted.issue("wxid_abc123", "微信好友", now=now_ts)
+    assert identity.qq == "wxid_abc123"
+    trusted_reloaded = TrustedIdentityStore(tmp_path / "trusted.json")
+    assert await trusted_reloaded.resolve(raw_token, now=now_ts + 10.0) is not None
+    with pytest.raises(ValueError, match="无效"):
+        await trusted.issue("anon-1", "匿名")
+
+    # Room identity binding & admin assignment
+    manager = RoomManager()
+    room = await manager.create_room(
+        source="group",
+        session_id="wechat:group:room_wx",
+        platform="wechat",
+        group_id="room_wx",
+        creator_qq="wxid_creator01",
+        creator_name="群主",
+        admin_room=False,
+        game_type="gomoku",
+        difficulty="normal",
+    )
+    visitor = await manager.join(room)
+    identity_token = str(room.public_snapshot(visitor.token)["identity_token"])
+    await manager.bind_visitor_identity(
+        session_id="wechat:group:room_wx",
+        identity_token=identity_token,
+        qq="wxid_abc123",
+        display_name="微信好友",
+    )
+    assert visitor.qq == "wxid_abc123"
+    assert visitor.identity_confirmed is True
+    visitor2 = await manager.join(room)
+    feishu_id = "ou_" + "b" * 20
+    await manager.assign_player(room, visitor2.number, feishu_id)
+    assert visitor2.qq == feishu_id
+    assert visitor2.identity_confirmed is True
+    with pytest.raises(ValueError, match="无效"):
+        await manager.assign_player(room, visitor2.number, "..")
+
+    # Admin ID list parsing & trusted browser revocation
+    parsed = GameCompanionPlugin._parse_qq_ids("10001, wxid_abc123, anon-1, .., anona123")
+    assert parsed == {"10001", "wxid_abc123", "anona123"}
+
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.trusted_identity_store = trusted_reloaded
+    revoked_event = type(
+        "FakeEvent",
+        (),
+        {
+            "get_sender_id": lambda self: "wxid_abc123",
+            "plain_result": lambda self, text: text,
+        },
+    )()
+    replies = [item async for item in plugin.revoke_trusted_browsers(revoked_event)]
+    assert replies and "已撤销 1 个受信任浏览器" in replies[0]
 
 
 def test_directory_and_json_file_paths_and_atomic_persistence(tmp_path: Path) -> None:

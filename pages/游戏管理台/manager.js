@@ -1764,11 +1764,12 @@
 
     const quickFill = document.getElementById("assignQuickFill");
     const creatorQqLabel = document.getElementById("assignCreatorQqLabel");
-    const hasNumericCreator = /^\d+$/.test(String(room.creator_qq || "").trim());
+    const creatorId = String(room.creator_qq || "").trim();
+    const hasValidCreator = isValidPlatformUserId(creatorId);
     if (quickFill && creatorQqLabel) {
-      quickFill.hidden = !hasNumericCreator;
-      if (hasNumericCreator) {
-        creatorQqLabel.textContent = `填入创建者 QQ：${room.creator_qq}`;
+      quickFill.hidden = !hasValidCreator;
+      if (hasValidCreator) {
+        creatorQqLabel.textContent = `填入创建者 ID：${creatorId}`;
       }
     }
 
@@ -1778,12 +1779,20 @@
     icons();
   }
 
+  function isValidPlatformUserId(raw) {
+    const str = String(raw || "").trim();
+    if (!/^[A-Za-z0-9_.@-]{1,64}$/.test(str)) return false;
+    if (!/[A-Za-z0-9]/.test(str)) return false;
+    if (/^(?:anonymous|anon|visitor)(?:$|[-_0-9])/i.test(str)) return false;
+    return true;
+  }
+
   async function confirmAssign() {
     const roomId = document.getElementById("assignRoomId").value;
     const visitorNumber = Number(document.getElementById("assignVisitor").value);
     const playerQq = document.getElementById("assignQq").value.trim();
-    if (!/^\d+$/.test(playerQq)) {
-      showToast("请输入有效的玩家 QQ 号", "error");
+    if (!isValidPlatformUserId(playerQq)) {
+      showToast("请输入有效的玩家 QQ 号或平台用户 ID", "error");
       document.getElementById("assignQq").focus();
       return;
     }
@@ -3254,6 +3263,14 @@
   function maskSessionId(sessionId) {
     const raw = String(sessionId || "").trim();
     if (!raw || !memMaskIds) return raw;
+    const parts = raw.split(":");
+    if (parts.length >= 2) {
+      const tail = parts[parts.length - 1];
+      if (tail && tail.length >= 4) {
+        parts[parts.length - 1] = maskIdentifier(tail);
+        return parts.join(":");
+      }
+    }
     return raw.replace(/\d{5,}/g, (digits) => maskIdentifier(digits));
   }
 
@@ -4311,7 +4328,7 @@
 
   document.getElementById("assignUseCreatorQq").addEventListener("click", () => {
     const qq = String(activeAssignRoom?.creator_qq || "").trim();
-    if (!/^\d+$/.test(qq)) return;
+    if (!isValidPlatformUserId(qq)) return;
     const input = document.getElementById("assignQq");
     input.value = qq;
     input.focus();

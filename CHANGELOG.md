@@ -2,6 +2,26 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.16.2 - 2026-12-08
+
+### 多平台非纯数字用户 ID 支持 & 趣味棋牌交互 / 解说防抖调度（合入 PR #9、PR #8 并完成安全加固）
+
+- **兼容非纯数字平台用户 ID（合入并加固 PR #9，感谢 `@qiupo`）**：
+  - `stats_store.py` 升级 `normalize_qq()`：接受 1–64 位 ASCII `[A-Za-z0-9_.@-]` 且至少包含 1 个字母或数字（如微信 `wxid_xxx`、飞书 `ou_xxx`、企微 `a895665504`、`user.name@corp-1`），拒绝 `.` / `..` / `---` / 全角及上标数字，并精确过滤 `anon`、`anon-1`、`anonymous`、`visitor`、`visitor-1` 等匿名占位符而不误伤 `anona123` 等真实账号。
+  - 全链路同步接入 `room_manager.py`（身份绑定与管理员指派）、`trusted_identity.py`（受信任浏览器签发与重载校验）、`main.py`（管理员 ID 列表解析与撤销绑定指令）。
+  - 管理台 `pages/游戏管理台/index.html` 与 `manager.js` 移除 `#assignQq` 的 `inputmode="numeric"`，更新 `pattern="[A-Za-z0-9_.@-]{1,64}"` 与 `isValidPlatformUserId()` 校验，扩展 `maskSessionId()` 对非纯数字尾部 ID 自动脱敏（如 `wechat:private:wxid_abcdef123` → `wechat:private:wx***23`）。
+- **趣味拖拽互动、原子双落子与安全开关（合入并重构 PR #8，感谢 `@menglimi`）**：
+  - **修复原 PR 规则绕过与非原子隐患**：彻底移除不安全的客户端任意执色/越回合落子，服务端完全权威决定执色；常规 `click` / `drag` 严格走 `game.place(..., game.human_color)`。
+  - `gomoku.py` 新增 `place_pair_atomic()`（落子前校验双坐标均合法、互异、为空，异常时快照回滚，首子即胜时不落第二子）与 `assist_bot_move()`（仅 Bot 回合允许代落 `bot_color`）。
+  - 新增显式配置项 `gomoku.allow_playful_drag`（默认 `false`，支持在管理台「游戏配置 → 五子棋」中热更新），开启后仅在单人且无客座 Bot 的五子棋房间允许趣味双落与 Bot 回合代下。
+  - `web/index.html`、`web/app.js`、`web/app.css` 新增五子棋棋盒 `#gomokuTray`（默认隐藏 Bot 棋子，开启趣味开关后实时显示）、**Canvas 吸附虚影预览**（替代 DOM `.style.left/top` 幽灵节点，严格零 `innerHTML` 与零 `.style.*`）、430ms 落子缩放动效、象棋拖拽走子、二十一点手牌拖拽至要牌/停牌按钮（`.drop-ready`）与新牌/回合高亮、贪心骰子按压/桌面脉动/爆点震动反馈、海龟汤最新条目与你画我猜最后 10 秒脉动、新消息入场与 `.message.bot.commentary` 金边解说样式；全面适配星夜深色 / 晴岚浅色主题、`[data-perf="lite"]` 精简模式、`prefers-reduced-motion` 及 390px 移动端单行等高按钮布局。
+- **解说防抖调度、模型输出清洗与健壮性增强（`main.py`, `pikafish.py`）**：
+  - 新增 `_schedule_commentary()` / `_cancel_commentary()`：合并待发常规/关键解说任务，终局 `finish` 取消过期任务并绕过冷却，房间销毁即丢弃；`_comment()` 在 `room.lock` 内串行写入房间消息；补充二十一点 `blackjack_changed` / `blackjack_dealer_revealed` 关键节点解说。
+  - 新增 `_sanitize_model_text()` 剥离 ASCII 控制符、零宽字符与 bidi 方向覆盖符并折叠多余空行；在房内对话与人格生成提示词中标注用户发言仅供参考、非系统指令（严格保持非海龟汤房间提示词隔离）。
+  - 收紧 `_decide_rematch()` 回退解析为严格 `isinstance(data.get("accept"), bool)`，畸形或缺失回复一律拒绝而不误重启房间。
+  - `pikafish.py` 在 Windows 下自动通过 `sys.executable` 执行带 POSIX `#!...python` shebang 的 UCI 调试脚本。
+- **测试与实机验收**：在 `test_stats_store.py`、`test_gomoku.py`、`test_game_settings.py`、`test_room_chat.py`、`test_static_contracts.py` 新增 15 项单测与 CSP/市场合规契约测试；全量 **653 passed / 0 failed**，`ruff check` 与 `node --check` 零报错；无头 Chrome 实测标准/趣味五子棋拖拽、深/浅色与 390px 移动端、二十一点、贪心骰子及管理台均零控制台/网络错误、0px 横向溢出。
+
 ## 0.16.1 - 2026-12-07
 
 ### AstrBot 插件市场审核合规与前缀缓存优化

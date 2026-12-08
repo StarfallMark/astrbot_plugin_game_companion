@@ -181,3 +181,164 @@ def test_gomoku_commentary_explains_single_bot_threat_without_jargon() -> None:
     assert "1 个下一手即可连成五子的空位" in prompt
     assert "玩家下一手仍可封住" in prompt
     assert "专业棋型名称" in prompt
+
+
+def test_place_pair_atomic_validates_both_coordinates_before_mutation() -> None:
+    game = GomokuGame(human_color=BLACK)
+
+    # Same cell collision -> zero mutation
+    with pytest.raises(ValueError, match="不同|同一个|已有"):
+        game.place_pair_atomic(7, 7, 7, 7)
+    assert game.board[7][7] == EMPTY
+    assert game.history == []
+    assert game.turn == BLACK
+
+    # Out-of-bounds second stone -> zero mutation
+    with pytest.raises(ValueError, match="范围|棋盘"):
+        game.place_pair_atomic(7, 7, 15, 7)
+    assert game.board[7][7] == EMPTY
+    assert game.history == []
+    assert game.turn == BLACK
+
+    # Occupied second stone -> zero mutation
+    game.board[7][8] = WHITE
+    game.history.append((7, 8, WHITE))
+    with pytest.raises(ValueError, match="有棋子"):
+        game.place_pair_atomic(7, 7, 7, 8)
+    assert game.board[7][7] == EMPTY
+    assert len(game.history) == 1
+    assert game.turn == BLACK
+
+    # Valid dual-stone placement strictly places human_color then bot_color
+    clean = GomokuGame(human_color=BLACK)
+    placed_second = clean.place_pair_atomic(7, 7, 7, 8)
+    assert placed_second is True
+    assert clean.board[7][7] == BLACK
+    assert clean.board[7][8] == WHITE
+    assert clean.history == [(7, 7, BLACK), (7, 8, WHITE)]
+    assert clean.turn == BLACK
+
+    # If human's first stone immediately wins, second stone is NOT placed
+    win_game = GomokuGame(human_color=BLACK)
+    for col in range(4):
+        win_game.board[5][col] = BLACK
+        win_game.history.append((5, col, BLACK))
+    win_game.turn = BLACK
+    placed_after_win = win_game.place_pair_atomic(5, 4, 6, 4)
+    assert placed_after_win is False
+    assert win_game.winner == BLACK
+    assert win_game.board[6][4] == EMPTY
+
+
+def test_assist_bot_move_only_runs_on_bot_turn_with_bot_color() -> None:
+    game = GomokuGame(human_color=BLACK)
+    with pytest.raises(ValueError, match="轮到"):
+        game.assist_bot_move(7, 7)
+    assert game.board[7][7] == EMPTY
+
+    game.place(7, 7, BLACK)
+    assert game.turn == WHITE
+    game.assist_bot_move(7, 8)
+    assert game.board[7][8] == WHITE
+    assert game.turn == BLACK
+
+
+@pytest.mark.asyncio
+async def test_player_move_gates_playful_drag_and_prevents_turn_spoofing() -> None:
+    from astrbot_plugin_game_companion.models import Visitor
+    from astrbot_plugin_game_companion.room_manager import RoomManager
+
+    # Default (gomoku_allow_playful_drag=False): rejects drag_pair & drag_assist, allows own drag
+    manager = RoomManager()
+    assert manager.gomoku_allow_playful_drag is False
+    room = await manager.create_room(
+        source="private",
+        session_id="aiocqhttp:private:10001",
+        platform="aiocqhttp",
+        group_id="",
+        creator_qq="10001",
+        creator_name="创建者",
+        admin_room=False,
+        game_type="gomoku",
+        difficulty="easy",
+    )
+    visitor = await manager.join(room)
+    await manager.claim_and_start(room, visitor.token, "human_black")
+
+    with pytest.raises(PermissionError, match="未开启"):
+        await manager.player_move(
+            room, visitor.token, row=7, column=7, interaction="drag_pair", pair_row=7, pair_column=8
+        )
+    assert room.game.board[7][7] == EMPTY
+
+    with pytest.raises(PermissionError, match="未开启"):
+        await manager.player_move(
+            room, visitor.token, row=7, column=7, interaction="drag_assist"
+        )
+
+    # Standard own-stone drag always works and strictly enforces human turn/color
+    await manager.player_move(room, visitor.token, row=7, column=7, interaction="drag")
+    assert room.game.board[7][7] == BLACK
+    assert room.game.history[0] == (7, 7, BLACK)
+
+    # Playful drag enabled: allows atomic pair & bot assist on bot turn, blocks when guest bot seated
+    playful_mgr = RoomManager(gomoku_allow_playful_drag=True)
+    proom = await playful_mgr.create_room(
+        source="private",
+        session_id="aiocqhttp:private:10002",
+        platform="aiocqhttp",
+        group_id="",
+        creator_qq="10002",
+        creator_name="创建者",
+        admin_room=False,
+        game_type="gomoku",
+        difficulty="easy",
+    )
+    pvisitor = await playful_mgr.join(proom)
+    await playful_mgr.claim_and_start(proom, pvisitor.token, "human_black")
+
+    # Rejects drag_assist during human turn (no turn spoofing!)
+    with pytest.raises(ValueError, match="轮到"):
+        await playful_mgr.player_move(
+            proom, pvisitor.token, row=7, column=7, interaction="drag_assist"
+        )
+    assert proom.game.board[7][7] == EMPTY
+
+    # Atomic dual-stone pair places strictly (human_color, bot_color) without triggering extra Bot move
+    await playful_mgr.player_move(
+        proom,
+        pvisitor.token,
+        row=7,
+        column=7,
+        interaction="drag_pair",
+        pair_row=7,
+        pair_column=8,
+    )
+    assert proom.game.board[7][7] == BLACK
+    assert proom.game.board[7][8] == WHITE
+    assert len(proom.game.history) == 2
+
+    # Guest bot seated -> playful drag blocked immediately
+    proom.visitors["guest-bot-1"] = Visitor(
+        token="guest-bot-1", number=2, is_bot_guest=True, display_name="客座"
+    )
+    with pytest.raises(PermissionError, match="未开启"):
+        await playful_mgr.player_move(
+            proom,
+            pvisitor.token,
+            row=6,
+            column=6,
+            interaction="drag_pair",
+            pair_row=6,
+            pair_column=7,
+        )
+    assert proom.game.board[6][6] == EMPTY
+
+    # Commentary interaction cue mentions drag when a threat node occurs
+    for col in range(4, 8):
+        proom.game.board[10][col] = BLACK
+    prompt = GameCompanionPlugin._gomoku_commentary_prompt(
+        proom,
+        {"actor": "human", "row": 10, "column": 7, "color": BLACK, "interaction": "drag_pair"},
+    )
+    assert "趣味双子拖入" in prompt

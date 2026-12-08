@@ -906,14 +906,14 @@
         <select id="assignVisitor" required></select>
       </label>
       <label class="dialog-field">
-        <span>玩家 QQ 号</span>
-        <input id="assignQq" type="text" inputmode="numeric" pattern="[0-9]+" placeholder="请输入纯数字 QQ 号" autocomplete="off" required />
-        <small class="field-hint">绑定后该访客将获得此房间的玩家席位与独立身份上下文。</small>
+        <span>玩家 QQ / 用户 ID</span>
+        <input id="assignQq" type="text" pattern="[A-Za-z0-9_.@-]{1,64}" placeholder="请输入 QQ 号或平台用户 ID（如 wxid_...）" autocomplete="off" required />
+        <small class="field-hint">支持纯数字 QQ 号及微信等非纯数字平台用户 ID；绑定后将获得玩家席位与独立身份上下文。</small>
       </label>
       <div id="assignQuickFill" class="quick-fill-row" hidden>
         <button id="assignUseCreatorQq" class="chip-action-button" type="button">
           <i data-lucide="sparkles"></i>
-          <span id="assignCreatorQqLabel">填入创建者 QQ</span>
+          <span id="assignCreatorQqLabel">填入创建者 ID</span>
         </button>
       </div>
       <footer>

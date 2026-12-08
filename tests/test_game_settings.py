@@ -289,3 +289,55 @@ def test_invalid_game_settings_are_rejected_atomically(payload: dict) -> None:
         plugin._validated_game_settings(payload)
 
     assert plugin.config == {}
+
+
+def test_gomoku_allow_playful_drag_defaults_false_and_validates() -> None:
+    plugin = make_plugin()
+
+    snapshot = plugin._game_settings_snapshot()
+    gomoku = next(item for item in snapshot["games"] if item["game_type"] == "gomoku")
+    fields = {item["key"]: item for item in gomoku["fields"]}
+    assert fields["allow_playful_drag"]["value"] is False
+    assert plugin.manager.gomoku_allow_playful_drag is False
+
+    validated = plugin._validated_game_settings(
+        {"games": {"gomoku": {"allow_playful_drag": True}}}
+    )
+    assert validated["gomoku.allow_playful_drag"] is True
+    with pytest.raises(ValueError):
+        plugin._validated_game_settings(
+            {"games": {"gomoku": {"allow_playful_drag": "yes"}}}
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw_reply",
+    ["", "   ", "{accept: true}", '{"reply": "再来一局"}', '{"accept": "true"}'],
+)
+async def test_malformed_rematch_decision_never_restarts_room(raw_reply: str) -> None:
+    plugin = make_plugin()
+    plugin._generate_persona_text = AsyncMock(return_value=raw_reply)
+    room = await plugin.manager.create_room(
+        source="private",
+        session_id="aiocqhttp:private:10001",
+        platform="aiocqhttp",
+        group_id="",
+        creator_qq="10001",
+        creator_name="创建者",
+        admin_room=False,
+        game_type="gomoku",
+        difficulty="normal",
+    )
+    visitor = await plugin.manager.join(room)
+    await plugin.manager.claim_and_start(room, visitor.token, "human_black")
+    previous_game = room.game
+    room.status = "finished"
+    previous_game.winner = 1
+
+    await plugin.manager.request_rematch(room, visitor.token)
+    await plugin._decide_rematch(room, visitor=visitor)
+
+    assert room.status != "active"
+    assert room.status == "closed"
+    assert room.game is previous_game

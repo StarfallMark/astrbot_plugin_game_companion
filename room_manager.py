@@ -89,6 +89,7 @@ from .starlight_court import StarlightCourtGame
 from .starlight_echo import StarlightEchoGame
 from .starlight_rhythm import StarlightRhythmGame
 from .starlight_settlers import StarlightSettlersGame
+from .stats_store import normalize_qq
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
@@ -462,6 +463,7 @@ class RoomManager:
         mahjong_default_players: int = 2,
         wavelength_target_score: int = 10,
         micro_mystery_ai_interrogation: bool = True,
+        gomoku_allow_playful_drag: bool = False,
         guest_bots_enabled: bool = True,
         allow_external_bot_api: bool = True,
         max_guest_bots_per_room: int = 4,
@@ -553,6 +555,7 @@ class RoomManager:
         self.mahjong_default_players = max(2, min(int(mahjong_default_players), 4))
         self.wavelength_target_score = max(6, min(int(wavelength_target_score), 20))
         self.micro_mystery_ai_interrogation = bool(micro_mystery_ai_interrogation)
+        self.gomoku_allow_playful_drag = bool(gomoku_allow_playful_drag)
         self.guest_bots_enabled = bool(guest_bots_enabled)
         self.allow_external_bot_api = bool(allow_external_bot_api)
         self.max_guest_bots_per_room = max(1, min(int(max_guest_bots_per_room), 8))
@@ -707,8 +710,8 @@ class RoomManager:
         normalized_qq = str(qq or "").strip()
         if not normalized_token:
             raise ValueError("身份令牌不能为空")
-        if not normalized_qq.isdigit():
-            raise ValueError("发送者 QQ 号无效")
+        if not normalize_qq(normalized_qq):
+            raise ValueError("发送者用户 ID 无效")
         now = time.time()
         candidates = [
             room
@@ -1449,8 +1452,8 @@ class RoomManager:
             player_qq = str(player_qq or "").strip()
             if not player_qq:
                 raise ValueError("玩家身份不能为空")
-            if not allow_non_numeric and not player_qq.isdigit():
-                raise ValueError("玩家 QQ 号必须只包含数字")
+            if not allow_non_numeric and not normalize_qq(player_qq):
+                raise ValueError("玩家 ID 格式无效")
             if any(
                 item.identity_confirmed
                 and item.qq == player_qq
@@ -2199,9 +2202,16 @@ class RoomManager:
         from_column: int = -1,
         to_row: int = -1,
         to_column: int = -1,
+        interaction: str = "click",
+        pair_row: int = -1,
+        pair_column: int = -1,
     ) -> None:
-        """Apply one browser move, then calculate the Bot response off-loop."""
+        """Apply one authoritative browser move, then calculate the Bot response off-loop."""
         board_event: dict[str, object] = {"actor": "human"}
+        follow_up_event: dict[str, object] | None = None
+        mode = str(interaction or "click").strip().lower()
+        if mode not in {"click", "drag", "drag_pair", "drag_assist"}:
+            mode = "click"
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
             if visitor.token != room.player_token:
@@ -2242,12 +2252,56 @@ class RoomManager:
                     int(to_column),
                 )
             elif isinstance(room.game, GomokuGame):
-                room.game.place(int(row), int(column), room.game.human_color)
-                board_event.update(
-                    row=int(row),
-                    column=int(column),
-                    color=room.game.human_color,
+                game = room.game
+                has_guest_bot = any(
+                    v.is_bot_guest for v in room.visitors.values()
                 )
+                playful_allowed = (
+                    bool(getattr(self, "gomoku_allow_playful_drag", False))
+                    and not room.multiplayer.enabled
+                    and not has_guest_bot
+                )
+                if mode in {"drag_pair", "drag_assist"} and not playful_allowed:
+                    raise PermissionError(
+                        "当前房间未开启五子棋趣味双子/代 Bot 拖子互动（可在管理台五子棋配置中开启）"
+                    )
+                if mode == "drag_assist":
+                    game.assist_bot_move(int(row), int(column))
+                    board_event.update(
+                        actor="bot",
+                        row=int(row),
+                        column=int(column),
+                        color=game.bot_color,
+                        interaction="drag_assist",
+                    )
+                elif mode == "drag_pair":
+                    placed_second = game.place_pair_atomic(
+                        int(row), int(column), int(pair_row), int(pair_column)
+                    )
+                    board_event.update(
+                        actor="human",
+                        row=int(row),
+                        column=int(column),
+                        color=game.human_color,
+                        interaction="drag_pair",
+                    )
+                    if placed_second:
+                        follow_up_event = {
+                            "actor": "bot",
+                            "row": int(pair_row),
+                            "column": int(pair_column),
+                            "color": game.bot_color,
+                            "interaction": "drag_pair",
+                        }
+                else:
+                    # Standard click or own-stone drag: strictly enforces human turn & color.
+                    game.place(int(row), int(column), game.human_color)
+                    board_event.update(
+                        row=int(row),
+                        column=int(column),
+                        color=game.human_color,
+                        interaction="drag" if mode == "drag" else "click",
+                    )
             elif isinstance(room.game, TicTacToeGame):
                 room.game.place(int(row), int(column), room.game.human_mark)
                 board_event.update(
@@ -2286,6 +2340,8 @@ class RoomManager:
             room.touch()
             finished = room.game.finished
         await self._emit("board_changed", room, board_event)
+        if follow_up_event is not None:
+            await self._emit("board_changed", room, follow_up_event)
         if finished:
             await self._finish_game(room)
             return

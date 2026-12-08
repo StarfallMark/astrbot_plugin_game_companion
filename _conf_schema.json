@@ -219,6 +219,12 @@
         "type": "bool",
         "default": true
       },
+      "allow_playful_drag": {
+        "description": "允许趣味双子/帮 Bot 拖子互动",
+        "type": "bool",
+        "default": false,
+        "hint": "关闭时仍支持从棋盒拖动己方棋子按标准回合落子；开启后在 1v1 单人房间中支持短拖原子落双子（己方+代 Bot）与 Bot 回合拖子协助一手。"
+      },
       "provider_id": {
         "description": "专属模型（留空回退对话主模型）",
         "type": "string",
