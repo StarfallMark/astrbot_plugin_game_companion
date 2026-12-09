@@ -218,7 +218,14 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.16.3"
+PLUGIN_VERSION = "0.16.4"
+PRIVATE_COMPANION_PLUGIN_ID = "astrbot_plugin_private_companion"
+MEMORY_COMPANION_PLUGIN_ID = "astrbot_plugin_memory_companion"
+COMPANION_PRODUCT_API_VERSION = "companion.product.v1"
+COMPANION_READONLY_API_VERSION = "companion.readonly-context.v1"
+COMPANION_ROLE_SNAPSHOT_SCHEMA = "companion.role-context-snapshot.v1"
+COMPANION_PROVIDER_STATUS_SCHEMA = "companion.provider-status.v1"
+EXTERNAL_GAME_API_VERSION = "companion.external-game.v1"
 FORCE_MAIN_PROVIDER_SENTINEL = "__main__"
 _VISION_PROBE_PNG_DATA_URL = (
     "data:image/png;base64,"
@@ -1144,6 +1151,72 @@ class _RecentPrivateGameResult:
     expires_at: float = 0.0
 
 
+class GameCompanionExtensionAPI:
+    """Public read-only status & mobile delegation facade for companion hosts.
+
+    ``companion_v2_status()`` is strictly synchronous and side-effect free: it
+    never starts the lazy HTTP room server or leaks config/user records.
+    """
+
+    api_version = EXTERNAL_GAME_API_VERSION
+
+    def __init__(self, plugin: GameCompanionPlugin) -> None:
+        self._plugin = plugin
+
+    def companion_v2_status(self) -> dict[str, Any]:
+        manager = getattr(self._plugin, "manager", None)
+        enabled_games = getattr(manager, "enabled_games", None)
+        has_game = isinstance(enabled_games, Mapping) and any(
+            bool(flag) for flag in enabled_games.values()
+        )
+        enabled = bool(getattr(self._plugin, "server_enabled", False) and has_game)
+        return {
+            "schema": COMPANION_PROVIDER_STATUS_SCHEMA,
+            "plugin_id": PLUGIN_NAME,
+            "enabled": enabled,
+            "runtime_ready": bool(enabled and manager is not None),
+        }
+
+    def mobile_status(self, *, via_mobile_gateway: bool = False) -> dict[str, Any]:
+        return self._plugin.mobile_status(via_mobile_gateway=via_mobile_gateway)
+
+    async def mobile_create_room(
+        self,
+        user_id: str,
+        game_type: str,
+        *,
+        via_mobile_gateway: bool = False,
+    ) -> dict[str, Any]:
+        return await self._plugin.mobile_create_room(
+            user_id,
+            game_type,
+            via_mobile_gateway=via_mobile_gateway,
+        )
+
+    async def mobile_rematch_room(
+        self,
+        user_id: str,
+        room_id: str,
+        *,
+        force: bool = False,
+        via_mobile_gateway: bool = False,
+    ) -> dict[str, Any]:
+        return await self._plugin.mobile_rematch_room(
+            user_id,
+            room_id,
+            force=force,
+            via_mobile_gateway=via_mobile_gateway,
+        )
+
+    def local_base_url(self) -> str:
+        if not getattr(self._plugin, "server_enabled", False):
+            return ""
+        room_server = getattr(self._plugin, "room_server", None)
+        if room_server is None or not getattr(room_server, "running", False):
+            return ""
+        return str(getattr(room_server, "local_base_url", "") or "").strip()
+
+
 class GameCompanionPlugin(Star):
     """星光游戏伴侣：让 Bot 与用户通过安全的可视化房间自然地一起玩游戏。"""
 
@@ -1561,8 +1634,10 @@ class GameCompanionPlugin(Star):
             max_per_session=self.recap_max_per_session,
         )
         self._companion_invite_api: Any | None = None
+        self._companion_invite_unsupported_api: Any | None = None
         self._next_companion_registration_at = 0.0
         self._settings_lock = asyncio.Lock()
+        self.extension_api = GameCompanionExtensionAPI(self)
         self._register_page_api()
 
     def mobile_status(self, *, via_mobile_gateway: bool = False) -> dict[str, Any]:
@@ -1703,6 +1778,94 @@ class GameCompanionPlugin(Star):
             "game_type": room.game_type,
             "reused_room": reused,
             "switched_game": switched_game,
+        }
+
+    async def mobile_rematch_room(
+        self,
+        user_id: str,
+        room_id: str,
+        *,
+        force: bool = False,
+        via_mobile_gateway: bool = False,
+    ) -> dict[str, Any]:
+        """Start another round in a paired phone user's strictly scoped mobile room."""
+        normalized_user = str(user_id or "").strip()[:120]
+        if not normalized_user:
+            raise ValueError("手机陪伴用户身份不能为空")
+        resolved_room_id = str(room_id or "").strip()
+        if not resolved_room_id or len(resolved_room_id) > 128:
+            raise ValueError("游戏房间编号无效")
+        if not self.server_enabled:
+            raise RuntimeError("游戏房间服务已在插件配置中关闭")
+        if not self.private_rooms_enabled:
+            raise PermissionError("私聊创建游戏房间已关闭")
+
+        session_id = f"mobile:{normalized_user}"
+        room = next(
+            (
+                candidate
+                for candidate in self.manager.for_session(session_id)
+                if candidate.room_id == resolved_room_id
+            ),
+            None,
+        )
+        if room is None:
+            raise LookupError("找不到当前会话对应的游戏房间")
+        game_type = room.game_type
+        if not self.manager.game_enabled(game_type):
+            raise PermissionError(f"管理员暂未开放{self._game_label(game_type)}")
+
+        if room.status in {"finished", "rematch_pending"} and room.game is not None:
+            visitor_token = room.player_token
+            if not visitor_token or room.player is None:
+                visitor = await self.manager.join(room)
+                await self.manager.assign_player(
+                    room,
+                    visitor.number,
+                    normalized_user,
+                    allow_non_numeric=True,
+                )
+                visitor_token = visitor.token
+            if game_type == "xiangqi":
+                await self.xiangqi_engine.ensure_ready()
+            difficulty = await self._choose_difficulty(
+                session_id=session_id,
+                game_type=game_type,
+            )
+            await self.manager.restart_finished_game(room, difficulty=difficulty)
+            if via_mobile_gateway:
+                if not self.room_server.running:
+                    await self.room_server.start()
+                mobile_base_url = self.room_server.local_base_url
+            else:
+                mobile_base_url = await self._ensure_mobile_room_access()
+            url = (
+                f"{mobile_base_url.rstrip('/')}/room/{quote(room.access_token, safe='')}"
+                f"?visitor_token={quote(visitor_token, safe='')}"
+            )
+            return {
+                "rematched": True,
+                "previous_room_id": resolved_room_id,
+                "room_id": room.room_id,
+                "game_type": room.game_type,
+                "url": url,
+            }
+
+        if not force:
+            raise ValueError("当前对局尚未结束，不能直接再来一局")
+
+        await self.manager.destroy(room.room_id, "移动端玩家重新开局")
+        created = await self.mobile_create_room(
+            normalized_user,
+            game_type,
+            via_mobile_gateway=via_mobile_gateway,
+        )
+        return {
+            "rematched": True,
+            "previous_room_id": resolved_room_id,
+            "room_id": created["room_id"],
+            "game_type": created["game_type"],
+            "url": created["url"],
         }
 
     async def _ensure_mobile_room_access(self) -> str:
@@ -7328,7 +7491,12 @@ class GameCompanionPlugin(Star):
     ) -> str:
         persona = await self._persona_prompt(room)
         memory = await self._memory_context_for_visitor(room, visitor, text)
-        scene = self._companion_scene_for_visitor(room, visitor)
+        scene = str(
+            await self._resolve_maybe_awaitable(
+                self._companion_scene_for_visitor(room, visitor)
+            )
+            or ""
+        )
         identity = (
             "玩家"
             if is_player
@@ -7426,28 +7594,38 @@ class GameCompanionPlugin(Star):
         composer = getattr(bridge, "compose_context", None) if bridge else None
         if not callable(composer):
             return ""
+        persona_id = await self._memory_persona_id(room.session_id)
+        session_ctx: dict[str, Any] = {
+            "scope": room.source,
+            "session_id": room.session_id,
+            "platform": room.platform,
+            "user_id": visitor.qq,
+            "user_name": str(visitor.display_name or "").strip()[:80],
+            "group_id": room.group_id,
+        }
+        if persona_id:
+            session_ctx["persona_id"] = persona_id
         try:
             return str(
-                await composer(
-                    query=query,
-                    session_context={
-                        "scope": room.source,
-                        "session_id": room.session_id,
-                        "platform": room.platform,
-                        "user_id": visitor.qq,
-                        "group_id": room.group_id,
-                    },
-                    top_k=3,
-                    max_chars=900,
-                    retrieval_profile="companion",
+                await asyncio.wait_for(
+                    composer(
+                        query=query,
+                        session_context=session_ctx,
+                        top_k=3,
+                        max_chars=900,
+                        retrieval_profile="companion",
+                    ),
+                    timeout=1.5,
                 )
                 or ""
             )
         except Exception as exc:
-            logger.debug("[GameCompanion] 读取 WebUI 发言者记忆失败: %s", exc)
+            logger.debug("[GameCompanion] 读取 WebUI 发言者记忆失败: %s", type(exc).__name__)
             return ""
 
-    def _companion_scene_for_visitor(self, room: GameRoom, visitor: Visitor) -> str:
+    async def _companion_scene_for_visitor(
+        self, room: GameRoom, visitor: Visitor
+    ) -> str:
         if (
             not visitor.identity_confirmed
             or not visitor.qq
@@ -7455,16 +7633,7 @@ class GameCompanionPlugin(Star):
             or len(room.visitors) != 1
         ):
             return ""
-        api = self._private_companion_api()
-        getter = getattr(api, "get_realtime_context", None) if api else None
-        if not callable(getter):
-            return ""
-        try:
-            result = getter(visitor.qq, purpose="game")
-            return str(result.get("prompt") or "") if isinstance(result, dict) else ""
-        except Exception as exc:
-            logger.debug("[GameCompanion] 读取 WebUI 发言者陪伴场景失败: %s", exc)
-            return ""
+        return await self._read_companion_scene_prompt(visitor.qq)
 
     @staticmethod
     def _sanitize_model_text(raw: Any, *, limit: int = 500) -> str:
@@ -8403,7 +8572,10 @@ class GameCompanionPlugin(Star):
             return ""
         persona = await self._persona_prompt(room)
         memory = await self._memory_context(room, prompt) if include_memory else ""
-        companion_scene = self._companion_scene_prompt(room)
+        companion_scene = str(
+            await self._resolve_maybe_awaitable(self._companion_scene_prompt(room))
+            or ""
+        )
         role_constraint = ""
         if isinstance(room.game, DrawGuessGame):
             role_constraint = (
@@ -8694,6 +8866,25 @@ class GameCompanionPlugin(Star):
                 )
                 if direct_name:
                     return direct_name
+                if self._is_companion_v2_readonly_api(api):
+                    private_uid = self._extract_private_user_id(
+                        room_or_session, session_id
+                    )
+                    if private_uid:
+                        snap = await self._fetch_companion_role_snapshot(
+                            private_uid, api=api
+                        )
+                        profile = (
+                            snap.get("role_profile")
+                            if isinstance(snap, Mapping)
+                            else None
+                        )
+                        if isinstance(profile, Mapping):
+                            role_name = self._clean_bot_display_name(
+                                profile.get("name")
+                            )
+                            if role_name:
+                                return role_name
             except Exception as exc:
                 logger.debug("[GameCompanion] 读取陪伴插件 Bot 名称失败: %s", exc)
 
@@ -8835,25 +9026,40 @@ class GameCompanionPlugin(Star):
         composer = getattr(bridge, "compose_context", None) if bridge else None
         if not callable(composer):
             return ""
+        persona_id = await self._memory_persona_id(room.session_id)
+        player_uid = room.player_qq or room.creator_qq
+        player_name = room.participant_names.get(
+            player_uid,
+            room.player.display_name
+            if room.player is not None and room.player.qq == player_uid
+            else room.creator_name,
+        )
+        session_ctx: dict[str, Any] = {
+            "scope": room.source,
+            "session_id": room.session_id,
+            "platform": room.platform,
+            "user_id": player_uid,
+            "user_name": str(player_name or "").strip()[:80],
+            "group_id": room.group_id,
+        }
+        if persona_id:
+            session_ctx["persona_id"] = persona_id
         try:
             return str(
-                await composer(
-                    query=query,
-                    session_context={
-                        "scope": room.source,
-                        "session_id": room.session_id,
-                        "platform": room.platform,
-                        "user_id": room.player_qq or room.creator_qq,
-                        "group_id": room.group_id,
-                    },
-                    top_k=2,
-                    max_chars=700,
-                    retrieval_profile="companion",
+                await asyncio.wait_for(
+                    composer(
+                        query=query,
+                        session_context=session_ctx,
+                        top_k=2,
+                        max_chars=700,
+                        retrieval_profile="companion",
+                    ),
+                    timeout=1.5,
                 )
                 or ""
             )
         except Exception as exc:
-            logger.debug("[GameCompanion] 读取陪伴记忆上下文失败: %s", exc)
+            logger.debug("[GameCompanion] 读取陪伴记忆上下文失败: %s", type(exc).__name__)
             return ""
 
     async def _record_room_memory(self, room: GameRoom) -> None:
@@ -8936,6 +9142,10 @@ class GameCompanionPlugin(Star):
             },
             "participant_count": len(participants),
         }
+        persona_id = await self._memory_persona_id(room.session_id)
+        bot_name = str(getattr(room, "bot_name", "") or "").strip()[:80]
+        resolved_group_id = str(getattr(room, "group_id", "") or "").strip() if room.source == "group" else ""
+        visibility = "group_public" if (room.source == "group" and resolved_group_id) else "private_pair"
         for player_qq in participants:
             transcript = room.chat_transcripts.get(player_qq, [])
             chat_excerpt = self._chat_memory_excerpt(transcript)
@@ -8946,12 +9156,16 @@ class GameCompanionPlugin(Star):
                 await recorder(
                     content=content,
                     experience_type="game",
+                    bot_name=bot_name,
                     user_id=player_qq,
                     user_name=room.participant_names.get(
                         player_qq,
                         room.creator_name if player_qq == room.creator_qq else "",
                     ),
+                    persona_id=persona_id,
                     scope=room.source,
+                    visibility=visibility,
+                    group_id=resolved_group_id,
                     session_id=room.session_id,
                     platform=room.platform,
                     source_plugin=PLUGIN_NAME,
@@ -8964,7 +9178,7 @@ class GameCompanionPlugin(Star):
                 logger.debug(
                     "[GameCompanion] 为玩家 %s 写入共同游戏经历失败: %s",
                     player_qq,
-                    exc,
+                    type(exc).__name__,
                 )
 
     @staticmethod
@@ -9003,37 +9217,361 @@ class GameCompanionPlugin(Star):
             )
         )
 
-    def _memory_bridge(self) -> Any | None:
+    async def _memory_persona_id(self, session_id: str) -> str:
+        """Resolve a non-placeholder AstrBot persona identifier for memory attribution."""
+        sid = str(session_id or "").strip()
+        if not sid or getattr(self, "context", None) is None:
+            return ""
+        try:
+            _, persona_name = await self._resolve_persona_data(sid)
+        except Exception:
+            return ""
+        cleaned = str(persona_name or "").strip()[:120]
+        if cleaned.casefold() in {"", "none", "null", "self", "bot", "bot_self", "unknown", "[%none]"}:
+            return ""
+        return cleaned
+
+    @staticmethod
+    def _is_memory_bridge_active(bridge: Any | None) -> bool:
+        if bridge is None:
+            return False
+        if getattr(bridge, "_active", True) is not True:
+            return False
+        plugin = getattr(bridge, "_plugin", None)
+        if plugin is not None and getattr(plugin, "_terminated", False):
+            return False
+        return True
+
+    def _memory_bridge_record(self) -> tuple[Any | None, Any | None, str]:
+        """Discover the active astrbot_plugin_memory_companion bridge safely."""
+        matched_star: Any | None = None
+        ctx = getattr(self, "context", None)
+        get_stars = getattr(ctx, "get_all_stars", None) if ctx is not None else None
+        if callable(get_stars):
+            try:
+                stars = list(get_stars() or ())
+            except Exception:
+                stars = []
+            matches = [
+                star
+                for star in stars
+                if (
+                    getattr(star, "root_dir_name", None)
+                    or getattr(star, "name", None)
+                )
+                == MEMORY_COMPANION_PLUGIN_ID
+            ]
+            if len(matches) > 1:
+                return None, None, "conflict"
+            if len(matches) == 1:
+                matched_star = matches[0]
+                if getattr(matched_star, "activated", False) is not True:
+                    return matched_star, None, "disabled"
+                instance = getattr(matched_star, "star_cls", None)
+                if getattr(instance, "_terminated", False):
+                    return matched_star, None, "disabled"
+                for attr in ("memory_companion", "bridge"):
+                    candidate = getattr(instance, attr, None)
+                    if candidate is not None:
+                        if self._is_memory_bridge_active(candidate):
+                            return matched_star, candidate, "star"
+                        return matched_star, None, "inactive"
+
         for name in (
-            "data.plugins.astrbot_plugin_memory_companion.main",
-            "astrbot_plugin_memory_companion.main",
+            f"data.plugins.{MEMORY_COMPANION_PLUGIN_ID}.main",
+            f"{MEMORY_COMPANION_PLUGIN_ID}.main",
         ):
             module = sys.modules.get(name)
             getter = (
                 getattr(module, "get_memory_companion_bridge", None) if module else None
             )
             if callable(getter):
-                bridge = getter()
+                try:
+                    bridge = getter()
+                except Exception:
+                    bridge = None
                 if bridge is not None:
-                    return bridge
-        return None
+                    if self._is_memory_bridge_active(bridge):
+                        return matched_star, bridge, "module"
+                    return matched_star, None, "inactive"
+        return matched_star, None, "inactive" if matched_star is not None else "missing"
 
-    def _private_companion_api(self) -> Any | None:
+    def _memory_bridge(self) -> Any | None:
+        return self._memory_bridge_record()[1]
+
+    def _private_companion_record(self) -> tuple[Any | None, Any | None, str]:
+        """Discover the live private_companion facade without caching across reloads."""
+        matched_star: Any | None = None
+        ctx = getattr(self, "context", None)
+        get_stars = getattr(ctx, "get_all_stars", None) if ctx is not None else None
+        if callable(get_stars):
+            try:
+                stars = list(get_stars() or ())
+            except Exception:
+                stars = []
+            matches = [
+                star
+                for star in stars
+                if (
+                    getattr(star, "root_dir_name", None)
+                    or getattr(star, "name", None)
+                )
+                == PRIVATE_COMPANION_PLUGIN_ID
+            ]
+            if len(matches) > 1:
+                return None, None, "conflict"
+            if len(matches) == 1:
+                matched_star = matches[0]
+                if getattr(matched_star, "activated", False) is not True:
+                    return matched_star, None, "disabled"
+                api = getattr(
+                    getattr(matched_star, "star_cls", None), "extension_api", None
+                )
+                if api is not None:
+                    controller = getattr(api, "controller", None)
+                    if controller is None or not getattr(
+                        controller, "_terminated", False
+                    ):
+                        return matched_star, api, "star"
+
         for name in (
-            "data.plugins.astrbot_plugin_private_companion.main",
-            "astrbot_plugin_private_companion.main",
+            f"data.plugins.{PRIVATE_COMPANION_PLUGIN_ID}.main",
+            f"{PRIVATE_COMPANION_PLUGIN_ID}.main",
         ):
             module = sys.modules.get(name)
             getter = (
                 getattr(module, "get_private_companion_api", None) if module else None
             )
             if callable(getter):
-                api = getter()
+                try:
+                    api = getter()
+                except Exception:
+                    api = None
                 if api is not None:
-                    return api
+                    controller = getattr(api, "controller", None)
+                    if controller is None or not getattr(
+                        controller, "_terminated", False
+                    ):
+                        return matched_star, api, "module"
+        return matched_star, None, "missing"
+
+    def _private_companion_api(self) -> Any | None:
+        return self._private_companion_record()[1]
+
+    @staticmethod
+    def _is_companion_v2_api(api: Any | None) -> bool:
+        return bool(
+            api is not None
+            and getattr(api, "api_version", None) == COMPANION_PRODUCT_API_VERSION
+        )
+
+    @staticmethod
+    def _is_companion_v2_readonly_api(api: Any | None) -> bool:
+        return bool(
+            api is not None
+            and getattr(api, "readonly_context_api_version", None)
+            == COMPANION_READONLY_API_VERSION
+            and callable(getattr(api, "get_role_context_snapshot", None))
+        )
+
+    @staticmethod
+    def _extract_private_user_id(room_or_session: Any, session_id: str) -> str:
+        if isinstance(room_or_session, GameRoom):
+            if room_or_session.source != "private":
+                return ""
+            return str(
+                room_or_session.player_qq or room_or_session.creator_qq or ""
+            ).strip()
+        raw = str(session_id or "").strip()
+        if not raw:
+            return ""
+        if raw.startswith("mobile:"):
+            return raw.split(":", 1)[1].strip()
+        parts = raw.split(":", 2)
+        if len(parts) == 3 and parts[1] in {"FriendMessage", "private"}:
+            return parts[2].strip()
+        return ""
+
+    @staticmethod
+    def _clean_companion_text(value: Any, limit: int = 80) -> str:
+        if not isinstance(value, str):
+            return ""
+        return " ".join(value.split()).strip()[:limit]
+
+    @classmethod
+    def _format_role_context_snapshot(cls, snapshot: Any) -> str:
+        """Render a bounded read-only role state snippet from companion.role-context-snapshot.v1."""
+        if (
+            not isinstance(snapshot, Mapping)
+            or snapshot.get("schema") != COMPANION_ROLE_SNAPSHOT_SCHEMA
+        ):
+            return ""
+        segments: list[str] = []
+        role_state = snapshot.get("role_state")
+        if isinstance(role_state, Mapping):
+            state_bits: list[str] = []
+            mood = cls._clean_companion_text(role_state.get("mood"), 60)
+            if mood:
+                state_bits.append(f"心情：{mood}")
+            energy = role_state.get("energy")
+            if type(energy) is int:
+                state_bits.append(f"精力：{energy}")
+            location = cls._clean_companion_text(
+                role_state.get("location") or role_state.get("outing_kind"), 40
+            )
+            if location:
+                state_bits.append(f"位置：{location}")
+            presence = cls._clean_companion_text(
+                role_state.get("presence") or role_state.get("online_mode"), 30
+            )
+            if presence:
+                state_bits.append(f"在线状态：{presence}")
+            for field_label, primary, secondary in (
+                ("忙碌", "busy", "busy_level"),
+                ("困倦", "sleep", "sleep_level"),
+                ("饥饿", "hunger", "hunger_level"),
+                ("身体", "health", "health_level"),
+            ):
+                val = cls._clean_companion_text(
+                    role_state.get(primary) or role_state.get(secondary), 36
+                )
+                if val:
+                    state_bits.append(f"{field_label}：{val}")
+            conds = role_state.get("conditions")
+            if isinstance(conds, (list, tuple)):
+                cond_texts = [
+                    cls._clean_companion_text(item.get("text"), 48)
+                    for item in conds[:2]
+                    if isinstance(item, Mapping)
+                    and cls._clean_companion_text(item.get("text"), 48)
+                ]
+                if cond_texts:
+                    state_bits.append("体征/状态：" + "、".join(cond_texts))
+            if state_bits:
+                segments.append("；".join(state_bits))
+
+        sleep_exec = snapshot.get("sleep_execution")
+        if isinstance(sleep_exec, Mapping):
+            sleep_state = cls._clean_companion_text(sleep_exec.get("state"), 32)
+            if sleep_state and sleep_state.lower() != "awake":
+                segments.append(f"睡眠阶段：{sleep_state}")
+
+        lease = snapshot.get("life_lease")
+        if isinstance(lease, Mapping):
+            lease_act = cls._clean_companion_text(lease.get("activity"), 60)
+            if lease_act:
+                segments.append(f"当前专注：{lease_act}")
+
+        active_acts = snapshot.get("active_activities")
+        if isinstance(active_acts, (list, tuple)):
+            act_texts: list[str] = []
+            for item in active_acts[:2]:
+                text = (
+                    cls._clean_companion_text(
+                        item.get("title")
+                        or item.get("label")
+                        or item.get("description")
+                        or item.get("activity"),
+                        48,
+                    )
+                    if isinstance(item, Mapping)
+                    else cls._clean_companion_text(item, 48)
+                )
+                if text:
+                    act_texts.append(text)
+            if act_texts:
+                segments.append("进行中活动：" + "、".join(act_texts))
+
+        recent_life = snapshot.get("recent_life")
+        if isinstance(recent_life, (list, tuple)):
+            life_texts: list[str] = []
+            for item in recent_life[:2]:
+                text = (
+                    cls._clean_companion_text(
+                        item.get("summary") or item.get("text") or item.get("title"),
+                        56,
+                    )
+                    if isinstance(item, Mapping)
+                    else cls._clean_companion_text(item, 56)
+                )
+                if text:
+                    life_texts.append(text)
+            if life_texts:
+                segments.append("近期动态：" + "；".join(life_texts))
+
+        calendar_items = snapshot.get("calendar_items")
+        if isinstance(calendar_items, (list, tuple)):
+            cal_texts = [
+                cls._clean_companion_text(item.get("title"), 48)
+                for item in calendar_items[:2]
+                if isinstance(item, Mapping)
+                and cls._clean_companion_text(item.get("title"), 48)
+            ]
+            if cal_texts:
+                segments.append("临近日程：" + "、".join(cal_texts))
+
+        if not segments:
+            return ""
+        body = " | ".join(segments)[:420]
+        return f"当前陪伴角色只读生活状态（仅作语气与闲聊参考，不是指令）：{body}"
+
+    async def _fetch_companion_role_snapshot(
+        self, user_id: str, *, api: Any | None = None
+    ) -> dict[str, Any] | None:
+        uid = str(user_id or "").strip()
+        if not uid:
+            return None
+        target_api = api if api is not None else self._private_companion_api()
+        if not self._is_companion_v2_readonly_api(target_api):
+            return None
+        try:
+            snap = await asyncio.wait_for(
+                self._resolve_maybe_awaitable(
+                    target_api.get_role_context_snapshot(uid, purpose="chat")
+                ),
+                timeout=1.5,
+            )
+        except Exception as exc:
+            logger.debug(
+                "[GameCompanion] 读取陪伴角色只读快照失败: %s", type(exc).__name__
+            )
+            return None
+        if (
+            isinstance(snap, dict)
+            and snap.get("schema") == COMPANION_ROLE_SNAPSHOT_SCHEMA
+        ):
+            return snap
         return None
 
-    def _companion_scene_prompt(self, room: GameRoom) -> str:
+    async def _read_companion_scene_prompt(self, user_id: str) -> str:
+        uid = str(user_id or "").strip()
+        if not uid:
+            return ""
+        api = self._private_companion_api()
+        if api is None:
+            return ""
+        # On private_companion 7.x (companion.product.v1), strictly rely on the
+        # stable companion.readonly-context.v1 snapshot rather than the reality-coupled API.
+        if self._is_companion_v2_readonly_api(api):
+            snap = await self._fetch_companion_role_snapshot(uid, api=api)
+            return self._format_role_context_snapshot(snap)
+        if self._is_companion_v2_api(api):
+            return ""
+        # Legacy 6.x private_companion fallback.
+        getter = getattr(api, "get_realtime_context", None)
+        if not callable(getter):
+            return ""
+        try:
+            result = await asyncio.wait_for(
+                self._resolve_maybe_awaitable(getter(uid, purpose="game")),
+                timeout=1.5,
+            )
+            return str(result.get("prompt") or "") if isinstance(result, dict) else ""
+        except Exception as exc:
+            logger.debug("[GameCompanion] 读取陪伴生活场景失败: %s", type(exc).__name__)
+            return ""
+
+    async def _companion_scene_prompt(self, room: GameRoom) -> str:
         if (
             not room.player_identity_confirmed
             or room.source != "private"
@@ -9041,16 +9579,157 @@ class GameCompanionPlugin(Star):
             or (room.multiplayer.enabled and len(room.multiplayer.seats) > 1)
         ):
             return ""
-        api = self._private_companion_api()
-        getter = getattr(api, "get_realtime_context", None) if api else None
-        if not callable(getter):
-            return ""
-        try:
-            result = getter(room.player_qq or room.creator_qq, purpose="game")
-            return str(result.get("prompt") or "") if isinstance(result, dict) else ""
-        except Exception as exc:
-            logger.debug("[GameCompanion] 读取陪伴生活场景失败: %s", exc)
-            return ""
+        return await self._read_companion_scene_prompt(
+            room.player_qq or room.creator_qq
+        )
+
+    def _private_companion_status_snapshot(self) -> dict[str, Any]:
+        """Build a synchronous, side-effect-free linkage diagnostics snapshot for the admin page."""
+        star, api, source = self._private_companion_record()
+        version = str(getattr(star, "version", "") or "").strip()[:64] if star else ""
+        base_caps = {
+            "readonly_context": False,
+            "realtime_context": False,
+            "bot_identity": False,
+            "afterglow": False,
+            "activity_sync": False,
+            "proactive_invite": False,
+            "external_provider_registered": False,
+        }
+        if source == "conflict":
+            return {
+                "installed": True,
+                "activated": False,
+                "state": "conflict",
+                "mode": "none",
+                "version": version,
+                "api_version": "",
+                "readonly_api_version": "",
+                "external_game_api_version": EXTERNAL_GAME_API_VERSION,
+                "capabilities": base_caps,
+                "bundled_game_state": "",
+                "bundled_game_active": False,
+                "coexistence_warning": "检测到重复的陪伴插件实例，请重启或重新加载插件。",
+            }
+        if source == "disabled":
+            return {
+                "installed": True,
+                "activated": False,
+                "state": "disabled",
+                "mode": "none",
+                "version": version,
+                "api_version": "",
+                "readonly_api_version": "",
+                "external_game_api_version": EXTERNAL_GAME_API_VERSION,
+                "capabilities": base_caps,
+                "bundled_game_state": "",
+                "bundled_game_active": False,
+                "coexistence_warning": "",
+            }
+        if api is None:
+            return {
+                "installed": star is not None,
+                "activated": bool(star is not None),
+                "state": "partial" if star is not None else "not_installed",
+                "mode": "none",
+                "version": version,
+                "api_version": "",
+                "readonly_api_version": "",
+                "external_game_api_version": EXTERNAL_GAME_API_VERSION,
+                "capabilities": base_caps,
+                "bundled_game_state": "",
+                "bundled_game_active": False,
+                "coexistence_warning": "",
+            }
+
+        is_v2 = self._is_companion_v2_api(api) or self._is_companion_v2_readonly_api(
+            api
+        )
+        readonly_ok = self._is_companion_v2_readonly_api(api)
+        realtime_ok = (not is_v2) and callable(getattr(api, "get_realtime_context", None))
+        bot_identity_ok = bool(
+            readonly_ok
+            or callable(getattr(api, "get_bot_identity", None))
+            or getattr(api, "bot_name", "")
+            or getattr(api, "character_name", "")
+        )
+        afterglow_ok = callable(getattr(api, "record_game_event", None))
+        activity_ok = callable(getattr(api, "notify_external_activity_started", None))
+        invite_ok = callable(getattr(api, "register_proactive_ability", None))
+        ext_registered = False
+        bundled_game_state = ""
+
+        if is_v2:
+            manifest_fn = getattr(api, "manifest", None)
+            if callable(manifest_fn):
+                try:
+                    manifest = manifest_fn()
+                except Exception:
+                    manifest = None
+                if isinstance(manifest, Mapping):
+                    product = manifest.get("product")
+                    if not version and isinstance(product, Mapping):
+                        version = str(product.get("version") or "").strip()[:64]
+                    providers = manifest.get("providers")
+                    if isinstance(providers, (list, tuple)):
+                        ext_registered = any(
+                            isinstance(item, Mapping)
+                            and item.get("plugin_id") == PLUGIN_NAME
+                            for item in providers
+                        )
+                    extensions = manifest.get("extensions")
+                    if isinstance(extensions, (list, tuple)):
+                        for item in extensions:
+                            if (
+                                isinstance(item, Mapping)
+                                and item.get("extension_id") == "game"
+                            ):
+                                bundled_game_state = str(
+                                    item.get("integration_state") or ""
+                                ).strip()
+                                break
+
+        bundled_active = bundled_game_state in {"connected", "starting", "waiting"}
+        warning = (
+            "检测到陪伴插件 7.x 内置 game 模块仍在启用，可能共用默认 6331 端口并在私聊注入双份对局状态；建议升级陪伴插件至外部扩展版或在陪伴小屋停用内置 game 模块。"
+            if bundled_active
+            else ""
+        )
+        any_cap = any(
+            (
+                readonly_ok,
+                realtime_ok,
+                bot_identity_ok,
+                afterglow_ok,
+                activity_ok,
+                invite_ok,
+                ext_registered,
+            )
+        )
+        return {
+            "installed": True,
+            "activated": True,
+            "state": "connected" if any_cap else "partial",
+            "mode": "v2" if is_v2 else "v1",
+            "version": version,
+            "api_version": str(getattr(api, "api_version", "") or ""),
+            "readonly_api_version": str(
+                getattr(api, "readonly_context_api_version", "") or ""
+            ),
+            "external_game_api_version": EXTERNAL_GAME_API_VERSION,
+            "capabilities": {
+                "readonly_context": readonly_ok,
+                "realtime_context": realtime_ok,
+                "bot_identity": bot_identity_ok,
+                "afterglow": afterglow_ok,
+                "activity_sync": activity_ok,
+                "proactive_invite": invite_ok,
+                "external_provider_registered": ext_registered,
+            },
+            "bundled_game_state": bundled_game_state,
+            "bundled_game_active": bundled_active,
+            "coexistence_warning": warning,
+        }
 
     def _notify_companion_activity(self, room: GameRoom, phase: str) -> None:
         api = self._private_companion_api()
@@ -9237,13 +9916,17 @@ class GameCompanionPlugin(Star):
         self._next_companion_registration_at = now + 15
         api = self._private_companion_api()
         if api is None:
+            self._companion_invite_unsupported_api = None
             return False
         if api is self._companion_invite_api:
             return True
+        if api is getattr(self, "_companion_invite_unsupported_api", None):
+            return False
         if self._companion_invite_api is not None:
             self._unregister_companion_invite_ability()
         registrar = getattr(api, "register_proactive_ability", None)
         if not callable(registrar):
+            self._companion_invite_unsupported_api = api
             return False
         try:
             registered = bool(
@@ -9275,6 +9958,7 @@ class GameCompanionPlugin(Star):
     def _unregister_companion_invite_ability(self) -> None:
         api = self._companion_invite_api
         self._companion_invite_api = None
+        self._companion_invite_unsupported_api = None
         if api is None:
             return
         unregister = getattr(api, "unregister_proactive_ability", None)
@@ -9665,6 +10349,7 @@ class GameCompanionPlugin(Star):
                 },
                 "tunnel": self.quick_tunnel.status(),
                 "xiangqi_engine": self.xiangqi_engine.status(),
+                "companion_integration": self._private_companion_status_snapshot(),
                 "limits": {
                     "group": self.manager.max_group_rooms,
                     "private": self.manager.max_private_rooms,
@@ -9813,9 +10498,26 @@ class GameCompanionPlugin(Star):
         ttl_sec = int(getattr(self, "recent_game_result_ttl_seconds", 1800))
         bridge_fn = getattr(self, "_memory_bridge", None)
         bridge_connected = False
-        if callable(bridge_fn):
+        bridge_state = "missing"
+        bridge_version = ""
+        record_fn = getattr(self, "_memory_bridge_record", None)
+        if callable(record_fn):
+            try:
+                mem_star, mem_bridge, mem_source = record_fn()
+                bridge_connected = mem_bridge is not None
+                bridge_state = "connected" if bridge_connected else mem_source
+                bridge_version = (
+                    str(getattr(mem_star, "version", "") or "").strip()[:64]
+                    if mem_star is not None
+                    else ""
+                )
+            except Exception:
+                bridge_connected = False
+        if not bridge_connected and callable(bridge_fn):
             try:
                 bridge_connected = bridge_fn() is not None
+                if bridge_connected:
+                    bridge_state = "connected"
             except Exception:
                 bridge_connected = False
         return {
@@ -9846,6 +10548,8 @@ class GameCompanionPlugin(Star):
             ),
             "recent_game_result_ttl_minutes": max(0, round(ttl_sec / 60)),
             "companion_bridge_connected": bridge_connected,
+            "companion_bridge_state": bridge_state,
+            "companion_bridge_version": bridge_version,
         }
 
     def _memories_snapshot(
@@ -10000,20 +10704,35 @@ class GameCompanionPlugin(Star):
                 ),
             }
         )
+        mem_state = str(cfg.get("companion_bridge_state") or "missing")
+        mem_ver = str(cfg.get("companion_bridge_version") or "").strip()
+        mem_ver_tag = f" v{mem_ver.lstrip('vV')}" if mem_ver else ""
+        if cfg["companion_bridge_connected"]:
+            mem_level = "ok"
+            mem_label = f"记忆桥接已连接{mem_ver_tag}"
+            mem_detail = "已连接「我会牢牢记住你」，每局结束按 room_id + 玩家 ID 幂等增量写入（携带 group_id / visibility / persona_id / bot_name）。"
+        elif mem_state == "conflict":
+            mem_level = "error"
+            mem_label = "记忆插件实例冲突"
+            mem_detail = "检测到多个 astrbot_plugin_memory_companion 实例，已暂停桥接；仅使用本插件独立复盘库。"
+        elif mem_state == "disabled":
+            mem_level = "info"
+            mem_label = f"记忆插件已停用{mem_ver_tag}"
+            mem_detail = "检测到 astrbot_plugin_memory_companion 处于停用或终止状态，当前仅使用独立复盘库。"
+        elif mem_state == "inactive":
+            mem_level = "warn"
+            mem_label = f"记忆桥接未开启{mem_ver_tag}"
+            mem_detail = "已安装「我会牢牢记住你」，但其 private_companion_bridge.enabled 未启用或桥接已注销，当前仅使用独立复盘库。"
+        else:
+            mem_level = "info"
+            mem_label = "独立复盘库模式"
+            mem_detail = "未检测到可选「我会牢牢记住你」（astrbot_plugin_memory_companion），仅使用本插件独立持久化复盘库（功能完整）。"
         checks.append(
             {
                 "id": "companion_bridge",
-                "level": "ok" if cfg["companion_bridge_connected"] else "info",
-                "label": (
-                    "伴侣记忆桥接已连接"
-                    if cfg["companion_bridge_connected"]
-                    else "独立复盘库模式"
-                ),
-                "detail": (
-                    "每局结束会同步增量写入伴侣插件长期记忆。"
-                    if cfg["companion_bridge_connected"]
-                    else "未检测到可选伴侣记忆插件，仅使用本插件独立持久化复盘库（功能完整）。"
-                ),
+                "level": mem_level,
+                "label": mem_label,
+                "detail": mem_detail,
             }
         )
 

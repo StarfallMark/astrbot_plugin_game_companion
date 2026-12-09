@@ -2,6 +2,24 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.16.4 - 2026-12-09
+
+### 陪伴插件 7.x 外部扩展联动 & 记忆插件 2.6.x 桥接加固
+
+- **「我会永远陪着你」（`astrbot_plugin_private_companion`）7.x 外部扩展适配（兼容 6.x）**：
+  - 挂载 `self.extension_api`（`GameCompanionExtensionAPI`，`api_version = "companion.external-game.v1"`）：暴露同步零副作用的 `companion_v2_status()`（`companion.provider-status.v1`，不启动懒加载房间服务），并统一对外提供 `mobile_status()`、`mobile_create_room()`、新增的 `mobile_rematch_room()`（按 `mobile:<user_id>` 严格隔离，支持已结束局原房重开、`force=True` 重建及跨用户越权拒绝）以及仅在服务运行中返回的 `local_base_url()`。
+  - 改写 `_private_companion_record()` / `_private_companion_api()`：按 7.x 扩展规范优先通过 `context.get_all_stars()` 精确匹配唯一激活实例的 `extension_api`（不跨重载缓存，兼容回退 6.x `get_private_companion_api()`）。
+  - 将 `_companion_scene_prompt()` 与 `_companion_scene_for_visitor()` 改为异步：7.x 仅读取官方稳定只读契约 `companion.readonly-context.v1`（`await api.get_role_context_snapshot(user_id, purpose="chat")`），格式化为有界生活状态摘要，不依赖内置 `reality` 模块、不读取私聊原话、不重复注入整段人设；6.x 保留 `get_realtime_context()` 并兼容 `await`。
+  - `_resolve_bot_display_name()` 第 1 优先级补充 7.x `role_profile.name` 读取；7.x 缺失主动邀约注册 API 时按 `api` 实例静默缓存，避免周期性无效重试；不注册 `register_memory_provider` 单例槽位，避免与外部记忆插件冲突。
+- **「星光游戏管理台」新增陪伴插件联动诊断卡片（`pages/游戏管理台/`）**：
+  - 「通道、引擎与联动」升级为宽屏 3 列响应式布局，新增摘要角标 `#companionSummaryChip` 与「陪伴插件联动」状态卡，实时显示接入版本（7.x / 6.x / 已停用 / 实例冲突 / 未安装）、各项子能力状态，并在检测到旧版 7.x 内置 `game` 模块仍处于启用状态时弹出并存警告条（提示默认 `6331` 端口与私聊双份注入风险）。
+- **「我会牢牢记住你」（`astrbot_plugin_memory_companion` 2.6.x）桥接修复与加固（`main.py`）**：
+  - 修复 `_record_room_memory()` 未传 `group_id` 与显式 `visibility` 导致群聊共同游玩经历在 `v2.6.15` 下丢失群归属并错归 `private_pair` 的问题（现群聊显式传 `group_id=room.group_id` + `visibility="group_public"`，私聊传 `group_id=""` + `visibility="private_pair"`）。
+  - 读写双端补充多人格归属与名称字段（写入传非占位 `persona_id` 与 `bot_name`，`compose_context()` 传 `persona_id` 与 `user_name` 并增加 `1.5s` 超时保护）。
+  - 新增 `_memory_bridge_record()` / `_is_memory_bridge_active()`，优先从 `context.get_all_stars()` 精确发现唯一激活实例并校验 `_active` / `_terminated`，同时在「复盘记忆」诊断项中细化展示版本号与连接/未开启/停用/冲突状态。
+- **文档与测试（`README.md`, `tests/test_private_companion_integration.py`）**：
+  - 更新 `README.md` 陪伴联动章节（涵盖 7.x 外部扩展模式、`memory_companion` 2.6.x 桥接与 `enable_p5_b1_bridge_gate` 说明、6.x 旧版兼容）；补充 6 组回归用例，全量 **662 passed / 0 failed**，`ruff check` 与 `node --check` 零报错。
+
 ## 0.16.3 - 2026-12-09
 
 ### AstrBot 4.30.x 全量兼容修复（完整保留 4.24.2 / 4.28.2 向后兼容）

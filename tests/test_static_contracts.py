@@ -200,7 +200,7 @@ def test_metadata_registers_default_management_page() -> None:
     # AstrBot >=4.30 resolve_market_category requires lowercase ASCII slug
     assert metadata.get("category") == "entertainment"
     assert re.fullmatch(r"[a-z0-9][a-z0-9_]*", str(metadata.get("category", "")))
-    assert metadata["version"] == "0.16.3"
+    assert metadata["version"] == "0.16.4"
 
     # Forward-compat guard: manager.js accepts both AstrBotPluginView (4.30+)
     # and AstrBotPluginPage (4.24-4.29), and main.py avoids bare request.args.

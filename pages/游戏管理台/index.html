@@ -130,16 +130,17 @@
         </article>
       </section>
 
-      <section id="servicesDock" class="services-dock" aria-label="运行通道与引擎状态">
+      <section id="servicesDock" class="services-dock" aria-label="运行通道、引擎与陪伴联动状态">
         <header class="services-dock-header">
           <div class="services-dock-left">
             <span class="dock-heading">
               <i data-lucide="server"></i>
-              <h2>通道与引擎</h2>
+              <h2>通道、引擎与联动</h2>
             </span>
             <div class="dock-summary-chips">
               <span id="tunnelSummaryChip" class="mini-status-chip">Tunnel · 检查中</span>
               <span id="engineSummaryChip" class="mini-status-chip">Pikafish · 检查中</span>
+              <span id="companionSummaryChip" class="mini-status-chip">陪伴联动 · 检查中</span>
             </div>
           </div>
           <button id="toggleServices" class="ghost-button" type="button" aria-expanded="true" aria-controls="servicesCollapse">
@@ -201,6 +202,32 @@
                   <button id="engineAction" class="secondary-button compact btn-shimmer" type="button" disabled>
                     <i data-lucide="download"></i><span>安装 / 更新</span>
                   </button>
+                </div>
+              </article>
+
+              <article class="service-card" aria-label="陪伴插件联动">
+                <div class="service-card-top">
+                  <div class="engine-identity">
+                    <span class="engine-icon icon-jade" aria-hidden="true"><i data-lucide="heart-handshake"></i></span>
+                    <div class="engine-copy">
+                      <strong>陪伴插件联动</strong>
+                      <span id="companionDetail" class="engine-detail">正在检测 astrbot_plugin_private_companion</span>
+                    </div>
+                  </div>
+                  <span id="companionBadge" class="service-badge">检查中</span>
+                </div>
+
+                <div id="companionCapsBar" class="engine-meta-bar companion-caps-bar" aria-label="陪伴联动子能力">
+                  <span class="service-meta-pill">等待检测</span>
+                </div>
+
+                <div id="companionAlertBar" class="companion-alert-bar" role="status" hidden>
+                  <i data-lucide="alert-triangle" aria-hidden="true"></i>
+                  <span id="companionAlertText"></span>
+                </div>
+
+                <div class="service-card-footer">
+                  <span id="companionMeta" class="service-meta-tag">可选扩展 · 未安装可独立运行</span>
                 </div>
               </article>
             </div>

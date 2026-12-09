@@ -1515,6 +1515,125 @@
     renderReadinessPills();
   }
 
+  function renderCompanionIntegration(data) {
+    const info = (data && typeof data.companion_integration === "object" && data.companion_integration) || {};
+    const caps = (info.capabilities && typeof info.capabilities === "object") ? info.capabilities : {};
+    const badge = document.getElementById("companionBadge");
+    const detail = document.getElementById("companionDetail");
+    const capsBar = document.getElementById("companionCapsBar");
+    const alertBar = document.getElementById("companionAlertBar");
+    const alertText = document.getElementById("companionAlertText");
+    const meta = document.getElementById("companionMeta");
+    const summaryChip = document.getElementById("companionSummaryChip");
+    if (!badge || !detail || !capsBar) return;
+
+    const state = String(info.state || "not_installed");
+    const mode = String(info.mode || "none");
+    const version = String(info.version || "").trim();
+    const versionText = version ? `v${version.replace(/^v/i, "")}` : "";
+    const bundledActive = Boolean(info.bundled_game_active);
+    const warning = String(info.coexistence_warning || "").trim();
+
+    let badgeText = "未安装";
+    let badgeTone = "";
+    let chipText = "陪伴联动 · 未安装";
+    let chipTone = "";
+    let detailText = "未检测到 astrbot_plugin_private_companion，独立完整运行";
+    let detailCls = "engine-detail";
+    let metaText = "可选扩展 · 已暴露 companion.external-game.v1";
+
+    if (state === "conflict") {
+      badgeText = "实例冲突";
+      badgeTone = "error";
+      chipText = "陪伴联动 · 冲突";
+      chipTone = "error";
+      detailText = warning || "检测到重复的陪伴插件实例，请重新加载插件";
+      detailCls = "engine-detail is-error";
+      metaText = "已暂停探测以避免跨实例调用";
+    } else if (state === "disabled") {
+      badgeText = "已停用";
+      badgeTone = "warn";
+      chipText = "陪伴联动 · 已停用";
+      chipTone = "warn";
+      detailText = `${versionText ? `${versionText} · ` : ""}陪伴插件当前处于停用状态`;
+      metaText = "启用后自动重新发现，无需重启本插件";
+    } else if (state === "connected" && mode === "v2") {
+      badgeText = bundledActive ? "注意并存" : "7.x 已接入";
+      badgeTone = bundledActive ? "warn" : "online";
+      chipText = bundledActive ? "陪伴联动 · 并存提醒" : "陪伴联动 · 7.x";
+      chipTone = bundledActive ? "warn" : "online";
+      detailText = `${versionText ? `${versionText} · ` : ""}${caps.readonly_context ? "已接入稳定只读角色快照与显示名" : "已发现 7.x 宿主扩展接口"}`;
+      metaText = caps.external_provider_registered
+        ? "已在陪伴小屋登记为外部游戏扩展 · 写回接口未开放时自动降级"
+        : "尚未在陪伴小屋登记外部目录 · 请使用外部扩展版陪伴插件";
+    } else if (state === "connected" && mode === "v1") {
+      badgeText = "6.x 已接入";
+      badgeTone = "online";
+      chipText = "陪伴联动 · 6.x";
+      chipTone = "online";
+      detailText = `${versionText ? `${versionText} · ` : ""}旧版实时场景 / 事件扩展接口已连接`;
+      metaText = "兼容模式 · 建议后续升级至 7.x 外部扩展联动";
+    } else if (state === "partial") {
+      badgeText = "接口未就绪";
+      badgeTone = "warn";
+      chipText = "陪伴联动 · 等待接口";
+      chipTone = "warn";
+      detailText = `${versionText ? `${versionText} · ` : ""}已安装陪伴插件，等待扩展接口就绪或版本升级`;
+      metaText = "支持 7.x companion.readonly-context.v1 与 6.x 旧接口";
+    }
+
+    badge.textContent = badgeText;
+    badge.className = badgeTone ? `service-badge ${badgeTone}` : "service-badge";
+    detail.textContent = detailText;
+    detail.title = detailText;
+    detail.className = detailCls;
+    if (summaryChip) {
+      summaryChip.textContent = chipText;
+      summaryChip.className = chipTone ? `mini-status-chip ${chipTone}` : "mini-status-chip";
+    }
+    if (meta) {
+      meta.textContent = metaText;
+      meta.title = metaText;
+    }
+
+    const pills = [];
+    if (mode === "v2") {
+      pills.push({ label: "只读快照", tone: caps.readonly_context ? "is-ok" : "is-muted" });
+      pills.push({ label: "角色名", tone: caps.bot_identity ? "is-ok" : "is-muted" });
+      pills.push({
+        label: caps.external_provider_registered ? "外部已登记" : "外部未登记",
+        tone: caps.external_provider_registered ? "is-ok" : "is-warn",
+      });
+      pills.push({
+        label: bundledActive ? "内置 game 启用中" : "无内置冲突",
+        tone: bundledActive ? "is-warn" : "is-ok",
+      });
+    } else if (mode === "v1") {
+      pills.push({ label: "生活场景", tone: caps.realtime_context ? "is-ok" : "is-muted" });
+      pills.push({ label: "角色名", tone: caps.bot_identity ? "is-ok" : "is-muted" });
+      pills.push({ label: "余韵上报", tone: caps.afterglow ? "is-ok" : "is-muted" });
+      pills.push({ label: "主动邀约", tone: caps.proactive_invite ? "is-ok" : "is-muted" });
+    } else {
+      pills.push({ label: "状态协议 v1", tone: "is-muted" });
+      pills.push({ label: "独立复盘库运行", tone: "is-ok" });
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of pills) {
+      const span = document.createElement("span");
+      span.className = `service-meta-pill ${item.tone}`;
+      span.textContent = item.label;
+      frag.appendChild(span);
+    }
+    capsBar.replaceChildren(frag);
+
+    if (alertBar && alertText) {
+      const showAlert = Boolean(warning && bundledActive);
+      alertBar.hidden = !showAlert;
+      alertText.textContent = showAlert ? warning : "";
+    }
+  }
+
   function renderCloudflared(data) {
     const badge = document.getElementById("cloudflaredBadge");
     const detail = document.getElementById("cloudflaredDetail");
@@ -1634,6 +1753,125 @@
     renderReadinessPills();
   }
 
+  function renderCompanionIntegration(data) {
+    const info = (data && typeof data.companion_integration === "object" && data.companion_integration) || {};
+    const caps = (info.capabilities && typeof info.capabilities === "object") ? info.capabilities : {};
+    const badge = document.getElementById("companionBadge");
+    const detail = document.getElementById("companionDetail");
+    const capsBar = document.getElementById("companionCapsBar");
+    const alertBar = document.getElementById("companionAlertBar");
+    const alertText = document.getElementById("companionAlertText");
+    const meta = document.getElementById("companionMeta");
+    const summaryChip = document.getElementById("companionSummaryChip");
+    if (!badge || !detail || !capsBar) return;
+
+    const state = String(info.state || "not_installed");
+    const mode = String(info.mode || "none");
+    const version = String(info.version || "").trim();
+    const versionText = version ? `v${version.replace(/^v/i, "")}` : "";
+    const bundledActive = Boolean(info.bundled_game_active);
+    const warning = String(info.coexistence_warning || "").trim();
+
+    let badgeText = "未安装";
+    let badgeTone = "";
+    let chipText = "陪伴联动 · 未安装";
+    let chipTone = "";
+    let detailText = "未检测到 astrbot_plugin_private_companion，独立完整运行";
+    let detailCls = "engine-detail";
+    let metaText = "可选扩展 · 已暴露 companion.external-game.v1";
+
+    if (state === "conflict") {
+      badgeText = "实例冲突";
+      badgeTone = "error";
+      chipText = "陪伴联动 · 冲突";
+      chipTone = "error";
+      detailText = warning || "检测到重复的陪伴插件实例，请重新加载插件";
+      detailCls = "engine-detail is-error";
+      metaText = "已暂停探测以避免跨实例调用";
+    } else if (state === "disabled") {
+      badgeText = "已停用";
+      badgeTone = "warn";
+      chipText = "陪伴联动 · 已停用";
+      chipTone = "warn";
+      detailText = `${versionText ? `${versionText} · ` : ""}陪伴插件当前处于停用状态`;
+      metaText = "启用后自动重新发现，无需重启本插件";
+    } else if (state === "connected" && mode === "v2") {
+      badgeText = bundledActive ? "注意并存" : "7.x 已接入";
+      badgeTone = bundledActive ? "warn" : "online";
+      chipText = bundledActive ? "陪伴联动 · 并存提醒" : "陪伴联动 · 7.x";
+      chipTone = bundledActive ? "warn" : "online";
+      detailText = `${versionText ? `${versionText} · ` : ""}${caps.readonly_context ? "已接入稳定只读角色快照与显示名" : "已发现 7.x 宿主扩展接口"}`;
+      metaText = caps.external_provider_registered
+        ? "已在陪伴小屋登记为外部游戏扩展 · 写回接口未开放时自动降级"
+        : "尚未在陪伴小屋登记外部目录 · 请使用外部扩展版陪伴插件";
+    } else if (state === "connected" && mode === "v1") {
+      badgeText = "6.x 已接入";
+      badgeTone = "online";
+      chipText = "陪伴联动 · 6.x";
+      chipTone = "online";
+      detailText = `${versionText ? `${versionText} · ` : ""}旧版实时场景 / 事件扩展接口已连接`;
+      metaText = "兼容模式 · 建议后续升级至 7.x 外部扩展联动";
+    } else if (state === "partial") {
+      badgeText = "接口未就绪";
+      badgeTone = "warn";
+      chipText = "陪伴联动 · 等待接口";
+      chipTone = "warn";
+      detailText = `${versionText ? `${versionText} · ` : ""}已安装陪伴插件，等待扩展接口就绪或版本升级`;
+      metaText = "支持 7.x companion.readonly-context.v1 与 6.x 旧接口";
+    }
+
+    badge.textContent = badgeText;
+    badge.className = badgeTone ? `service-badge ${badgeTone}` : "service-badge";
+    detail.textContent = detailText;
+    detail.title = detailText;
+    detail.className = detailCls;
+    if (summaryChip) {
+      summaryChip.textContent = chipText;
+      summaryChip.className = chipTone ? `mini-status-chip ${chipTone}` : "mini-status-chip";
+    }
+    if (meta) {
+      meta.textContent = metaText;
+      meta.title = metaText;
+    }
+
+    const pills = [];
+    if (mode === "v2") {
+      pills.push({ label: "只读快照", tone: caps.readonly_context ? "is-ok" : "is-muted" });
+      pills.push({ label: "角色名", tone: caps.bot_identity ? "is-ok" : "is-muted" });
+      pills.push({
+        label: caps.external_provider_registered ? "外部已登记" : "外部未登记",
+        tone: caps.external_provider_registered ? "is-ok" : "is-warn",
+      });
+      pills.push({
+        label: bundledActive ? "内置 game 启用中" : "无内置冲突",
+        tone: bundledActive ? "is-warn" : "is-ok",
+      });
+    } else if (mode === "v1") {
+      pills.push({ label: "生活场景", tone: caps.realtime_context ? "is-ok" : "is-muted" });
+      pills.push({ label: "角色名", tone: caps.bot_identity ? "is-ok" : "is-muted" });
+      pills.push({ label: "余韵上报", tone: caps.afterglow ? "is-ok" : "is-muted" });
+      pills.push({ label: "主动邀约", tone: caps.proactive_invite ? "is-ok" : "is-muted" });
+    } else {
+      pills.push({ label: "状态协议 v1", tone: "is-muted" });
+      pills.push({ label: "独立复盘库运行", tone: "is-ok" });
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of pills) {
+      const span = document.createElement("span");
+      span.className = `service-meta-pill ${item.tone}`;
+      span.textContent = item.label;
+      frag.appendChild(span);
+    }
+    capsBar.replaceChildren(frag);
+
+    if (alertBar && alertText) {
+      const showAlert = Boolean(warning && bundledActive);
+      alertBar.hidden = !showAlert;
+      alertText.textContent = showAlert ? warning : "";
+    }
+  }
+
   function latencyTier(ms) {
     if (ms < 150) return { cls: "is-good", label: "通畅", toastTone: "success" };
     if (ms < 450) return { cls: "is-warn", label: "一般", toastTone: "info" };
@@ -1700,6 +1938,7 @@
       renderMetrics(data);
       renderService(data);
       renderEngine(data);
+      renderCompanionIntegration(data);
       renderRooms(force, { animate: !hasLoadedRoomsOnce });
       hasLoadedRoomsOnce = true;
       const syncPill = document.getElementById("syncPill");

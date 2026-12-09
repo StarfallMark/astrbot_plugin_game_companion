@@ -109,13 +109,23 @@ WebUI 的身份区域可以取消当前浏览器信任；在 QQ 中发送 `/game
 
 ## 陪伴联动
 
-安装支持游戏事件扩展 API 的“我会永远陪着你”后，可以分别开启游戏情绪余韵和主动邀请。两项默认关闭；陪伴插件缺失、尚未加载或版本较旧时只跳过联动，不影响创建房间和进行游戏。
+本插件可独立完整运行，也支持与「我会永远陪着你」（`astrbot_plugin_private_companion`）联动：
 
-情绪余韵在每局结束后立即按实际玩家分别结算。事件只包含游戏、胜负、累计比分、难度和房间来源等结构化信息，不包含棋谱、隐藏汤底或其他玩家的对话。仅绑定后真正进入过玩家席的用户收到胜负余韵；匿名用户和仅旁观者不会参与结算。长期共同经历仍在房间销毁时按原规则汇总。
+- **7.x 外部扩展联动（推荐）**：
+  - 自动通过 AstrBot 已激活插件目录发现 `astrbot_plugin_private_companion` 的 `extension_api`（不跨重载缓存）。
+  - 在私聊单人已绑定房间内，通过稳定只读契约 `companion.readonly-context.v1`（`get_role_context_snapshot()`）同步角色当前生活状态与显示名（`role_profile.name`），不依赖内置 `reality` 模块，不读取原始私聊历史。
+  - 本插件对外暴露 `extension_api`（`companion.external-game.v1`），提供同步零副作用的 `companion_v2_status()`（`companion.provider-status.v1`）以及移动端 `mobile_status`、`mobile_create_room`、`mobile_rematch_room`、`local_base_url` 委派能力。
+  - 可在「星光游戏管理台 → 通道、引擎与联动」卡片中查看当前接入版本与各子能力状态。若使用的是仍保留内置 7 游戏模块的旧版 7.x，建议升级至外部扩展版或在陪伴小屋停用内置 `game` 模块，避免默认 `6331` 端口占用及私聊双份上下文注入。
+  - 若群聊启用精简工具模式（`lean`），需配套包含 `game_companion_` 工具前缀放行的陪伴插件版本（私聊与 `/game` 命令不受影响）。
+  - 7.x 未开放的旧版写回/主动邀请接口会自动安静降级；本插件也不会抢占 `register_memory_provider` 单例槽位，避免与外部记忆插件冲突。
 
-胜负余韵与陪伴插件已有的“受伤/拒绝”状态相互独立。陪伴人格可以很在乎输赢，也可以更在乎共同参与；连续胜负会累积，但竞争情绪和陪伴温度各自拥有由人格判断的上限与持续时间。WebUI 中提出“再来一局”时，陪伴插件会结合实际用语决定清除、缩短、保留或延长当前余韵。
+- **记忆插件「我会牢牢记住你」（`astrbot_plugin_memory_companion` 2.6.x）**：
+  - 无需修改记忆插件源码；自动通过已激活插件实例及 `get_memory_companion_bridge()` 发现活跃桥接（会校验 `activated`、`_active` 与 `_terminated` 状态），并在「复盘记忆」诊断条中展示版本与连接状态。
+  - **读取**：私聊单人已绑定房间内通过 `compose_context()` 按 `retrieval_profile="companion"` 补充长期记忆上下文（携带 `persona_id` 与 `user_name`，1.5 秒超时保护）。默认开箱即用；若你在记忆插件中手动开启了 `private_companion_bridge.enable_p5_b1_bridge_gate`，第三方无凭证读取会静默跳过。
+  - **写入**：开启 `record_shared_experience` 时，每局结束按 `memory_id = game-companion-<room_id>-<user_id>` 幂等更新 `record_shared_experience()`，完整传入 `group_id`、`visibility`（群聊 `group_public` / 私聊 `private_pair`）、`persona_id` 与 `bot_name`（受记忆插件 `private_companion_bridge.accept_external_records` 控制，默认开启）。
 
-主动邀请复用陪伴插件的主动消息链，不由游戏插件自行定时发送。开启后只注册一个候选能力，最终是否邀请仍受人格、日程、关系、免打扰、每日主动额度和冷却控制。邀请本身不会提前创建房间；用户明确接受后，仍由正常 QQ 对话中的游戏工具创建并发送链接。
+- **6.x 旧版兼容**：
+  - 安装支持游戏事件扩展 API 的旧版“我会永远陪着你”时，仍兼容 `get_realtime_context`、角色名读取，以及默认关闭的游戏情绪余韵（`record_game_event`）、活动状态同步和主动邀请能力注册；陪伴插件缺失、未启用或版本不匹配时自动跳过，不影响创建房间和进行游戏。
 
 ## 贪心骰子
 
