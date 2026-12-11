@@ -1556,6 +1556,7 @@ class MatchRecapStore:
         session_id: str,
         scope: RecapScope,
         sender_qq: str = "",
+        group_id: str = "",
         within_seconds: float | None = None,
         now: float | None = None,
     ) -> list[MatchRecap]:
@@ -1563,14 +1564,31 @@ class MatchRecapStore:
         self._prune_locked(now=cur)
         sid = str(session_id or "").strip()
         qq = str(sender_qq or "").strip()
+        # Group session isolation (unique_session) gives each member a different
+        # unified_msg_origin, so also match the same group on the same platform.
+        gid = str(group_id or "").strip()[:32]
+        platform = sid.split(":", 1)[0].strip() if ":" in sid else ""
         results: list[MatchRecap] = []
         for rec in self._recaps:
             if within_seconds is not None and within_seconds >= 0:
                 if cur - rec.created_at > within_seconds:
                     continue
             if scope == "group":
-                # Strict isolation: group chat sees ONLY group recaps from THIS exact session.
-                if rec.scope != "group" or rec.session_id != sid:
+                # Strict isolation: group chat sees ONLY group recaps from THIS group.
+                if rec.scope != "group":
+                    continue
+                rec_platform = (
+                    rec.session_id.split(":", 1)[0].strip()
+                    if ":" in rec.session_id
+                    else ""
+                )
+                same_group = bool(
+                    gid
+                    and platform
+                    and rec.group_id == gid
+                    and rec_platform == platform
+                )
+                if rec.session_id != sid and not same_group:
                     continue
             else:
                 # Strict isolation: private chat sees ONLY private recaps belonging to sender_qq.
@@ -1595,6 +1613,7 @@ class MatchRecapStore:
         session_id: str,
         scope: RecapScope,
         sender_qq: str = "",
+        group_id: str = "",
         limit: int = 5,
         within_seconds: float | None = None,
         now: float | None = None,
@@ -1605,6 +1624,7 @@ class MatchRecapStore:
                 session_id=session_id,
                 scope=scope,
                 sender_qq=sender_qq,
+                group_id=group_id,
                 within_seconds=within_seconds,
                 now=now,
             )
@@ -1617,6 +1637,7 @@ class MatchRecapStore:
         session_id: str,
         scope: RecapScope,
         sender_qq: str = "",
+        group_id: str = "",
         limit: int = 1,
         within_seconds: float | None = None,
         now: float | None = None,
@@ -1629,6 +1650,7 @@ class MatchRecapStore:
                 session_id=session_id,
                 scope=scope,
                 sender_qq=sender_qq,
+                group_id=group_id,
                 within_seconds=within_seconds,
                 now=now,
             )

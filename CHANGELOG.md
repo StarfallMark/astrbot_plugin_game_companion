@@ -2,6 +2,18 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.16.5 - 2026-12-11
+
+### 修复群内成员独立会话（`unique_session`）下的群房间与复盘匹配（Fixes #10）
+
+- **房间匹配与玩家绑定（`room_manager.py`, `main.py`）**：
+  - 新增 `RoomManager.room_in_conversation()` / `for_conversation()` 及 `GameCompanionPlugin._event_conversation()` / `_event_rooms()`，`bind_visitor_identity()` 新增可选 `platform` 与 `group_id` 参数。
+  - 在保留 `session_id` 精确匹配与私聊严格隔离的前提下，群聊房间（`room.source == "group"`）额外支持**非空 `platform` + 非空 `group_id`** 匹配，解决开启 AstrBot `platform_settings.unique_session` 或适配器独立会话开关（如微信 Native `unique_session`）后，非房主群成员无法 `/绑定玩家`、`/game 房间` / `/game 切换` / `/game 邀请Bot` / `/游戏伴侣` 找不到群房间以及再次开局重复建房的问题。
+- **群聊复盘可见性（`match_recap.py`, `main.py`）**：
+  - `MatchRecapStore.list_recent()` / `search()` 新增可选 `group_id` 参数，群 scope 下对同群号且平台前缀一致（要求 `session_id` 含 `:` 且前缀非空）的复盘彼此可见，覆盖 `/game 复盘`、`game_companion_recall_match` 与 LLM 群复盘注入；私聊查询保持严格隔离且不额外传递 `group_id`。
+- **测试（`tests/test_group_session_isolation.py`）**：
+  - 新增群独立会话隔离回归测试，覆盖非房主绑定、跨群/跨平台/空平台隔离、插件指令解析以及复盘可见性（含无冒号与空平台前缀边界）。感谢 `@qiupo` 在 #10 提交的问题定位与基础补丁。
+
 ## 0.16.4 - 2026-12-09
 
 ### 陪伴插件 7.x 外部扩展联动 & 记忆插件 2.6.x 桥接加固

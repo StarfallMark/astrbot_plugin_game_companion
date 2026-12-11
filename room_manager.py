@@ -652,6 +652,48 @@ class RoomManager:
         """Return rooms attached to one real AstrBot conversation."""
         return [room for room in self.rooms.values() if room.session_id == session_id]
 
+    @staticmethod
+    def room_in_conversation(
+        room: GameRoom,
+        session_id: str,
+        *,
+        platform: str = "",
+        group_id: str = "",
+    ) -> bool:
+        """Match a room to a conversation, tolerating per-member group sessions.
+
+        When AstrBot or an adapter enables group session isolation
+        (unique_session), every member of one group gets a different
+        unified_msg_origin, so group rooms also match by platform and group ID.
+        """
+        if room.session_id == str(session_id or ""):
+            return True
+        normalized_group = str(group_id or "").strip()
+        normalized_platform = str(platform or "").strip()
+        return bool(
+            normalized_group
+            and normalized_platform
+            and room.source == "group"
+            and room.group_id == normalized_group
+            and str(room.platform or "").strip() == normalized_platform
+        )
+
+    def for_conversation(
+        self,
+        session_id: str,
+        *,
+        platform: str = "",
+        group_id: str = "",
+    ) -> list[GameRoom]:
+        """Return rooms visible from one conversation, including isolated group members."""
+        return [
+            room
+            for room in self.rooms.values()
+            if self.room_in_conversation(
+                room, session_id, platform=platform, group_id=group_id
+            )
+        ]
+
     async def join(
         self,
         room: GameRoom,
@@ -704,6 +746,8 @@ class RoomManager:
         identity_token: str,
         qq: str,
         display_name: str = "",
+        platform: str = "",
+        group_id: str = "",
     ) -> tuple[GameRoom, Visitor]:
         """Consume a browser challenge from the matching QQ conversation."""
         normalized_token = str(identity_token or "").strip().upper()
@@ -713,11 +757,9 @@ class RoomManager:
         if not normalize_qq(normalized_qq):
             raise ValueError("发送者用户 ID 无效")
         now = time.time()
-        candidates = [
-            room
-            for room in self.rooms.values()
-            if room.session_id == str(session_id or "")
-        ]
+        candidates = self.for_conversation(
+            session_id, platform=platform, group_id=group_id
+        )
         for room in candidates:
             async with room.lock:
                 if room.admin_room:

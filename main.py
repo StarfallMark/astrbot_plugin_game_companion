@@ -218,7 +218,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.16.4"
+PLUGIN_VERSION = "0.16.5"
 PRIVATE_COMPANION_PLUGIN_ID = "astrbot_plugin_private_companion"
 MEMORY_COMPANION_PLUGIN_ID = "astrbot_plugin_memory_companion"
 COMPANION_PRODUCT_API_VERSION = "companion.product.v1"
@@ -2108,7 +2108,7 @@ class GameCompanionPlugin(Star):
             )
         sender_getter = getattr(event, "get_sender_id", None)
         sender_qq = str(sender_getter() or "").strip() if callable(sender_getter) else ""
-        session_id = str(getattr(event, "unified_msg_origin", "") or "")
+        session_id, _platform_id, group_id = self._event_conversation(event)
         try:
             cap = max(1, min(int(limit or 1), 3))
         except (TypeError, ValueError):
@@ -2119,6 +2119,7 @@ class GameCompanionPlugin(Star):
             session_id=session_id,
             scope=scope,
             sender_qq=sender_qq,
+            group_id=group_id,
             limit=cap,
         )
         self._bump_memory_diag(
@@ -2136,6 +2137,7 @@ class GameCompanionPlugin(Star):
                     session_id=session_id,
                     scope=scope,
                     sender_qq=sender_qq,
+                    group_id=group_id,
                     limit=5,
                 ),
                 max_items=5,
@@ -2179,7 +2181,7 @@ class GameCompanionPlugin(Star):
     @filter.command("游戏伴侣")
     async def game_companion_status(self, event: AstrMessageEvent):
         """Return a small fallback status without taking over ordinary chat."""
-        rooms = self.manager.for_session(event.unified_msg_origin)
+        rooms = self._event_rooms(event)
         if not rooms:
             available = "、".join(
                 self._game_label(game_type)
@@ -2363,7 +2365,7 @@ class GameCompanionPlugin(Star):
             scope_label = "全局管理视图"
         else:
             visible_rooms = sorted(
-                self.manager.for_session(event.unified_msg_origin),
+                self._event_rooms(event),
                 key=lambda r: r.last_activity_at,
                 reverse=True,
             )
@@ -2529,7 +2531,7 @@ class GameCompanionPlugin(Star):
         except ValueError as exc:
             yield event.plain_result(str(exc))
             return
-        rooms = self.manager.for_session(event.unified_msg_origin)
+        rooms = self._event_rooms(event)
         if not rooms:
             yield event.plain_result(
                 f"当前会话没有活动游戏房间；直接告诉我想玩{self._game_label(game_type)}即可创建。"
@@ -2568,7 +2570,7 @@ class GameCompanionPlugin(Star):
     @game_commands.command("邀请Bot", alias={"邀请bot", "联机码"})
     async def game_invite_bot(self, event: AstrMessageEvent):
         """为当前会话的活动游戏房间生成外部 Bot 跨实例联机邀请码。"""
-        rooms = self.manager.for_session(event.unified_msg_origin)
+        rooms = self._event_rooms(event)
         if not rooms:
             yield event.plain_result("当前会话没有活动游戏房间，先开一个房间再生成联机邀请码吧。")
             return
@@ -2613,7 +2615,7 @@ class GameCompanionPlugin(Star):
             return
         sender_getter = getattr(event, "get_sender_id", None)
         sender_qq = str(sender_getter() or "").strip() if callable(sender_getter) else ""
-        session_id = str(getattr(event, "unified_msg_origin", "") or "")
+        session_id, _platform_id, group_id = self._event_conversation(event)
         clean_q = str(query or "").strip()
         self._bump_memory_diag("qq_cmd_calls", last_qq_cmd_at=time.time())
         include_chat = detail == "detailed" and bool(
@@ -2624,6 +2626,7 @@ class GameCompanionPlugin(Star):
                 session_id=session_id,
                 scope=scope,
                 sender_qq=sender_qq,
+                group_id=group_id,
                 limit=10,
             )
             if not recent:
@@ -2638,6 +2641,7 @@ class GameCompanionPlugin(Star):
             session_id=session_id,
             scope=scope,
             sender_qq=sender_qq,
+            group_id=group_id,
             limit=1,
         )
         if not matches:
@@ -2654,6 +2658,7 @@ class GameCompanionPlugin(Star):
                 session_id=session_id,
                 scope=scope,
                 sender_qq=sender_qq,
+                group_id=group_id,
                 limit=20,
             )
         )
@@ -2714,12 +2719,15 @@ class GameCompanionPlugin(Star):
         self, event: AstrMessageEvent, identity_token: str
     ) -> str:
         """Bind a browser visitor to the QQ sender and return a short reply."""
+        _session_id, platform, group_id = self._event_conversation(event)
         try:
             _room, visitor = await self.manager.bind_visitor_identity(
                 session_id=event.unified_msg_origin,
                 identity_token=identity_token,
                 qq=str(event.get_sender_id() or "").strip(),
                 display_name=str(event.get_sender_name() or "").strip(),
+                platform=platform,
+                group_id=group_id,
             )
         except (ValueError, RuntimeError, PermissionError) as exc:
             return f"玩家身份绑定失败：{exc}"
@@ -2744,6 +2752,26 @@ class GameCompanionPlugin(Star):
             return
         yield event.plain_result(
             await self._bind_game_player_text(event, event.message_str.strip())
+        )
+
+    @staticmethod
+    def _event_conversation(event: Any) -> tuple[str, str, str]:
+        """Return (unified_msg_origin, platform_id, group_id) for room matching."""
+        values: list[str] = []
+        for name in ("get_platform_id", "get_group_id"):
+            getter = getattr(event, name, None)
+            try:
+                values.append(str(getter() or "").strip() if callable(getter) else "")
+            except Exception:
+                values.append("")
+        session_id = str(getattr(event, "unified_msg_origin", "") or "")
+        return session_id, values[0], values[1]
+
+    def _event_rooms(self, event: Any) -> list[GameRoom]:
+        """Rooms of the event's conversation, shared by all members of one group."""
+        session_id, platform, group_id = self._event_conversation(event)
+        return self.manager.for_conversation(
+            session_id, platform=platform, group_id=group_id
         )
 
     @staticmethod
@@ -2773,7 +2801,7 @@ class GameCompanionPlugin(Star):
         if not sender_qq:
             return
 
-        session_id = str(getattr(event, "unified_msg_origin", "") or "")
+        session_id, _platform_id, group_id = self._event_conversation(event)
         scope = self._event_scope(event)
         private_enabled = bool(getattr(self, "private_qq_game_context_enabled", False))
         group_recap_enabled = bool(getattr(self, "group_recap_context_enabled", True))
@@ -2845,6 +2873,7 @@ class GameCompanionPlugin(Star):
                 session_id=session_id,
                 scope=scope,
                 sender_qq=sender_qq,
+                group_id=group_id,
                 limit=3,
                 within_seconds=hot_window,
                 now=now_ts,
@@ -2865,6 +2894,7 @@ class GameCompanionPlugin(Star):
                         session_id=session_id,
                         scope=scope,
                         sender_qq=sender_qq,
+                        group_id=group_id,
                         limit=1,
                         within_seconds=hot_window,
                         now=now_ts,
@@ -3955,7 +3985,7 @@ class GameCompanionPlugin(Star):
         requested_admin_room: bool = False,
         confirm_abandon: bool,
     ) -> tuple[GameRoom, bool, bool, bool]:
-        rooms = self.manager.for_session(event.unified_msg_origin)
+        rooms = self._event_rooms(event)
         if len(rooms) > 1:
             raise ValueError("当前会话已有多个活动房间，请先说明要使用的房间编号")
         if not rooms:
@@ -4111,13 +4141,16 @@ class GameCompanionPlugin(Star):
             room = self.manager.rooms.get(room_id)
             if room is None:
                 raise ValueError("找不到指定房间")
+            session_id, platform, group_id = self._event_conversation(event)
             if (
-                room.session_id != event.unified_msg_origin
+                not self.manager.room_in_conversation(
+                    room, session_id, platform=platform, group_id=group_id
+                )
                 and actor not in self.game_admin_ids
             ):
                 raise PermissionError("该房间不属于当前 QQ 会话")
             return room
-        rooms = self.manager.for_session(event.unified_msg_origin)
+        rooms = self._event_rooms(event)
         if len(rooms) != 1:
             raise ValueError("当前会话没有唯一活动房间，请说明房间编号")
         return rooms[0]
