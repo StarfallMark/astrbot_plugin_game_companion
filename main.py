@@ -1908,12 +1908,14 @@ class GameCompanionPlugin(Star):
         """Start only the in-memory watchdog; the port opens lazily on demand."""
         self._watchdog_task = asyncio.create_task(self._watchdog())
         self._register_companion_invite_ability()
+        self._register_companion_mobile_game_provider()
         logger.info(
             "[GameCompanion] 游戏伴侣已加载；房间服务将在首次创建房间时按需启动"
         )
 
     async def terminate(self) -> None:
         """Invalidate every room and stop only plugin-owned resources."""
+        self._unregister_companion_mobile_game_provider()
         self._unregister_companion_invite_ability()
         if self._watchdog_task is not None:
             self._watchdog_task.cancel()
@@ -10001,6 +10003,66 @@ class GameCompanionPlugin(Star):
             except Exception as exc:
                 logger.debug("[GameCompanion] 注销陪伴主动邀请失败: %s", exc)
 
+    def _register_companion_mobile_game_provider(self) -> bool:
+        """Register GameCompanionExtensionAPI into private_companion CEP v1 mobile_game_providers."""
+        now = time.monotonic()
+        next_at = getattr(self, "_next_mobile_game_reg_at", 0.0)
+        if now < next_at:
+            return bool(getattr(self, "_mobile_game_provider_token", ""))
+        self._next_mobile_game_reg_at = now + 15
+        api = self._private_companion_api()
+        if api is None:
+            self._mobile_game_provider_api = None
+            self._mobile_game_provider_token = ""
+            return False
+        prev_api = getattr(self, "_mobile_game_provider_api", None)
+        prev_tok = getattr(self, "_mobile_game_provider_token", "")
+        if api is prev_api and prev_tok:
+            lister = getattr(api, "list_mobile_game_providers", None)
+            if not callable(lister):
+                return True
+            try:
+                if any(pid == PLUGIN_NAME for pid, _ in (lister() or [])):
+                    return True
+            except Exception:
+                return True
+        registrar = getattr(api, "register_mobile_game_provider", None)
+        if not callable(registrar):
+            return False
+        if prev_api is not None and prev_api is not api:
+            self._unregister_companion_mobile_game_provider()
+        try:
+            tok = registrar(
+                PLUGIN_NAME,
+                self.extension_api,
+                priority=60,
+                is_active=lambda: bool(getattr(self, "server_enabled", False)),
+                namespace="game_companion",
+            )
+        except Exception as exc:
+            logger.debug("[GameCompanion] 注册 CEP 移动端游戏 Provider 失败: %s", exc)
+            return False
+        if tok:
+            self._mobile_game_provider_api = api
+            self._mobile_game_provider_token = str(tok)
+            logger.info("[GameCompanion] 已向陪伴插件 CEP v1 注册移动端游戏 Provider (token=%s)", str(tok)[:12])
+            return True
+        return False
+
+    def _unregister_companion_mobile_game_provider(self) -> None:
+        api = getattr(self, "_mobile_game_provider_api", None)
+        tok = getattr(self, "_mobile_game_provider_token", "")
+        self._mobile_game_provider_api = None
+        self._mobile_game_provider_token = ""
+        if api is None or not tok:
+            return
+        unreg = getattr(api, "unregister_mobile_game_provider", None)
+        if callable(unreg):
+            try:
+                unreg(tok)
+            except Exception as exc:
+                logger.debug("[GameCompanion] 注销 CEP 移动端游戏 Provider 失败: %s", exc)
+
     def _companion_invite_available(self, context: dict[str, Any]) -> bool:
         if not (
             self.companion_invites_enabled
@@ -10125,6 +10187,7 @@ class GameCompanionPlugin(Star):
                 self._prune_expired_private_results()
                 self._schedule_tunnel_recovery()
                 self._register_companion_invite_ability()
+                self._register_companion_mobile_game_provider()
         except asyncio.CancelledError:
             raise
 
