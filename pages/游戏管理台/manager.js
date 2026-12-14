@@ -4834,6 +4834,9 @@
     const data = unwrapChatGamesSnapshot(rawData);
     if (!data) return;
     chatGamesSnapshot = data;
+    if (Array.isArray(data.available_providers) && data.available_providers.length) {
+      availableProviders = data.available_providers;
+    }
 
     const catalog = getCatalogList(data);
     const recentConvs = getRecentConversations(data);
@@ -5193,7 +5196,11 @@
         tag.className = p.builtin ? "service-meta-pill" : "game-model-tag";
         tag.textContent = p.builtin
           ? "内置主题"
-          : (p.mode === "slots" ? "自定义 · 多槽位" : "自定义 · 清单");
+          : (
+            p.mode === "ai_prompt"
+              ? (p.ai_pregenerate ? "自定义 · AI 预生成封箱" : "自定义 · AI 即兴生成")
+              : (p.mode === "slots" ? "自定义 · 多槽位" : "自定义 · 清单")
+          );
         head.append(left, tag);
 
         const desc = document.createElement("p");
@@ -5202,7 +5209,13 @@
 
         const metaChips = document.createElement("div");
         metaChips.className = "cg-chip-row";
-        if (p.mode === "slots") {
+        if (p.mode === "ai_prompt") {
+          metaChips.appendChild(
+            makeChip(p.ai_pregenerate ? "方案B · 后台预生成真封箱" : "方案A · 开盒零延迟即兴"),
+          );
+          const dimCount = Array.isArray(p.ai_dimensions) ? p.ai_dimensions.length : 0;
+          if (dimCount > 0) metaChips.appendChild(makeChip(`${dimCount} 个内容维度`));
+        } else if (p.mode === "slots") {
           const slotCount = Array.isArray(p.slots) ? p.slots.length : 0;
           metaChips.appendChild(makeChip(`${slotCount} 个槽位`));
         } else {
@@ -7171,8 +7184,45 @@
     const mode = document.getElementById("poolModeSelect")?.value || "simple";
     const simpleWrap = document.getElementById("poolSimpleWrap");
     const slotsWrap = document.getElementById("poolSlotsWrap");
+    const aiWrap = document.getElementById("poolAiWrap");
+    const pregenEl = document.getElementById("poolAiPregenInput");
+    const provWrap = document.getElementById("poolAiProviderWrap");
     if (simpleWrap) simpleWrap.hidden = mode !== "simple";
     if (slotsWrap) slotsWrap.hidden = mode !== "slots";
+    if (aiWrap) aiWrap.hidden = mode !== "ai_prompt";
+    if (provWrap) provWrap.hidden = mode !== "ai_prompt" || !Boolean(pregenEl?.checked);
+  }
+
+  function populateAiBoxProviderSelect(currentId = "") {
+    const sel = document.getElementById("poolAiProviderSelect");
+    if (!sel) return;
+    const wanted = String(currentId || "").trim();
+    const opts = [];
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "";
+    autoOpt.textContent = "自动（优先游戏全局模型 → 当前会话模型）";
+    opts.push(autoOpt);
+
+    const seen = new Set([""]);
+    const list = Array.isArray(availableProviders) ? availableProviders : [];
+    list.forEach((prov) => {
+      const pid = String(prov?.id || "").trim();
+      if (!pid || seen.has(pid)) return;
+      seen.add(pid);
+      const opt = document.createElement("option");
+      opt.value = pid;
+      const modelName = prov?.model ? ` · ${prov.model}` : "";
+      opt.textContent = `${prov?.label || pid}${modelName}`;
+      opts.push(opt);
+    });
+    if (wanted && !seen.has(wanted)) {
+      const customOpt = document.createElement("option");
+      customOpt.value = wanted;
+      customOpt.textContent = `已保存模型 ID：${wanted}`;
+      opts.push(customOpt);
+    }
+    sel.replaceChildren(...opts);
+    sel.value = wanted;
   }
 
   function openBoxPoolDialog(pool = null) {
@@ -7195,7 +7245,12 @@
     setVal("poolAliasesInput", Array.isArray(pool?.aliases) ? pool.aliases.join(", ") : "");
     setVal("poolDescInput", pool?.description || "");
     const modeSel = document.getElementById("poolModeSelect");
-    if (modeSel) modeSel.value = pool?.mode === "slots" ? "slots" : "simple";
+    if (modeSel) {
+      modeSel.value =
+        pool?.mode === "ai_prompt"
+          ? "ai_prompt"
+          : (pool?.mode === "slots" ? "slots" : "simple");
+    }
 
     const entryLines = (Array.isArray(pool?.entries) ? pool.entries : []).map((e) => {
       const prefix = e.rarity === "secret" ? "[隐藏] " : (e.rarity === "rare" ? "[稀有] " : "");
@@ -7211,6 +7266,16 @@
       `${s.label || ""}: ${(Array.isArray(s.options) ? s.options : []).join(" | ")}`
     )).join("\n");
     setVal("poolSlotsInput", slotLines);
+
+    setVal("poolAiPromptInput", pool?.ai_prompt || "");
+    setVal(
+      "poolAiDimensionsInput",
+      Array.isArray(pool?.ai_dimensions) ? pool.ai_dimensions.join(" | ") : "",
+    );
+    setVal("poolAiSecretPromptInput", pool?.ai_secret_prompt || "");
+    const pregenEl = document.getElementById("poolAiPregenInput");
+    if (pregenEl) pregenEl.checked = Boolean(pool?.ai_pregenerate);
+    populateAiBoxProviderSelect(pool?.ai_provider_id || "");
 
     setVal("poolSecretsInput", Array.isArray(pool?.secrets) ? pool.secrets.join("\n") : "");
     setVal("poolFollowupsInput", Array.isArray(pool?.followups) ? pool.followups.join("\n") : "");
@@ -7284,7 +7349,27 @@
       private_targets: privateTargets,
     };
 
-    if (mode === "simple") {
+    if (mode === "ai_prompt") {
+      const aiPrompt = document.getElementById("poolAiPromptInput")?.value?.trim() || "";
+      if (aiPrompt.length < 2) {
+        showToast("AI 自由生成模式请填写内容生成提示词（至少 2 个字）", "error");
+        return;
+      }
+      const aiDimensions = (document.getElementById("poolAiDimensionsInput")?.value || "")
+        .split(/[|｜,，、\r\n]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const aiSecretPrompt = document.getElementById("poolAiSecretPromptInput")?.value?.trim() || "";
+      const aiPregenerate = Boolean(document.getElementById("poolAiPregenInput")?.checked);
+      const aiProviderId = aiPregenerate
+        ? (document.getElementById("poolAiProviderSelect")?.value?.trim() || "")
+        : "";
+      pool.ai_prompt = aiPrompt;
+      pool.ai_dimensions = aiDimensions;
+      pool.ai_secret_prompt = aiSecretPrompt;
+      pool.ai_pregenerate = aiPregenerate;
+      pool.ai_provider_id = aiProviderId;
+    } else if (mode === "simple") {
       const lines = (document.getElementById("poolEntriesInput")?.value || "")
         .split(/\r?\n/)
         .map((s) => s.trim())
@@ -7463,6 +7548,7 @@
   });
   document.getElementById("cgNewPoolBtn")?.addEventListener("click", () => openBoxPoolDialog(null));
   document.getElementById("poolModeSelect")?.addEventListener("change", syncPoolModeFields);
+  document.getElementById("poolAiPregenInput")?.addEventListener("change", syncPoolModeFields);
   document.getElementById("saveBoxPoolBtn")?.addEventListener("click", saveBoxPoolFromDialog);
   document.getElementById("cgItemSaveBtn")?.addEventListener("click", saveCgItemFromDialog);
   document.getElementById("cgExportPoolsBtn")?.addEventListener("click", () => openBoxJsonDialog("export"));

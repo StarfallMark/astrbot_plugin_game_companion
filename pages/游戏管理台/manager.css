@@ -6108,6 +6108,19 @@ dialog.cg-dialog {
   font-size: 11.8px;
 }
 
+.cg-ai-mode-box {
+  display: grid;
+  gap: 12px;
+  padding: 13px 14px;
+  border: 1px solid var(--gc-gold-border);
+  border-radius: 3px;
+  background: var(--gc-surface-soft);
+}
+
+.cg-ai-mode-box[hidden] {
+  display: none !important;
+}
+
 .cg-empty-note {
   margin: 0;
   font-size: 12.5px;

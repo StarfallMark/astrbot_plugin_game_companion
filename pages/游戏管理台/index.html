@@ -1135,6 +1135,7 @@
             <select id="poolModeSelect">
               <option value="simple">极简清单模式（每行一条）</option>
               <option value="slots">多槽位组合模式（槽位自动混搭）</option>
+              <option value="ai_prompt">AI 自由生成模式（无需预设条目，动态生成）</option>
             </select>
           </label>
         </div>
@@ -1153,6 +1154,33 @@
           <span>多槽位定义（每行一个槽位，格式：槽位名: 词条1 | 词条2 | 词条3）</span>
           <textarea id="poolSlotsInput" class="cg-textarea" rows="6" placeholder="主题风格: 温柔午后 | 复古霓虹 | 俏皮学院&#10;主内容: 冰美式配可颂 | 桂花乌龙配大福&#10;小约定: 互相夸三句 | 一起听一首歌"></textarea>
         </label>
+
+        <div id="poolAiWrap" class="cg-ai-mode-box" hidden>
+          <label class="dialog-field">
+            <span>AI 内容生成提示词（无需预设条目；描述品类、风格、氛围与结构要求）</span>
+            <textarea id="poolAiPromptInput" class="cg-textarea" rows="5" placeholder="例如：每次随机生成一件别致的主题小物，写清楚它的外形/材质、独特玩法亮点，再附带一张贴合氛围的小纸条；每次尽量不同，避免重复套路。"></textarea>
+          </label>
+          <div class="cg-form-grid">
+            <label class="dialog-field">
+              <span>建议内容维度（用 | 或逗号分隔，可选）</span>
+              <input id="poolAiDimensionsInput" type="text" maxlength="180" placeholder="主物品 | 材质与亮点 | 附赠小纸条" />
+            </label>
+            <label class="dialog-field">
+              <span>隐藏彩蛋加码方向（抽到隐藏款时，可选）</span>
+              <input id="poolAiSecretPromptInput" type="text" maxlength="360" placeholder="例如：额外附带限定配色或趣味小约定纸条" />
+            </label>
+          </div>
+          <label class="cg-toggle-item">
+            <input id="poolAiPregenInput" type="checkbox" />
+            <span>开启「摆盒预生成真封箱」（摆盒时由后台模型提前生成具体内容并锁进暗箱，支持 Bot 真盲选；未勾选则默认由主对话模型在开盒时零延迟即兴生成）</span>
+          </label>
+          <label id="poolAiProviderWrap" class="dialog-field" hidden>
+            <span>预生成所用模型（可选，留空自动跟随当前会话 / 游戏模型）</span>
+            <select id="poolAiProviderSelect">
+              <option value="">自动（优先游戏全局模型 → 当前会话模型）</option>
+            </select>
+          </label>
+        </div>
 
         <div class="cg-form-grid">
           <label class="dialog-field">

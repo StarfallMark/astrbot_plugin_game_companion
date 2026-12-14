@@ -145,7 +145,11 @@ from .starlight_echo import StarlightEchoGame
 from .starlight_rhythm import StarlightRhythmGame
 from .starlight_settlers import StarlightSettlersGame
 from .stats_store import PlayerStatsStore, normalize_qq
-from .surprise_box import SurpriseBoxGame, parse_chat_seal_spec
+from .surprise_box import (
+    SurpriseBoxGame,
+    parse_ai_pregenerated_boxes,
+    parse_chat_seal_spec,
+)
 from .taboo_trap import TabooTrapGame
 from .telepathy_sync import TelepathySyncGame
 from .texas_holdem import TexasHoldemGame
@@ -229,7 +233,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.18.2"
+PLUGIN_VERSION = "0.19.0"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -2396,6 +2400,7 @@ class GameCompanionPlugin(Star):
                     sender_name=conv.sender_name,
                     preserve_user_sealed=(not theme_str),
                 )
+                data = await self._pregenerate_ai_surprise_batch(conv, data)
             elif act == "open":
                 try:
                     idx_val = int(box_index)
@@ -2830,6 +2835,8 @@ class GameCompanionPlugin(Star):
         except (ValueError, PermissionError, RuntimeError, TypeError) as exc:
             return self._json_error(str(exc))
         if game_id == "surprise_box":
+            if resolved_action == "prepare" and isinstance(data, dict):
+                data = await self._pregenerate_ai_surprise_batch(conv, data)
             self._event_set_extra(event, "_cg_surprise_box_acted", True)
         elif game_id == "telepathy_sync":
             self._event_set_extra(event, "_cg_telepathy_acted", True)
@@ -2848,7 +2855,9 @@ class GameCompanionPlugin(Star):
     async def surprise_box_shortcut_command(self, event: AstrMessageEvent):
         """纯聊天双向惊喜盲盒快捷指令（不跳转游戏房间）。"""
         raw_tail = self._extract_command_tail(event, ("惊喜盲盒", "盲盒"))
-        yield event.plain_result(self._handle_surprise_box_command(event, raw_tail))
+        yield event.plain_result(
+            await self._handle_surprise_box_command_async(event, raw_tail)
+        )
 
     @filter.command("运势", alias={"今日运势"})
     async def daily_fortune_shortcut_command(self, event: AstrMessageEvent):
@@ -3570,11 +3579,213 @@ class GameCompanionPlugin(Star):
             return "", int(tokens[0])
         return " ".join(tokens), None
 
+    async def _pregenerate_ai_surprise_batch(
+        self,
+        conv: ChatConversation,
+        batch_view: Mapping[str, Any],
+        *,
+        timeout: float = 18.0,
+    ) -> dict[str, Any]:
+        """Option B: pre-generate concrete box items in backend when ai_pregenerate is enabled.
+
+        Falls back seamlessly to Option A (on-open main LLM improvisation) on any error,
+        timeout, or unavailable provider.
+        """
+        result = dict(batch_view)
+        box_game = getattr(self, "surprise_box", None)
+        batch_id = str(result.get("batch_id") or "").strip()
+        if box_game is None or not batch_id:
+            return result
+        plan = box_game.get_pregeneration_plan(conv.canonical_key, batch_id)
+        if not plan:
+            return result
+
+        provider_id = str(
+            plan.get("provider_id")
+            or getattr(self, "game_llm_provider_id", "")
+            or ""
+        ).strip()
+        resolver = getattr(self, "_resolve_provider_by_id", None)
+        provider = (
+            resolver(provider_id, session_id=conv.session_id)
+            if callable(resolver)
+            else None
+        )
+        if provider is None or not callable(getattr(provider, "text_chat", None)):
+            return result
+
+        try:
+            resp = await asyncio.wait_for(
+                provider.text_chat(
+                    prompt=plan["user_prompt"],
+                    system_prompt=plan["system_prompt"],
+                ),
+                timeout=max(2.0, float(timeout)),
+            )
+            raw_text = str(getattr(resp, "completion_text", "") or "").strip()
+            generated = parse_ai_pregenerated_boxes(
+                raw_text, plan["expected_indices"]
+            )
+            if generated:
+                updated = box_game.apply_pregenerated_boxes(
+                    conv.canonical_key, batch_id, generated
+                )
+                if isinstance(updated, dict):
+                    return updated
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug(
+                "[GameCompanion] AI 盲盒预生成失败（将自动回退至开盒即兴生成）: %s",
+                exc,
+            )
+        return result
+
+    async def _materialize_single_ai_opened_box(
+        self,
+        conv: ChatConversation,
+        opened: Mapping[str, Any],
+        *,
+        timeout: float = 15.0,
+    ) -> dict[str, Any]:
+        """When an Option-A AI box is opened via slash command (no chat LLM), try 1-box fill."""
+        result = dict(opened)
+        if not result.get("ai_dynamic") or result.get("slots"):
+            return result
+        box_game = getattr(self, "surprise_box", None)
+        if box_game is None:
+            return result
+        pool = None
+        for p in box_game.all_pools(include_disabled=True):
+            if p.get("pool_id") == result.get("pool_id"):
+                pool = p
+                break
+        provider_id = str(
+            (pool or {}).get("ai_provider_id")
+            or getattr(self, "game_llm_provider_id", "")
+            or ""
+        ).strip()
+        resolver = getattr(self, "_resolve_provider_by_id", None)
+        provider = (
+            resolver(provider_id, session_id=conv.session_id)
+            if callable(resolver)
+            else None
+        )
+        if provider is None or not callable(getattr(provider, "text_chat", None)):
+            return result
+        sys_prompt, usr_prompt = box_game.build_single_ai_box_prompt(result)
+        try:
+            resp = await asyncio.wait_for(
+                provider.text_chat(prompt=usr_prompt, system_prompt=sys_prompt),
+                timeout=max(2.0, float(timeout)),
+            )
+            raw_text = str(getattr(resp, "completion_text", "") or "").strip()
+            parsed = parse_ai_pregenerated_boxes(raw_text, [1])
+            item = parsed.get(1)
+            if item:
+                result["title"] = item["title"] or result["title"]
+                result["slots"] = item["slots"]
+                if item.get("secret_note"):
+                    result["secret_note"] = item["secret_note"]
+                result["ai_dynamic"] = False
+                result["ai_pregenerated"] = True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.debug("[GameCompanion] 指令拆开 AI 盲盒即时生成失败: %s", exc)
+        return result
+
+    async def _handle_surprise_box_command_async(
+        self, event: AstrMessageEvent, raw_args: str = ""
+    ) -> str:
+        """Async slash-command handler supporting Option-B pre-generation & Option-A command open."""
+        box_game = getattr(self, "surprise_box", None)
+        if box_game is None:
+            return "双向惊喜盲盒模块尚未初始化。"
+        conv = ChatConversation.from_event(event)
+        registry = getattr(self, "chat_games", None)
+        if registry is not None:
+            registry.remember_conversation(conv)
+        text = str(raw_args or "").strip()
+        if not text or text.lower() in {"列表", "主题", "状态", "帮助", "list", "help"}:
+            return self._handle_surprise_box_command(event, raw_args)
+
+        parts = text.split(None, 1)
+        head = parts[0].strip()
+        head_low = head.lower()
+        rest = parts[1].strip() if len(parts) > 1 else ""
+        try:
+            if head.isdigit():
+                opened = box_game.open_box(
+                    conv, box_index=int(head), actor_name=conv.sender_name
+                )
+                opened = await self._materialize_single_ai_opened_box(conv, opened)
+                return box_game.format_opened_text(opened)
+            if head_low in {"拆", "开", "open"}:
+                idx = int(rest) if rest.isdigit() else None
+                opened = box_game.open_box(
+                    conv,
+                    box_index=idx,
+                    theme="" if idx is not None else rest,
+                    actor_name=conv.sender_name,
+                )
+                opened = await self._materialize_single_ai_opened_box(conv, opened)
+                return box_game.format_opened_text(opened)
+            if head_low in {"直拆", "快拆", "盲拆", "quick"}:
+                opened = box_game.open_box(
+                    conv,
+                    box_index=None,
+                    theme=rest,
+                    actor_name=conv.sender_name,
+                )
+                opened = await self._materialize_single_ai_opened_box(conv, opened)
+                return box_game.format_opened_text(opened)
+            if head_low in {"偷看", "揭秘", "peek"}:
+                return box_game.format_peek_text(box_game.peek_remaining(conv))
+            if head_low in {"塞", "装", "封", "seal"}:
+                return self._handle_surprise_box_command(event, raw_args)
+            if head_low in {"给bot", "bot", "给机器人"}:
+                theme_arg, count_arg = self._parse_box_theme_and_count(rest)
+                batch = box_game.prepare_boxes(
+                    conv,
+                    recipient="bot",
+                    theme=theme_arg,
+                    count=count_arg,
+                    sender_name=conv.sender_name,
+                )
+                batch = await self._pregenerate_ai_surprise_batch(conv, batch)
+                return box_game.format_batch_text(batch)
+            if head_low in {"摆", "摆盒", "prepare"}:
+                theme_arg, count_arg = self._parse_box_theme_and_count(rest)
+                batch = box_game.prepare_boxes(
+                    conv,
+                    recipient="user",
+                    theme=theme_arg,
+                    count=count_arg,
+                    sender_name=conv.sender_name,
+                )
+                batch = await self._pregenerate_ai_surprise_batch(conv, batch)
+                return box_game.format_batch_text(batch)
+            theme_arg, count_arg = self._parse_box_theme_and_count(text)
+            batch = box_game.prepare_boxes(
+                conv,
+                recipient="user",
+                theme=theme_arg,
+                count=count_arg,
+                sender_name=conv.sender_name,
+            )
+            batch = await self._pregenerate_ai_surprise_batch(conv, batch)
+            return box_game.format_batch_text(batch)
+        except (ValueError, PermissionError, RuntimeError) as exc:
+            return f"盲盒操作失败：{exc}"
+
     @game_commands.command("盲盒", alias={"惊喜盲盒", "box"})
     async def game_surprise_box_command(self, event: AstrMessageEvent):
         """在当前聊天内玩双向惊喜盲盒（不建游戏房间）。"""
         raw_tail = self._extract_command_tail(event, ("惊喜盲盒", "盲盒", "box"))
-        yield event.plain_result(self._handle_surprise_box_command(event, raw_tail))
+        yield event.plain_result(
+            await self._handle_surprise_box_command_async(event, raw_tail)
+        )
 
     @game_commands.command("给Bot摆盒", alias={"给bot摆盒", "给Bot盲盒", "给bot盲盒"})
     async def game_surprise_box_for_bot(self, event: AstrMessageEvent):
@@ -3583,7 +3794,9 @@ class GameCompanionPlugin(Star):
             event, ("给Bot摆盒", "给bot摆盒", "给Bot盲盒", "给bot盲盒")
         )
         yield event.plain_result(
-            self._handle_surprise_box_command(event, f"给bot {raw_tail}".strip())
+            await self._handle_surprise_box_command_async(
+                event, f"给bot {raw_tail}".strip()
+            )
         )
 
     @game_commands.command("塞盲盒", alias={"装盲盒", "封盲盒"})
@@ -13143,6 +13356,13 @@ class GameCompanionPlugin(Star):
         private_conversations = self._known_private_chat_conversations(
             recent_conversations
         )
+        avail_providers_fn = getattr(self, "_available_chat_providers", None)
+        try:
+            avail_providers = (
+                avail_providers_fn() if callable(avail_providers_fn) else []
+            )
+        except Exception:
+            avail_providers = []
         return {
             "ok": True,
             "enabled_count": enabled_count,
@@ -13151,6 +13371,7 @@ class GameCompanionPlugin(Star):
             "recent_conversations": recent_conversations,
             "conversations": recent_conversations,
             "private_conversations": private_conversations,
+            "available_providers": avail_providers,
             "surprise_box": (
                 box_game.admin_detail() if box_game is not None else {}
             ),

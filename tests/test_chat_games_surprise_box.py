@@ -466,3 +466,152 @@ async def test_command_sealed_box_injects_spoiler_free_prompt_hint_and_prevents_
     assert "<game_companion_active_telepathy>" in tp_text
     assert "夜宵选哪个？" in tp_text
     assert "绝密烧烤答案" not in tp_text
+
+
+@pytest.mark.asyncio
+async def test_ai_prompt_pool_option_a_and_option_b_pregeneration_with_private_scoping(
+    tmp_path: Path,
+) -> None:
+    from astrbot_plugin_game_companion.surprise_box import parse_ai_pregenerated_boxes
+
+    plugin = _make_plugin(tmp_path)
+
+    # 1. Validation: ai_prompt requires non-empty prompt
+    with pytest.raises(ValueError, match="内容生成提示词"):
+        plugin.surprise_box.save_custom_pool(
+            {"pool_id": "bad_ai", "name": "空提示池", "mode": "ai_prompt", "ai_prompt": ""}
+        )
+
+    # 2. Option A (ai_pregenerate=False) + strict private-chat scoping
+    saved_a = plugin.surprise_box.save_custom_pool(
+        {
+            "pool_id": "ai_trinkets",
+            "name": "奇幻奇物自由盒",
+            "aliases": ["奇物", "自由盒"],
+            "mode": "ai_prompt",
+            "ai_prompt": "随机生成一件充满想象力的掌心小奇物，写出材质、神奇效果和附带便签。",
+            "ai_dimensions": "奇物名称 | 材质与效果 | 附赠便签",
+            "ai_secret_prompt": "额外附带一个夜间发光的小机关",
+            "ai_pregenerate": False,
+            "private_targets": ["10001"],
+            "followups": ["顺手演一段试用小剧场"],
+        }
+    )
+    assert saved_a["mode"] == "ai_prompt"
+    assert saved_a["ai_dimensions"] == ["奇物名称", "材质与效果", "附赠便签"]
+    assert saved_a["ai_pregenerate"] is False
+
+    # Private isolation: private 10001 sees it, private 10002 & group NEVER see it
+    conv_p1 = ChatConversation.from_event(_fake_event(session_id="aiocqhttp:FriendMessage:10001", sender_id="10001"))
+    conv_p2 = ChatConversation.from_event(_fake_event(session_id="aiocqhttp:FriendMessage:10002", sender_id="10002"))
+    conv_grp = ChatConversation.from_event(_fake_event(session_id="aiocqhttp:GroupMessage:20001", group_id="20001", sender_id="10001"))
+    assert any(p["pool_id"] == "ai_trinkets" for p in plugin.surprise_box.list_pools(conv=conv_p1))
+    assert all(p["pool_id"] != "ai_trinkets" for p in plugin.surprise_box.list_pools(conv=conv_p2))
+    assert all(p["pool_id"] != "ai_trinkets" for p in plugin.surprise_box.list_pools(conv=conv_grp))
+
+    # Persistence + export/import preserve all ai_* fields
+    reloaded = SurpriseBoxGame(tmp_path / "surprise_boxes.json")
+    exported = reloaded.export_custom_pools()
+    fresh = SurpriseBoxGame(tmp_path / "boxes_ai_fresh.json")
+    assert fresh.import_custom_pools(exported)["count"] == 1
+    imp_pool = [p for p in fresh.all_pools(include_disabled=True) if p["pool_id"] == "ai_trinkets"][0]
+    assert imp_pool["mode"] == "ai_prompt"
+    assert imp_pool["ai_prompt"].startswith("随机生成一件")
+    assert imp_pool["ai_secret_prompt"] == "额外附带一个夜间发光的小机关"
+
+    # Option A runtime: prepare -> open returns ai_dynamic=True + prompt + variation_seed; peek works too
+    ev_p1 = _fake_event(session_id="aiocqhttp:FriendMessage:10001", sender_id="10001")
+    prep_a = json.loads(await plugin.surprise_box_tool(ev_p1, action="prepare", theme="奇物", count=3))
+    assert prep_a["ok"] is True
+    assert prep_a["ai_dynamic"] is True
+    assert prep_a["ai_pregenerated"] is False
+
+    open_a = json.loads(await plugin.surprise_box_tool(ev_p1, action="open", box_index=1))
+    assert open_a["ok"] is True
+    assert open_a["ai_dynamic"] is True
+    assert open_a["ai_generation"]["prompt"].startswith("随机生成一件")
+    assert open_a["ai_generation"]["variation_seed"]
+    assert open_a["ai_generation"]["dimensions"] == ["奇物名称", "材质与效果", "附赠便签"]
+    assert "AI 即兴模式" in open_a["narration_hint"]
+
+    peek_a = json.loads(await plugin.surprise_box_tool(ev_p1, action="peek"))
+    assert peek_a["ok"] is True
+    assert len(peek_a["revealed_boxes"]) == 2
+    assert all(b["ai_dynamic"] is True and b["ai_generation"]["variation_seed"] for b in peek_a["revealed_boxes"])
+
+    # 3. Option B (ai_pregenerate=True): background LLM pre-generates & seals concrete boxes before open!
+    plugin.surprise_box.save_custom_pool(
+        {
+            "pool_id": "ai_sealed_box",
+            "name": "预生成真盲选盒",
+            "aliases": ["预生成盒"],
+            "mode": "ai_prompt",
+            "ai_prompt": "生成一件有趣的桌面小物与小纸条。",
+            "ai_pregenerate": True,
+            "ai_provider_id": "prov_demo",
+        }
+    )
+
+    fake_json_reply = json.dumps(
+        [
+            {
+                "index": 1,
+                "title": "星砂沙漏",
+                "slots": [{"label": "主物品", "value": "倒置会闪微光的蓝金沙漏"}],
+                "secret_note": "附赠一张许愿签",
+            },
+            {
+                "index": 2,
+                "title": "猫咪陶瓷杯垫",
+                "slots": [{"label": "主物品", "value": "会随热茶变色的橘猫杯垫"}],
+                "secret_note": "",
+            },
+        ],
+        ensure_ascii=False,
+    )
+    assert set(parse_ai_pregenerated_boxes(f"```json\n{fake_json_reply}\n```", [1, 2])) == {1, 2}
+
+    fake_provider = SimpleNamespace(
+        text_chat=AsyncMock(return_value=SimpleNamespace(completion_text=fake_json_reply))
+    )
+    plugin._resolve_provider_by_id = lambda pid, **_kw: fake_provider if pid == "prov_demo" else None
+
+    prep_b_raw = await plugin.surprise_box_tool(
+        ev_p1, action="prepare", recipient="bot", theme="预生成盒", count=2
+    )
+    prep_b = json.loads(prep_b_raw)
+    assert prep_b["ok"] is True
+    assert prep_b["ai_pregenerated"] is True
+    assert prep_b["ai_dynamic"] is False
+    # Strictly spoiler-free BEFORE opening (even though concrete items are sealed in backend!)
+    assert "星砂沙漏" not in prep_b_raw
+    assert "猫咪陶瓷杯垫" not in prep_b_raw
+
+    open_b = json.loads(await plugin.surprise_box_tool(ev_p1, action="open", box_index=1))
+    assert open_b["ok"] is True
+    assert open_b["ai_pregenerated"] is True
+    assert open_b["ai_dynamic"] is False
+    assert open_b["title"] == "星砂沙漏"
+    assert open_b["slots"][0]["value"] == "倒置会闪微光的蓝金沙漏"
+    assert open_b["secret_note"] == "附赠一张许愿签"
+
+    peek_b = json.loads(await plugin.surprise_box_tool(ev_p1, action="peek"))
+    assert peek_b["ok"] is True
+    assert peek_b["revealed_boxes"][0]["title"] == "猫咪陶瓷杯垫"
+    assert peek_b["revealed_boxes"][0]["ai_pregenerated"] is True
+
+    # 4. Option B graceful fallback to Option A when background provider errors out
+    failing_provider = SimpleNamespace(
+        text_chat=AsyncMock(side_effect=RuntimeError("network down"))
+    )
+    plugin._resolve_provider_by_id = lambda _pid, **_kw: failing_provider
+    prep_fb = json.loads(
+        await plugin.surprise_box_tool(ev_p1, action="prepare", theme="预生成盒", count=2)
+    )
+    assert prep_fb["ok"] is True
+    assert prep_fb["ai_dynamic"] is True
+    assert prep_fb["ai_pregenerated"] is False
+    open_fb = json.loads(await plugin.surprise_box_tool(ev_p1, action="open", box_index=1))
+    assert open_fb["ok"] is True
+    assert open_fb["ai_dynamic"] is True
+    assert open_fb["ai_generation"]["prompt"] == "生成一件有趣的桌面小物与小纸条。"

@@ -12,13 +12,14 @@ Lives directly in everyday QQ / WeChat chat:
 from __future__ import annotations
 
 from copy import deepcopy
+import json
 from pathlib import Path
 import random
 import re
 import secrets
 import threading
 import time
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, Sequence
 
 from .chat_games import (
     BaseChatGame,
@@ -47,6 +48,133 @@ _RARITY_LABELS: dict[str, str] = {
     "rare": "稀有款",
     "secret": "隐藏彩蛋款",
 }
+
+_AI_VARIATION_SEEDS: tuple[str, ...] = (
+    "经典王道 · 质感拉满",
+    "出其不意 · 反差趣味",
+    "轻巧精致 · 便携小心机",
+    "温柔氛围 · 沉浸仪式感",
+    "高阶玩法 · 稀有限定感",
+    "俏皮恶作剧 · 意想不到的反转",
+    "微甜心动 · 专属定制感",
+    "神秘暗夜 · 悬念拉满",
+    "双人互动 · 必须配合完成",
+    "复古质感 · 典藏奇物",
+    "极简纯粹 · 直击主题核心",
+    "层层套娃 · 盒中藏小惊喜",
+    "柔软治愈 · 细节满格",
+    "大胆破格 · 脑洞大开",
+    "限定联名 · 稀缺纪念款",
+    "感官聚焦 · 强调触感与氛围",
+)
+
+
+def parse_ai_pregenerated_boxes(
+    raw_text: str,
+    expected_indices: Sequence[int],
+) -> dict[int, dict[str, Any]]:
+    """Parse structured JSON box items returned by a background LLM pre-generation call."""
+    text = str(raw_text or "").strip()
+    if not text:
+        return {}
+    fenced = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, flags=re.IGNORECASE)
+    if fenced:
+        text = fenced.group(1).strip()
+
+    parsed: Any = None
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        arr_start = text.find("[")
+        arr_end = text.rfind("]")
+        obj_start = text.find("{")
+        obj_end = text.rfind("}")
+        slices: list[str] = []
+        if arr_start != -1 and arr_end > arr_start:
+            slices.append(text[arr_start : arr_end + 1])
+        if obj_start != -1 and obj_end > obj_start:
+            slices.append(text[obj_start : obj_end + 1])
+        for chunk in slices:
+            try:
+                parsed = json.loads(chunk)
+                break
+            except ValueError:
+                continue
+
+    raw_items: list[Any] = []
+    if isinstance(parsed, list):
+        raw_items = parsed
+    elif isinstance(parsed, dict):
+        for key in ("boxes", "items", "results"):
+            if isinstance(parsed.get(key), list):
+                raw_items = parsed[key]
+                break
+        if not raw_items and (parsed.get("title") or parsed.get("content") or parsed.get("slots")):
+            raw_items = [parsed]
+    if not raw_items:
+        return {}
+
+    valid_idx_list = [int(i) for i in expected_indices if int(i) > 0]
+    valid_idx_set = set(valid_idx_list)
+    out: dict[int, dict[str, Any]] = {}
+    fallback_cursor = 0
+
+    for item in raw_items:
+        if not isinstance(item, Mapping):
+            continue
+        idx_val: int | None = None
+        for idx_key in ("index", "box_index", "id"):
+            if item.get(idx_key) is not None:
+                try:
+                    cand = int(item[idx_key])
+                    if cand in valid_idx_set and cand not in out:
+                        idx_val = cand
+                        break
+                except (TypeError, ValueError):
+                    pass
+        if idx_val is None:
+            while fallback_cursor < len(valid_idx_list) and valid_idx_list[fallback_cursor] in out:
+                fallback_cursor += 1
+            if fallback_cursor >= len(valid_idx_list):
+                break
+            idx_val = valid_idx_list[fallback_cursor]
+            fallback_cursor += 1
+
+        slots_clean: list[dict[str, str]] = []
+        raw_slots = item.get("slots")
+        if isinstance(raw_slots, list):
+            for s in raw_slots[:6]:
+                if isinstance(s, Mapping):
+                    lbl = _clean(s.get("label") or s.get("name"), 24)
+                    val = _clean(s.get("value") or s.get("content"), 220)
+                    if lbl and val:
+                        slots_clean.append({"label": lbl, "value": val})
+        elif isinstance(raw_slots, Mapping):
+            for k, v in list(raw_slots.items())[:6]:
+                lbl = _clean(k, 24)
+                val = _clean(v, 220)
+                if lbl and val:
+                    slots_clean.append({"label": lbl, "value": val})
+
+        title = _clean(item.get("title") or item.get("name") or item.get("content"), 80)
+        detail = _clean(item.get("detail") or item.get("description") or item.get("content"), 240)
+        if not slots_clean:
+            if title:
+                slots_clean.append({"label": "盲盒内容", "value": title})
+            if detail and detail != title:
+                slots_clean.append({"label": "细节特色", "value": detail})
+        if not title and slots_clean:
+            title = _clean(slots_clean[0]["value"], 80)
+        if not title and not slots_clean:
+            continue
+
+        out[idx_val] = {
+            "title": title,
+            "slots": slots_clean,
+            "secret_note": _clean(item.get("secret_note") or item.get("secret"), 180),
+            "visual_hint": _clean(item.get("visual_hint"), 240),
+        }
+    return out
 
 _WRAPPER_CLUES: tuple[tuple[str, str], ...] = (
     ("贴着星轨邮票的浅蓝方盒", "拿起来很轻，角落画着一颗小流星"),
@@ -753,14 +881,61 @@ class SurpriseBoxGame(BaseChatGame):
         description = _clean(raw.get("description"), 180) or "自定义盲盒主题池"
         aliases = _clean_list(raw.get("aliases"), max_items=10, item_limit=24)
         mode = str(raw.get("mode") or "simple").strip().lower()
-        if mode not in {"simple", "slots"}:
-            raise ValueError("盒池模式仅支持 simple（极简清单）或 slots（多槽位组合）。")
+        if mode not in {"simple", "slots", "ai_prompt"}:
+            raise ValueError(
+                "盒池模式仅支持 simple（极简清单）、slots（多槽位组合）或 ai_prompt（AI 自由生成）。"
+            )
         enabled = raw.get("enabled", True) is not False
         followups = _clean_list(raw.get("followups"), max_items=6, item_limit=100)
         secrets_list = _clean_list(raw.get("secrets"), max_items=40, item_limit=160)
         visual_tpl = _clean(raw.get("visual_hint_template"), 240)
-        icon = _clean(raw.get("icon"), 32) or "package-open"
+        icon = _clean(raw.get("icon"), 32) or (
+            "sparkles" if mode == "ai_prompt" else "package-open"
+        )
         private_targets = normalize_private_targets(raw.get("private_targets"))
+
+        if mode == "ai_prompt":
+            ai_prompt = _clean(raw.get("ai_prompt") or raw.get("prompt"), 1200)
+            if len(ai_prompt) < 2:
+                raise ValueError("AI 自由生成模式需要填写内容生成提示词（至少 2 个字）。")
+            ai_secret_prompt = _clean(
+                raw.get("ai_secret_prompt") or raw.get("secret_prompt"), 360
+            )
+            raw_dims = raw.get("ai_dimensions")
+            if raw_dims is None:
+                raw_dims = raw.get("dimensions")
+            if isinstance(raw_dims, str):
+                dim_list: Any = [
+                    p.strip()
+                    for p in re.split(r"[|｜,，、\r\n]+", raw_dims)
+                    if p.strip()
+                ]
+            else:
+                dim_list = raw_dims
+            ai_dimensions = _clean_list(dim_list, max_items=6, item_limit=24)
+            ai_pregenerate = bool(raw.get("ai_pregenerate", False))
+            ai_provider_id = _clean(
+                raw.get("ai_provider_id") or raw.get("provider_id"), 120
+            )
+            return {
+                "pool_id": pool_id,
+                "name": name,
+                "aliases": aliases,
+                "description": description,
+                "icon": icon,
+                "mode": "ai_prompt",
+                "builtin": False,
+                "enabled": enabled,
+                "private_targets": private_targets,
+                "ai_prompt": ai_prompt,
+                "ai_secret_prompt": ai_secret_prompt,
+                "ai_dimensions": ai_dimensions,
+                "ai_pregenerate": ai_pregenerate,
+                "ai_provider_id": ai_provider_id,
+                "secrets": secrets_list,
+                "followups": followups,
+                "visual_hint_template": visual_tpl,
+            }
 
         if mode == "simple":
             raw_entries = raw.get("entries")
@@ -886,8 +1061,19 @@ class SurpriseBoxGame(BaseChatGame):
         for _ in range(12):
             candidate = self._generate_box_once(pool, conv=conv)
             sig = candidate["signature"]
+            seed_sig = (
+                f"{candidate['pool_id']}:seed:{candidate['variation_seed']}"
+                if candidate.get("variation_seed")
+                else ""
+            )
             best = candidate
-            if sig not in batch_sigs and sig not in recent_sigs:
+            if (
+                sig not in batch_sigs
+                and sig not in recent_sigs
+                and (not seed_sig or seed_sig not in batch_sigs)
+            ):
+                if seed_sig:
+                    batch_sigs.add(seed_sig)
                 return candidate
         assert best is not None
         return best
@@ -903,6 +1089,36 @@ class SurpriseBoxGame(BaseChatGame):
         followups = list(pool.get("followups") or ())
         pool_id = str(pool["pool_id"])
         pool_name = str(pool["name"])
+
+        if mode == "ai_prompt":
+            rarity = self._roll_rarity()
+            variation_seed = self._rng.choice(_AI_VARIATION_SEEDS)
+            secret_note = ""
+            if secrets_list and (
+                rarity == "secret" or (rarity == "rare" and self._rng.random() < 0.45)
+            ):
+                secret_note = self._rng.choice(secrets_list)
+            seed_token = secrets.token_hex(3)
+            return {
+                "pool_id": pool_id,
+                "pool_name": pool_name,
+                "title": f"{pool_name} · 待揭晓盲盒",
+                "rarity": rarity,
+                "rarity_label": _RARITY_LABELS.get(rarity, "常规款"),
+                "slots": [],
+                "secret_note": secret_note,
+                "visual_hint": str(pool.get("visual_hint_template") or ""),
+                "followups": followups[:3],
+                "signature": f"{pool_id}:ai:{variation_seed}:{seed_token}",
+                "ai_dynamic": True,
+                "ai_pregenerate": bool(pool.get("ai_pregenerate", False)),
+                "ai_pregenerated": False,
+                "ai_provider_id": str(pool.get("ai_provider_id") or ""),
+                "ai_prompt": str(pool.get("ai_prompt") or ""),
+                "ai_secret_prompt": str(pool.get("ai_secret_prompt") or ""),
+                "ai_dimensions": list(pool.get("ai_dimensions") or ()),
+                "variation_seed": variation_seed,
+            }
 
         if mode == "simple":
             raw_entries = list(pool.get("entries") or ())
@@ -1318,24 +1534,50 @@ class SurpriseBoxGame(BaseChatGame):
             if not remaining_boxes:
                 raise ValueError("这一排盲盒已经全部拆完了，没有未选的盒子啦。")
             batch["peeked"] = True
-            revealed = [
-                {
+            revealed = []
+            has_dynamic_revealed = False
+            for b in remaining_boxes:
+                p = b["payload"]
+                is_dyn = bool(p.get("ai_dynamic"))
+                if is_dyn:
+                    has_dynamic_revealed = True
+                entry: dict[str, Any] = {
                     "index": b["index"],
                     "wrapper": b["wrapper"],
-                    "title": b["payload"]["title"],
-                    "rarity": b["payload"]["rarity"],
-                    "rarity_label": b["payload"]["rarity_label"],
-                    "slots": deepcopy(b["payload"]["slots"]),
-                    "secret_note": b["payload"].get("secret_note", ""),
+                    "title": p["title"],
+                    "rarity": p["rarity"],
+                    "rarity_label": p["rarity_label"],
+                    "slots": deepcopy(p["slots"]),
+                    "secret_note": p.get("secret_note", ""),
+                    "ai_dynamic": is_dyn,
+                    "ai_pregenerated": bool(p.get("ai_pregenerated")),
                 }
-                for b in remaining_boxes
-            ]
+                if is_dyn:
+                    entry["ai_generation"] = {
+                        "prompt": p.get("ai_prompt", ""),
+                        "secret_prompt": p.get("ai_secret_prompt", ""),
+                        "dimensions": list(p.get("ai_dimensions") or ()),
+                        "variation_seed": p.get("variation_seed", ""),
+                        "rarity": p["rarity"],
+                        "rarity_label": p["rarity_label"],
+                        "preset_secret_note": p.get("secret_note", ""),
+                    }
+                revealed.append(entry)
             # Mark remaining boxes opened so they cannot be double-claimed after peeking.
             for b in remaining_boxes:
                 b["opened"] = True
                 b["opened_by"] = "peeked"
                 b["opened_at"] = round(ts, 3)
             self._save_locked()
+            narration_hint = (
+                "用你平时的聊天人设揭晓刚才没选的盒子里原本装着什么；"
+                "如果里面藏着隐藏彩蛋款，可以自然调侃一下“差点就开到了”的反差感。"
+            )
+            if has_dynamic_revealed:
+                narration_hint += (
+                    "其中标有 ai_dynamic=true 的盒子为 AI 自由生成模式，请按各自 ai_generation 的提示词、"
+                    "稀有度与灵感方向分别即兴揭晓具体内容，且不要与刚才已拆开的盒子雷同。"
+                )
             return {
                 "batch_id": batch["batch_id"],
                 "theme_label": batch["theme_label"],
@@ -1343,10 +1585,7 @@ class SurpriseBoxGame(BaseChatGame):
                 "from_user": bool(batch.get("from_user")),
                 "missed_secret": any(item["rarity"] == "secret" for item in revealed),
                 "revealed_boxes": revealed,
-                "narration_hint": (
-                    "用你平时的聊天人设揭晓刚才没选的盒子里原本装着什么；"
-                    "如果里面藏着隐藏彩蛋款，可以自然调侃一下“差点就开到了”的反差感。"
-                ),
+                "narration_hint": narration_hint,
             }
 
     def active_batch_view(
@@ -1453,6 +1692,159 @@ class SurpriseBoxGame(BaseChatGame):
             f"不支持的盲盒操作：{action}（支持 list_themes/prepare/open/peek/status/quick_open）"
         )
 
+    def get_pregeneration_plan(
+        self, conv_key: str, batch_id: str
+    ) -> dict[str, Any] | None:
+        """Build a single-call LLM prompt plan for Option-B pre-generated AI boxes."""
+        key = str(conv_key or "").strip()
+        bid = str(batch_id or "").strip()
+        with self._lock:
+            batch = self._batches.get(key)
+            if batch is None or str(batch.get("batch_id") or "") != bid:
+                return None
+            targets = [
+                b
+                for b in (batch.get("boxes") or ())
+                if not b.get("opened")
+                and bool(b["payload"].get("ai_dynamic"))
+                and bool(b["payload"].get("ai_pregenerate"))
+            ]
+            if not targets:
+                return None
+            provider_id = ""
+            for b in targets:
+                pid = str(b["payload"].get("ai_provider_id") or "").strip()
+                if pid:
+                    provider_id = pid
+                    break
+            recent_sigs = list(self._recent_signatures.get(key, ()))[-10:]
+            box_specs: list[str] = []
+            for b in targets:
+                p = b["payload"]
+                dims = list(p.get("ai_dimensions") or ())
+                dim_note = f"；建议维度：{' / '.join(dims)}" if dims else ""
+                sec_note = ""
+                if p.get("rarity") == "secret":
+                    sec_dir = str(p.get("ai_secret_prompt") or p.get("secret_note") or "").strip()
+                    sec_note = (
+                        f"；本盒为【隐藏彩蛋款】，必须附带 secret_note（参考方向：{sec_dir}）"
+                        if sec_dir
+                        else "；本盒为【隐藏彩蛋款】，必须附带一个极具反差感或惊喜感的 secret_note"
+                    )
+                elif p.get("secret_note"):
+                    sec_note = f"；可顺带保留彩蛋提示：{p['secret_note']}"
+                box_specs.append(
+                    f"- index={b['index']} | 外包装={b['wrapper']}（{b['clue']}）"
+                    f" | 主题={p['pool_name']} | 稀有度={p['rarity_label']}"
+                    f" | 创意方向={p.get('variation_seed', '')}"
+                    f" | 内容要求={p.get('ai_prompt', '')}{dim_note}{sec_note}"
+                )
+            avoid_line = (
+                f"\n近期已抽过签名参考（尽量避免雷同）：{', '.join(recent_sigs[-6:])}"
+                if recent_sigs
+                else ""
+            )
+            system_prompt = (
+                "你是盲盒暗箱内容生成器。根据每个盒子的主题要求、稀有度与创意方向，"
+                "为每个盒子生成具体、生动、彼此差异明显的真实盲盒内容。"
+                "严格只输出合法 JSON 数组，不要输出任何额外解释或前后缀。"
+            )
+            user_prompt = (
+                "请为以下待封存盲盒逐一生成具体内容，要求每个盒子内容鲜明且彼此不重复：\n"
+                + "\n".join(box_specs)
+                + avoid_line
+                + "\n\n严格输出 JSON 数组，格式示例：\n"
+                '[{"index":1,"title":"简短亮眼名称","slots":[{"label":"主物品","value":"具体描述"},{"label":"亮点细节","value":"具体描述"}],"secret_note":"隐藏款或惊喜纸条（非隐藏款可留空）","visual_hint":"可选画面提示（可留空）"}]'
+            )
+            return {
+                "conversation_key": key,
+                "batch_id": bid,
+                "theme_label": str(batch.get("theme_label") or ""),
+                "provider_id": provider_id,
+                "expected_indices": [int(b["index"]) for b in targets],
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+            }
+
+    def apply_pregenerated_boxes(
+        self,
+        conv_key: str,
+        batch_id: str,
+        generated_by_index: Mapping[int, Mapping[str, Any]],
+    ) -> dict[str, Any] | None:
+        """Seal concrete pre-generated items into matching boxes and return spoiler-free view."""
+        key = str(conv_key or "").strip()
+        bid = str(batch_id or "").strip()
+        if not generated_by_index:
+            return None
+        with self._lock:
+            batch = self._batches.get(key)
+            if batch is None or str(batch.get("batch_id") or "") != bid:
+                return None
+            updated = False
+            for b in batch.get("boxes") or ():
+                if b.get("opened"):
+                    continue
+                idx = int(b["index"])
+                gen = generated_by_index.get(idx)
+                if not isinstance(gen, Mapping):
+                    continue
+                p = b["payload"]
+                if not p.get("ai_dynamic"):
+                    continue
+                title = _clean(gen.get("title"), 80)
+                slots = [
+                    {"label": _clean(s.get("label"), 24), "value": _clean(s.get("value"), 220)}
+                    for s in (gen.get("slots") or ())
+                    if isinstance(s, Mapping) and _clean(s.get("label"), 24) and _clean(s.get("value"), 220)
+                ]
+                if not title and not slots:
+                    continue
+                p["title"] = title or _clean(slots[0]["value"], 80)
+                p["slots"] = slots or [{"label": "盲盒内容", "value": p["title"]}]
+                gen_secret = _clean(gen.get("secret_note"), 180)
+                if gen_secret:
+                    p["secret_note"] = gen_secret
+                gen_vis = _clean(gen.get("visual_hint"), 240)
+                if gen_vis:
+                    p["visual_hint"] = gen_vis
+                p["ai_dynamic"] = False
+                p["ai_pregenerated"] = True
+                p["signature"] = f"{p['pool_id']}:pregen:{p['title'][:36]}"
+                updated = True
+            if updated:
+                self._save_locked()
+            return self._public_batch_view(batch)
+
+    @staticmethod
+    def build_single_ai_box_prompt(result: Mapping[str, Any]) -> tuple[str, str]:
+        """Build a 1-box LLM prompt when an Option-A dynamic box is opened via slash command."""
+        ai_gen = result.get("ai_generation") or {}
+        dims = list(ai_gen.get("dimensions") or ())
+        dim_line = f"\n建议维度：{' / '.join(dims)}" if dims else ""
+        sec_line = ""
+        if result.get("rarity") == "secret":
+            sec_dir = str(ai_gen.get("secret_prompt") or ai_gen.get("preset_secret_note") or "").strip()
+            sec_line = (
+                f"\n本盒为【隐藏彩蛋款】，请附带一个 secret_note（方向：{sec_dir}）"
+                if sec_dir
+                else "\n本盒为【隐藏彩蛋款】，请附带一个令人惊喜的 secret_note"
+            )
+        system_prompt = (
+            "你是盲盒开箱内容生成器。根据主题要求、稀有度与创意方向生成 1 件具体生动的盲盒内容。"
+            "严格只输出合法 JSON 对象，不要额外解释。"
+        )
+        user_prompt = (
+            f"盒池：{result.get('pool_name', '')}\n"
+            f"外包装：{result.get('wrapper', '')}（{result.get('clue', '')}）\n"
+            f"稀有度：{result.get('rarity_label', '常规款')}\n"
+            f"创意方向：{ai_gen.get('variation_seed', '')}\n"
+            f"内容要求：{ai_gen.get('prompt', '')}"
+            f"{dim_line}{sec_line}\n\n"
+            '严格输出 JSON：{"index":1,"title":"简短名称","slots":[{"label":"主物品","value":"具体描述"},{"label":"细节亮点","value":"具体描述"}],"secret_note":"可选彩蛋"}'
+        )
+        return system_prompt, user_prompt
+
     def clear_batch(self, conversation_key: str) -> bool:
         key = str(conversation_key or "").strip()
         with self._lock:
@@ -1519,6 +1911,10 @@ class SurpriseBoxGame(BaseChatGame):
             "opened_count": opened_count,
             "can_peek": bool(batch.get("allow_peek") and opened_count > 0 and unopened_count > 0),
             "may_contain_secret": has_secret,
+            "ai_dynamic": any(bool(b["payload"].get("ai_dynamic")) for b in (batch.get("boxes") or ())),
+            "ai_pregenerated": any(
+                bool(b["payload"].get("ai_pregenerated")) for b in (batch.get("boxes") or ())
+            ),
             "boxes": boxes_view,
             "narration_hint": narration_hint,
         }
@@ -1538,7 +1934,31 @@ class SurpriseBoxGame(BaseChatGame):
         can_peek: bool,
         quick_open: bool,
     ) -> dict[str, Any]:
-        if recipient == "bot" and from_user:
+        is_ai_dynamic = bool(payload.get("ai_dynamic"))
+        is_ai_pregenerated = bool(payload.get("ai_pregenerated"))
+        if is_ai_dynamic:
+            rarity_lbl = str(payload.get("rarity_label") or "常规款")
+            var_seed = str(payload.get("variation_seed") or "")
+            actor_intro = (
+                f"你刚刚盲选并拆开了 {index} 号「{payload['pool_name']}」AI 自由生成盲盒！"
+                if recipient == "bot"
+                else f"对方刚刚拆开了 {index} 号「{payload['pool_name']}」AI 自由生成盲盒！"
+            )
+            secret_clause = (
+                "本次摇出了【隐藏彩蛋款】，请务必顺势塞进一份呼应 secret_prompt 或极具反差感的额外隐藏彩蛋！"
+                if payload.get("rarity") == "secret"
+                else ""
+            )
+            narration_hint = (
+                f"{actor_intro}本盒池采用 AI 即兴模式（无预设固定条目），后端已为你真随机摇定"
+                f"稀有度「{rarity_lbl}」、变体灵感「{var_seed}」。"
+                "请严格贴合 ai_generation.prompt 的品类/风格要求与本次稀有度/灵感方向，"
+                "直接用你的日常聊天人设当场即兴开箱，写出具体有画面感的物品与细节（切勿提及“提示词/变体种子/系统摇号”等出戏字眼）。"
+                f"{secret_clause}"
+                "最后自然给出 1 到 2 个互动分支"
+                + ("，并可顺嘴问要不要偷看刚才没选的盒子。" if can_peek else "。")
+            )
+        elif recipient == "bot" and from_user:
             narration_hint = (
                 f"这是「{sender_name or '对方'}」亲手封进暗箱让你盲选的盲盒，你刚才选了 {index} 号并第一次看到内容！"
                 "请完全用你的日常人设给出自然真实的第一反应（惊喜/吐槽/配合小纸条都行），不要生硬照念字段名，"
@@ -1556,7 +1976,7 @@ class SurpriseBoxGame(BaseChatGame):
                 "（如果附带 visual_hint 且你当前有生图工具，可以顺手问对方要不要直接画一张；"
                 "如果 can_peek 为 true，也可以顺嘴提一句要不要偷看刚才没选的盒子）。"
             )
-        return {
+        out: dict[str, Any] = {
             "batch_id": batch_id,
             "quick_open": quick_open,
             "box_index": index,
@@ -1576,8 +1996,22 @@ class SurpriseBoxGame(BaseChatGame):
             "followups": payload.get("followups", []),
             "remaining_count": remaining_count,
             "can_peek": can_peek,
+            "ai_dynamic": is_ai_dynamic,
+            "ai_pregenerated": is_ai_pregenerated,
             "narration_hint": narration_hint,
         }
+        if is_ai_dynamic:
+            out["ai_generation"] = {
+                "prompt": payload.get("ai_prompt", ""),
+                "secret_prompt": payload.get("ai_secret_prompt", ""),
+                "dimensions": list(payload.get("ai_dimensions") or ()),
+                "variation_seed": payload.get("variation_seed", ""),
+                "rarity": payload["rarity"],
+                "rarity_label": payload["rarity_label"],
+                "preset_secret_note": payload.get("secret_note", ""),
+                "visual_hint_template": payload.get("visual_hint", ""),
+            }
+        return out
 
     # ------------------------------------------------------------------
     # Plain-text formatters for explicit /game commands (no LLM needed)
@@ -1614,6 +2048,15 @@ class SurpriseBoxGame(BaseChatGame):
         ]
         for slot in result.get("slots") or ():
             lines.append(f"• {slot['label']}：{slot['value']}")
+        if result.get("ai_dynamic") and not result.get("slots"):
+            ai_gen = result.get("ai_generation") or {}
+            seed = str(ai_gen.get("variation_seed") or "").strip()
+            prompt_hint = str(ai_gen.get("prompt") or "").strip()
+            if seed:
+                lines.append(f"• 灵感方向：{seed}")
+            if prompt_hint:
+                lines.append(f"• 主题方向：{prompt_hint[:100]}")
+            lines.append("（本盒为 AI 自由生成模式，直接对 Bot 说“帮我开这个盲盒”即可现场即兴开箱！）")
         if result.get("secret_note"):
             lines.append(f"✨ 隐藏彩蛋：{result['secret_note']}")
         followups = result.get("followups") or []
@@ -1629,9 +2072,14 @@ class SurpriseBoxGame(BaseChatGame):
     def format_peek_text(result: Mapping[str, Any]) -> str:
         lines = [f"👀 偷看「{result['theme_label']}」没选的盲盒："]
         for box in result.get("revealed_boxes") or ():
-            summary = "；".join(
-                f"{s['label']}={s['value']}" for s in (box.get("slots") or ())[:3]
-            )
+            slots = box.get("slots") or ()
+            if slots:
+                summary = "；".join(f"{s['label']}={s['value']}" for s in slots[:3])
+            elif box.get("ai_dynamic"):
+                ai_gen = box.get("ai_generation") or {}
+                summary = f"AI 即兴待生成（{ai_gen.get('variation_seed') or '随机灵感'}）"
+            else:
+                summary = str(box.get("title") or "")
             extra = f" ｜ 彩蛋：{box['secret_note']}" if box.get("secret_note") else ""
             lines.append(
                 f"  {box['index']}号（{box['wrapper']}）[{box['rarity_label']}]：{summary}{extra}"
