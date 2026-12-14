@@ -229,7 +229,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.18.1"
+PLUGIN_VERSION = "0.18.2"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -2332,9 +2332,9 @@ class GameCompanionPlugin(Star):
         count: int = 0,
         box_index: int = 0,
     ) -> str:
-        """纯聊天双向惊喜盲盒（不建游戏房间、不入棋牌复盘）。仅当用户明确提到摆盲盒/抽盲盒/开惊喜盒/给Bot发盲盒让Bot选/拆几号盲盒/偷看没选的盒子时调用；普通闲聊勿调。
+        """纯聊天双向惊喜盲盒（不建游戏房间、不入棋牌复盘）。当用户提到摆盲盒/抽盲盒/开盲盒/拆几号盲盒/给Bot发盲盒让Bot选/偷看没选的盒子时必须调用；严禁自己编造盲盒或假装拆盒，用户可能已通过指令或管理台暗箱封盒（聊天记录不可见），收到开盒请求必须先调 action=open 真实解锁；普通闲聊勿调。
         Args:
-         action(string):prepare(摆盒)/open(拆盒)/peek(拆后偷看剩余)/list(查看当前暗箱与可用主题)
+         action(string):open(拆开真实盲盒，优先用于开盒/盲选)/prepare(新摆一排盒)/peek(拆后偷看剩余)/list(查看当前暗箱与主题)
          recipient(string):user(给用户挑)或bot(用户给Bot发盒让Bot盲选)
          theme(string):可选主题名或ID(如穿搭/小剧场/投喂/整活/奇遇/自定义池名，留空随机)
          count(number):摆盒数量2-6，0使用默认数量
@@ -2347,8 +2347,39 @@ class GameCompanionPlugin(Star):
         registry = getattr(self, "chat_games", None)
         if registry is not None:
             registry.remember_conversation(conv)
-        act = str(action or "prepare").strip().lower()
+        raw_act = str(action or "prepare").strip().lower()
+        act = {
+            "open": "open",
+            "open_box": "open",
+            "unbox": "open",
+            "pick": "open",
+            "choose": "open",
+            "开": "open",
+            "拆": "open",
+            "开盒": "open",
+            "拆盒": "open",
+            "开盲盒": "open",
+            "拆盲盒": "open",
+            "盲选": "open",
+            "选盒": "open",
+            "list": "list",
+            "list_themes": "list",
+            "themes": "list",
+            "status": "list",
+            "查看": "list",
+            "列表": "list",
+            "状态": "list",
+            "prepare": "prepare",
+            "pack": "prepare",
+            "摆": "prepare",
+            "摆盒": "prepare",
+            "摆盲盒": "prepare",
+            "peek": "peek",
+            "偷看": "peek",
+            "揭秘": "peek",
+        }.get(raw_act, raw_act)
         norm_recipient = "bot" if str(recipient or "").strip().lower() == "bot" else "user"
+        theme_str = str(theme or "").strip()
         try:
             if act == "list":
                 data = box_game.list_state(conv)
@@ -2360,9 +2391,10 @@ class GameCompanionPlugin(Star):
                 data = box_game.prepare_boxes(
                     conv,
                     recipient=norm_recipient,
-                    theme=str(theme or "").strip(),
+                    theme=theme_str,
                     count=req_count if req_count > 0 else None,
                     sender_name=conv.sender_name,
+                    preserve_user_sealed=(not theme_str),
                 )
             elif act == "open":
                 try:
@@ -2372,7 +2404,7 @@ class GameCompanionPlugin(Star):
                 data = box_game.open_box(
                     conv,
                     box_index=idx_val if idx_val > 0 else None,
-                    theme=str(theme or "").strip(),
+                    theme=theme_str,
                     recipient=norm_recipient,
                     actor_name=conv.sender_name,
                 )
@@ -2384,6 +2416,7 @@ class GameCompanionPlugin(Star):
                 )
         except (ValueError, PermissionError, RuntimeError) as exc:
             return self._json_error(str(exc))
+        self._event_set_extra(event, "_cg_surprise_box_acted", True)
         return json.dumps(
             {"ok": True, "action": act, **data},
             ensure_ascii=False,
@@ -2796,6 +2829,10 @@ class GameCompanionPlugin(Star):
             data = game_obj.handle_tool_action(conv, resolved_action, params)
         except (ValueError, PermissionError, RuntimeError, TypeError) as exc:
             return self._json_error(str(exc))
+        if game_id == "surprise_box":
+            self._event_set_extra(event, "_cg_surprise_box_acted", True)
+        elif game_id == "telepathy_sync":
+            self._event_set_extra(event, "_cg_telepathy_acted", True)
         return json.dumps(
             {
                 "ok": True,
@@ -4378,11 +4415,124 @@ class GameCompanionPlugin(Star):
                 combined.append(text)
         return "\n\n".join(combined)
 
+    def _build_active_chat_game_prompt_hints(
+        self, conv: ChatConversation, event: Any
+    ) -> list[str]:
+        """Build strictly spoiler-free temp hints for command/Admin-sealed boxes & blind rounds.
+
+        Because slash commands and Admin UI actions bypass LLM history, the LLM would
+        otherwise not know a real sealed box (or user-locked telepathy prompt) exists and
+        might hallucinate fake contents when asked in natural language to open/answer it.
+        """
+        blocks: list[str] = []
+
+        # 1. Pending unopened surprise box batch (strictly wrapper clues ONLY, never payload!)
+        box_game = getattr(self, "surprise_box", None)
+        if box_game is not None and not self._event_get_extra(
+            event, "_cg_surprise_box_acted", False
+        ):
+            try:
+                batch = box_game.active_batch_view(conv)
+            except Exception as exc:
+                logger.warning(f"[GameCompanion] 读取活跃盲盒状态异常：{exc}")
+                batch = None
+            if isinstance(batch, dict):
+                unopened = [
+                    b for b in (batch.get("boxes") or ()) if not b.get("opened")
+                ]
+                if unopened:
+                    is_for_bot = batch.get("recipient") == "bot"
+                    from_user = bool(batch.get("from_user"))
+                    theme_label = str(batch.get("theme_label") or "惊喜盲盒")
+                    total_cnt = int(batch.get("count") or len(batch.get("boxes") or ()))
+                    if is_for_bot and from_user:
+                        head = (
+                            f"【系统状态·待你盲选的真实盲盒】对方已通过指令或管理台悄悄给你封存了一排盲盒"
+                            f"（{theme_label}，共 {total_cnt} 个，未拆 {len(unopened)} 个），盒内真实内容对你完全保密："
+                        )
+                    elif is_for_bot:
+                        head = (
+                            f"【系统状态·待你盲选的真实盲盒】当前会话有一排已封存给你的盲盒"
+                            f"（{theme_label}，共 {total_cnt} 个，未拆 {len(unopened)} 个），盒内真实内容对你完全保密："
+                        )
+                    else:
+                        head = (
+                            f"【系统状态·待拆真实盲盒】当前会话有一排已封存的真实盲盒"
+                            f"（{theme_label}，共 {total_cnt} 个，未拆 {len(unopened)} 个），未拆盒内内容对你保密："
+                        )
+                    box_lines = [
+                        f"- {b['index']}号：{b.get('wrapper', '')}（{b.get('clue', '')}）"
+                        for b in unopened
+                    ]
+                    peek_note = (
+                        "若对方要求偷看未选盒子，请调用 game_companion_surprise_box(action=\"peek\")。"
+                        if batch.get("can_peek")
+                        else ""
+                    )
+                    blocks.append(
+                        "\n".join(
+                            [
+                                "<game_companion_active_surprise_box>",
+                                head,
+                                *box_lines,
+                                (
+                                    "规则：若对方本轮让你挑盒/开盲盒/拆盲盒/拆几号，必须先调用工具 "
+                                    'game_companion_surprise_box(action="open", box_index=编号)（随机挑可填 0）'
+                                    "从系统真实解锁盒内内容，再依据工具返回结果回应；严禁自己凭空编造盲盒内容，"
+                                    "也不要调用 prepare 覆盖这排暗箱！"
+                                    + peek_note
+                                    + "若对方只是普通闲聊未提盲盒，正常聊天即可，不必强行提及。"
+                                ),
+                                "</game_companion_active_surprise_box>",
+                            ]
+                        )
+                    )
+
+        # 2. Pending telepathy round where user already locked their secret answer via command/Admin UI
+        telepathy = getattr(self, "telepathy_sync", None)
+        if telepathy is not None and not self._event_get_extra(
+            event, "_cg_telepathy_acted", False
+        ):
+            allowed, _ = telepathy.check_allowed(conv)
+            if allowed:
+                try:
+                    t_status = telepathy.status(conv, viewer="bot")
+                except Exception as exc:
+                    logger.warning(f"[GameCompanion] 读取活跃盲答状态异常：{exc}")
+                    t_status = None
+                active_round = (
+                    t_status.get("active_round")
+                    if isinstance(t_status, dict) and t_status.get("has_active_round")
+                    else None
+                )
+                if (
+                    isinstance(active_round, dict)
+                    and active_round.get("user_committed")
+                    and active_round.get("waiting_for") == "bot"
+                ):
+                    q_text = str(active_round.get("question") or "").strip()
+                    opts = active_round.get("options") or []
+                    opt_line = f"可选选项：{' / '.join(opts)}" if opts else ""
+                    lines = [
+                        "<game_companion_active_telepathy>",
+                        f"【系统状态·待你作答的心灵感应盲答】对方已暗锁答案（对你保密），题目：「{q_text}」",
+                        *( [opt_line] if opt_line else [] ),
+                        (
+                            "规则：若对方正在等你回答/开牌，必须调用 "
+                            'game_companion_chat_game(game="telepathy_sync", action="commit", text="你的答案") '
+                            "提交你的真实答案并由系统同步开牌，严禁跳过工具口头猜答。若本轮在聊别的，正常聊天即可。"
+                        ),
+                        "</game_companion_active_telepathy>",
+                    ]
+                    blocks.append("\n".join(lines))
+
+        return blocks
+
     @filter.on_llm_request(priority=-10)
     async def on_chat_games_llm_request(
         self, event: AstrMessageEvent, req: ProviderRequest
     ) -> None:
-        """Passively inspect incoming user text for active taboo traps & secret capsules."""
+        """Inspect passive traps/capsules and inject spoiler-free pending box/blind-round hints."""
         conv = ChatConversation.from_event(event)
         registry = getattr(self, "chat_games", None)
         if registry is not None:
@@ -4390,6 +4540,12 @@ class GameCompanionPlugin(Star):
         msg_text = str(getattr(event, "message_str", "") or "").strip()
         if not msg_text or msg_text[0] in {"/", "／", "!", "！"}:
             return
+
+        # 1. Inject spoiler-free pending interactive state (e.g. command/Admin sealed boxes)
+        for pending_block in self._build_active_chat_game_prompt_hints(conv, event):
+            self._append_temp_user_part(req, pending_block)
+
+        # 2. Passive triggers for active taboo traps & secret capsules
         if not self._has_passive_chat_game_watch(conv):
             return
         hits = self._inspect_passive_chat_games(conv, speaker="user", text=msg_text)

@@ -998,6 +998,7 @@ class SurpriseBoxGame(BaseChatGame):
         theme: str = "",
         count: int | None = None,
         sender_name: str = "",
+        preserve_user_sealed: bool = False,
         now: float | None = None,
     ) -> dict[str, Any]:
         """Seal a fresh batch of 2-6 boxes and return ONLY spoiler-free wrapper clues."""
@@ -1011,6 +1012,22 @@ class SurpriseBoxGame(BaseChatGame):
         with self._lock:
             self._prune_expired_locked(ts)
             conv_key = conv.canonical_key
+            if preserve_user_sealed and not _clean(theme, 64):
+                existing = self._batches.get(conv_key)
+                if (
+                    existing is not None
+                    and bool(existing.get("from_user"))
+                    and existing.get("boxes")
+                    and all(not b.get("opened") for b in existing["boxes"])
+                ):
+                    view = self._public_batch_view(existing)
+                    view["preserved_existing"] = True
+                    view["narration_hint"] = (
+                        "当前会话已有一排对方亲手封好的未拆暗箱盲盒，已为你保留未被覆盖！"
+                        "若对方正在让你挑盒或开盲盒，请立刻调用 open（传 box_index=编号 或 0 随机挑选）"
+                        "真实解锁盒内内容，严禁自己凭空编造。"
+                    )
+                    return view
             recent_sigs = set(self._recent_signatures.get(conv_key, ()))
             query = _clean(theme, 64).lower()
             mix_mode = not query or query in {"random", "随机", "任意", "随便", "mix", "混抽", "all"}
@@ -1332,6 +1349,25 @@ class SurpriseBoxGame(BaseChatGame):
                 ),
             }
 
+    def active_batch_view(
+        self, conv: ChatConversation, *, now: float | None = None
+    ) -> dict[str, Any] | None:
+        """Return a strictly spoiler-free view ONLY if an unexpired batch has unopened boxes."""
+        allowed, _ = self.check_allowed(conv)
+        if not allowed:
+            return None
+        ts = float(time.time() if now is None else now)
+        with self._lock:
+            batch = self._batches.get(conv.canonical_key)
+            if batch is None:
+                return None
+            if float(batch.get("expires_at", 0.0)) <= ts:
+                self._prune_expired_locked(ts)
+                return None
+            if not any(not b.get("opened") for b in (batch.get("boxes") or ())):
+                return None
+            return self._public_batch_view(batch)
+
     def list_state(
         self, conv: ChatConversation, *, now: float | None = None
     ) -> dict[str, Any]:
@@ -1385,6 +1421,7 @@ class SurpriseBoxGame(BaseChatGame):
                 theme=theme,
                 count=req_count,
                 sender_name=str(params.get("sender_name") or conv.sender_name or ""),
+                preserve_user_sealed=bool(params.get("preserve_user_sealed", not theme)),
             )
         if act == "open":
             raw_idx = params.get("box_index")

@@ -363,3 +363,106 @@ def test_admin_chat_games_frontend_is_csp_safe() -> None:
     assert ".style." not in cg_js
     cg_css = css.split("CHAT-NATIVE GAMES TAB")[1]
     assert "backdrop-filter" not in cg_css
+
+
+@pytest.mark.asyncio
+async def test_command_sealed_box_injects_spoiler_free_prompt_hint_and_prevents_overwrite(
+    tmp_path: Path,
+) -> None:
+    from astrbot_plugin_game_companion.telepathy_sync import TelepathySyncGame
+
+    plugin = _make_plugin(tmp_path)
+    plugin.telepathy_sync = TelepathySyncGame(tmp_path / "telepathy_sync.json")
+    plugin.chat_games.register(plugin.telepathy_sync)
+
+    # 1. Idle conversation (no sealed box, no telepathy round): ZERO prompt injection
+    idle_ev = _fake_event(message_str="今晚吃什么好呀")
+    idle_req = SimpleNamespace(system_prompt="BASE_SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(idle_ev, idle_req)
+    assert idle_req.system_prompt == "BASE_SYS"
+    assert idle_req.extra_user_content_parts == []
+
+    # 2. User creates a sealed box via /game 塞盲盒 (bypasses LLM history)
+    seal_ev = _fake_event(
+        message_str="/game 塞盲盒 丝绒红盒=秘密告白小纸条 // 隐藏吻额头彩蛋 | 星空铁罐=一起看老电影"
+    )
+    tail = plugin._extract_command_tail(seal_ev, ("塞盲盒",))
+    sealed_reply = plugin._handle_surprise_box_command(seal_ev, f"塞 {tail}")
+    assert "已封好 2 个" in sealed_reply
+    assert "秘密告白小纸条" not in sealed_reply
+
+    # 3. User tells Bot in natural language to open a box -> spoiler-free temp hint injected!
+    ask_ev = _fake_event(message_str="我刚做好盲盒了，你挑一个打开吧")
+    ask_req = SimpleNamespace(system_prompt="BASE_SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(ask_ev, ask_req)
+    assert ask_req.system_prompt == "BASE_SYS"  # system prompt prefix cache untouched
+    assert len(ask_req.extra_user_content_parts) == 1
+    part = ask_req.extra_user_content_parts[0]
+    dumped = part if isinstance(part, dict) else part.model_dump_for_context()
+    assert dumped.get("_no_save") is True
+    hint_text = dumped["text"]
+    assert "<game_companion_active_surprise_box>" in hint_text
+    assert "丝绒红盒" in hint_text
+    assert "星空铁罐" in hint_text
+    assert 'game_companion_surprise_box(action="open"' in hint_text
+    # Strictly spoiler-free: NEVER leaks box contents or secret notes!
+    assert "秘密告白小纸条" not in hint_text
+    assert "隐藏吻额头彩蛋" not in hint_text
+    assert "一起看老电影" not in hint_text
+
+    # 4. Accidental prepare() with empty theme preserves the unopened user-sealed batch
+    prep_raw = await plugin.surprise_box_tool(ask_ev, action="prepare", recipient="bot")
+    prep_data = json.loads(prep_raw)
+    assert prep_data["ok"] is True
+    assert prep_data["preserved_existing"] is True
+    assert prep_data["from_user"] is True
+    assert "秘密告白小纸条" not in prep_raw
+
+    # 5. Friendly Chinese/English open alias unlocks the REAL user-sealed box
+    open_raw = await plugin.surprise_box_tool(ask_ev, action="拆盒", box_index=1)
+    open_data = json.loads(open_raw)
+    assert open_data["ok"] is True
+    assert open_data["action"] == "open"
+    assert open_data["slots"][0]["value"] == "秘密告白小纸条"
+    assert "隐藏吻额头彩蛋" in open_data["secret_note"]
+
+    # 6. Same-turn post-tool LLM call does NOT re-inject open prompt (prevents double-opening)
+    post_tool_req = SimpleNamespace(system_prompt="BASE_SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(ask_ev, post_tool_req)
+    assert post_tool_req.extra_user_content_parts == []
+
+    # 7. Next turn still sees the remaining 2nd box + peek hint; once opened, hint disappears
+    next_ev = _fake_event(message_str="那再拆 2 号吧")
+    next_req = SimpleNamespace(system_prompt="BASE_SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(next_ev, next_req)
+    assert len(next_req.extra_user_content_parts) == 1
+    next_part = next_req.extra_user_content_parts[0]
+    next_text = (next_part if isinstance(next_part, dict) else next_part.model_dump_for_context())["text"]
+    assert "星空铁罐" in next_text
+    assert 'action="peek"' in next_text
+    assert "丝绒红盒" not in next_text
+
+    await plugin.surprise_box_tool(next_ev, action="open_box", box_index=2)
+    done_ev = _fake_event(message_str="好玩！")
+    done_req = SimpleNamespace(system_prompt="BASE_SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(done_ev, done_req)
+    assert done_req.extra_user_content_parts == []
+
+    # 8. User-locked telepathy round via command also injects spoiler-free hint
+    conv = ChatConversation.from_event(done_ev)
+    plugin.telepathy_sync.start_and_commit(
+        conv,
+        side="user",
+        answer="绝密烧烤答案",
+        custom_question="夜宵选哪个？",
+        options=["烧烤", "奶茶"],
+    )
+    tp_ev = _fake_event(message_str="我锁好默契答案啦，轮到你答")
+    tp_req = SimpleNamespace(system_prompt="BASE_SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(tp_ev, tp_req)
+    assert len(tp_req.extra_user_content_parts) == 1
+    tp_part = tp_req.extra_user_content_parts[0]
+    tp_text = (tp_part if isinstance(tp_part, dict) else tp_part.model_dump_for_context())["text"]
+    assert "<game_companion_active_telepathy>" in tp_text
+    assert "夜宵选哪个？" in tp_text
+    assert "绝密烧烤答案" not in tp_text

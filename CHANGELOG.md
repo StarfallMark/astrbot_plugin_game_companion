@@ -2,6 +2,17 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.18.2 - 2026-12-15
+
+### 修复指令/管理台封存盲盒后自然语言让 Bot 开盒被自行编造的问题
+
+- **无剧透待拆盲盒 & 心灵感应盲答上下文提示（`main.py`, `surprise_box.py`）**：
+  - 新增 `SurpriseBoxGame.active_batch_view()` 与 `_build_active_chat_game_prompt_hints()`：仅在当前会话存在未拆盲盒或用户已暗锁的心灵感应盲答局时，通过 `extra_user_content_parts` 注入一次性临时提示（`mark_as_temp()` / `_no_save=True`，不改写 `system_prompt` 缓存、不污染对话历史、无待拆局时零字节注入）。
+  - 提示仅包含未拆盒子的编号与外包装线索（绝不泄露盒内内容或彩蛋）及强制调用 `game_companion_surprise_box(action="open", ...)` 解锁的约束；同轮工具调用后自动抑制二次提示，防止单轮连拆。
+- **防误覆盖保护与动作别名容错（`surprise_box.py`, `main.py`）**：
+  - 当用户亲手封好的未拆盲盒等待开启时，若 Bot 误调无主题的 `prepare` 会自动保留原暗箱不被覆盖，并引导立刻改调 `open`。
+  - 强化 `game_companion_surprise_box` 工具说明，并兼容 `open_box` / `拆盒` / `开盲盒` / `盲选` / `status` 等常见模型别名参数。
+
 ## 0.18.1 - 2026-12-14
 
 ### 全景游戏菜单 UI 新增「纯对话日常互动」独立专属框
