@@ -193,6 +193,27 @@ MENU_SECTIONS: tuple[dict[str, Any], ...] = (
     },
 )
 
+# Dedicated full-width section for chat-native interactive games (no WebUI room, no recap)
+CHAT_GAME_MENU_SECTION: dict[str, Any] = {
+    "id": "chat_games",
+    "title": "纯对话日常互动",
+    "subtitle": "聊天直玩 · 不进房间 · 不记复盘",
+    "accent": AMBER,
+    "games": (
+        ("surprise_box", "双向惊喜盲盒", "盲选拆箱 / 暗箱塞盒 · /盲盒"),
+        ("taboo_trap", "禁词地雷", "暗箱互相埋雷引爆 · /game 禁词"),
+        ("coupon_pouch", "心动扭蛋券包", "保底抽券随时核销 · /game 扭蛋"),
+        ("daily_fortune", "每日奇遇签", "每日锁签 / 双人合签 · /运势"),
+        ("telepathy_sync", "心灵感应盲答", "先锁后开真默契 · /game 默契"),
+        ("fate_dice", "命运骰与剧情卡", "真随机检定 + 剧情卡 · /game 命运骰"),
+        ("secret_capsule", "暗号惊喜胶囊", "暗号 / 定时悄悄话 · /game 胶囊"),
+    ),
+    "footer_tip": (
+        "管理台自定义",
+        "自定义盒池 / 词条 / 券 / 签 / 题 / 剧情卡，可设仅指定私聊生效",
+    ),
+}
+
 _FONT_CACHE: dict[tuple[str, int], Any] = {}
 _RESOLVED_FONTS: tuple[str, str] | None = None
 _FONTS_PROBED = False
@@ -449,8 +470,9 @@ def render_game_menu_card(
     private_enabled: bool,
     version: str = "",
     logo_path: Path | None = None,
+    enabled_chat_games: Mapping[str, bool] | None = None,
 ) -> bytes | None:
-    """Render a high-DPI categorized PNG poster of all 62 games & room capacity."""
+    """Render a high-DPI categorized PNG poster of all 62 room games + 7 chat-native games."""
     if not _PIL_AVAILABLE or Image is None:
         return None
     f_title = _font(28, bold=True)
@@ -481,8 +503,13 @@ def render_game_menu_card(
         c = int(sec["column"])
         h = sec_head_h + len(sec["games"]) * row_h + sec_pad_b
         col_heights[c] += h + sec_gap
-    body_h = max(col_heights) - sec_gap
-    height = header_h + body_h + footer_h + 28
+    room_grid_h = max(col_heights) - sec_gap
+
+    chat_games = CHAT_GAME_MENU_SECTION["games"]
+    chat_rows = max(1, (len(chat_games) + 1) // 2)
+    chat_box_h = sec_head_h + chat_rows * row_h + sec_pad_b
+
+    height = header_h + 6 + room_grid_h + sec_gap + chat_box_h + sec_gap + footer_h + 14
 
     img = _build_backdrop(width, height)
     draw = ImageDraw.Draw(img)
@@ -504,13 +531,24 @@ def render_game_menu_card(
         if enabled_games.get(g_key, True)
     )
     total_games = sum(len(sec["games"]) for sec in MENU_SECTIONS)
+    chat_status_map = enabled_chat_games or {}
+    chat_enabled_total = sum(
+        1
+        for g_key, _label, _desc in chat_games
+        if chat_status_map.get(g_key, True)
+    )
+    chat_total = len(chat_games)
 
     title_x = pad_x + 102
     draw.text((title_x, 38), "星光游戏伴侣 · 全景游戏菜单", font=f_title, fill=TEXT_PRIMARY)
     ver_tag = f"v{version}  ·  " if version else ""
     draw.text(
         (title_x, 76),
-        f"{ver_tag}已开放 {enabled_total} / {total_games} 款内置游戏  ·  直接告诉 Bot「我想玩 XXX」即可建房",
+        (
+            f"{ver_tag}已开放 {enabled_total}/{total_games} 款房间游戏"
+            f" · {chat_enabled_total}/{chat_total} 款纯对话互动"
+            "  ·  直接告诉 Bot「我想玩 XXX」即可开玩"
+        ),
         font=f_sub,
         fill=TEXT_SECONDARY,
     )
@@ -631,6 +669,138 @@ def render_game_menu_card(
             )
 
         col_y[c] = y0 + card_h + sec_gap
+
+    # Dedicated full-width box for chat-native interactive games (separate from room games)
+    chat_y0 = max(col_y)
+    chat_x0 = pad_x
+    chat_x1 = width - pad_x
+    chat_accent: RGB = CHAT_GAME_MENU_SECTION["accent"]
+    chat_bg = _mix(CARD_BG, chat_accent, 0.045)
+    draw.rounded_rectangle(
+        (chat_x0, chat_y0, chat_x1, chat_y0 + chat_box_h),
+        radius=16,
+        fill=chat_bg,
+        outline=_mix(CARD_BG, chat_accent, 0.56),
+        width=1,
+    )
+    draw.rounded_rectangle(
+        (chat_x0 + 14, chat_y0 + 12, chat_x0 + 19, chat_y0 + 34),
+        radius=3,
+        fill=chat_accent,
+    )
+    draw.text(
+        (chat_x0 + 28, chat_y0 + 11),
+        CHAT_GAME_MENU_SECTION["title"],
+        font=f_sec,
+        fill=TEXT_PRIMARY,
+    )
+    chat_sub_prefix = (
+        f"{chat_total}款"
+        if chat_enabled_total == chat_total
+        else f"已开 {chat_enabled_total}/{chat_total} 款"
+    )
+    chat_sub_txt = f"{chat_sub_prefix} · {CHAT_GAME_MENU_SECTION['subtitle']}"
+    chat_sub_w = _text_width(draw, chat_sub_txt, f_sec_sub)
+    draw.text(
+        (chat_x1 - 16 - chat_sub_w, chat_y0 + 16),
+        chat_sub_txt,
+        font=f_sec_sub,
+        fill=chat_accent,
+    )
+    draw.line(
+        (chat_x0 + 14, chat_y0 + sec_head_h - 2, chat_x1 - 14, chat_y0 + sec_head_h - 2),
+        fill=_mix(CARD_BG, chat_accent, 0.28),
+        width=1,
+    )
+
+    inner_pad = 12
+    inner_gap = 18
+    inner_col_w = (chat_x1 - chat_x0 - inner_pad * 2 - inner_gap) // 2
+    mid_div_x = chat_x0 + inner_pad + inner_col_w + inner_gap // 2
+    draw.line(
+        (
+            mid_div_x,
+            chat_y0 + sec_head_h + 6,
+            mid_div_x,
+            chat_y0 + chat_box_h - sec_pad_b - 2,
+        ),
+        fill=_mix(CARD_BG, chat_accent, 0.16),
+        width=1,
+    )
+
+    for idx, (g_key, g_label, g_desc) in enumerate(chat_games):
+        sub_col = 0 if idx < chat_rows else 1
+        row_idx = idx if sub_col == 0 else idx - chat_rows
+        cx = chat_x0 + inner_pad + sub_col * (inner_col_w + inner_gap)
+        ry = chat_y0 + sec_head_h + row_idx * row_h
+        is_on = bool(chat_status_map.get(g_key, True))
+        if row_idx % 2 == 1:
+            draw.rounded_rectangle(
+                (cx, ry + 2, cx + inner_col_w, ry + row_h - 2),
+                radius=8,
+                fill=ROW_ALT_BG,
+            )
+        dot_col = chat_accent if is_on else TEXT_MUTED
+        draw.ellipse((cx + 10, ry + 13, cx + 18, ry + 21), fill=dot_col)
+        draw.text(
+            (cx + 26, ry + 7),
+            g_label,
+            font=f_game,
+            fill=TEXT_PRIMARY if is_on else TEXT_MUTED,
+        )
+        desc_x = cx + 158
+        right_limit = cx + inner_col_w - 10
+        if not is_on:
+            tag_w = _draw_pill(
+                draw,
+                right_limit - 46,
+                ry + 5,
+                "已关",
+                f_sec_sub,
+                fill=DANGER_SOFT,
+                outline=_mix(CARD_BG, ROSE, 0.60),
+                text_color=DANGER,
+                pad_x=8,
+                pad_y=3,
+            )
+            right_limit -= tag_w + 8
+        clipped_desc = _truncate(draw, g_desc, f_desc, max(60, right_limit - desc_x))
+        draw.text(
+            (desc_x, ry + 9),
+            clipped_desc,
+            font=f_desc,
+            fill=TEXT_SECONDARY if is_on else TEXT_MUTED,
+        )
+
+    # Fill the bottom-right slot with a clean custom-scoping workshop tip when item count is odd
+    if len(chat_games) < chat_rows * 2 and CHAT_GAME_MENU_SECTION.get("footer_tip"):
+        tip_badge, tip_text = CHAT_GAME_MENU_SECTION["footer_tip"]
+        cx = chat_x0 + inner_pad + (inner_col_w + inner_gap)
+        ry = chat_y0 + sec_head_h + (chat_rows - 1) * row_h
+        draw.rounded_rectangle(
+            (cx, ry + 2, cx + inner_col_w, ry + row_h - 2),
+            radius=8,
+            fill=_mix(CARD_BG, GOLD, 0.075),
+            outline=_mix(CARD_BG, GOLD, 0.24),
+            width=1,
+        )
+        badge_w = _draw_pill(
+            draw,
+            cx + 8,
+            ry + 5,
+            tip_badge,
+            f_sec_sub,
+            fill=GOLD_SOFT,
+            outline=_mix(CARD_BG, GOLD, 0.50),
+            text_color=GOLD,
+            pad_x=8,
+            pad_y=3,
+        )
+        tip_x = cx + 8 + badge_w + 10
+        clipped_tip = _truncate(
+            draw, tip_text, f_desc, max(60, cx + inner_col_w - 10 - tip_x)
+        )
+        draw.text((tip_x, ry + 9), clipped_tip, font=f_desc, fill=TEXT_SECONDARY)
 
     # Footer command bar
     fy = height - footer_h - 14

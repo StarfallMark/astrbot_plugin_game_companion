@@ -1021,3 +1021,67 @@ def test_chat_commands_for_all_six_new_games(tmp_path: Path) -> None:
     assert "待解锁 1 枚" in c_list
     assert "这是绝密惊喜文案" not in c_list
     assert "星星" not in c_list
+
+
+@pytest.mark.asyncio
+async def test_game_menu_ui_card_and_text_include_dedicated_chat_games_box(
+    tmp_path: Path,
+) -> None:
+    import io
+    from PIL import Image
+    from astrbot_plugin_game_companion.card_renderer import (
+        CHAT_GAME_MENU_SECTION,
+        MENU_SECTIONS,
+        render_game_menu_card,
+    )
+
+    plugin = _make_full_plugin(tmp_path)
+    plugin.group_rooms_enabled = True
+    plugin.private_rooms_enabled = True
+    logo_path = Path(__file__).resolve().parents[1] / "logo.png"
+    # Dedicated chat-games menu box covers all 7 registered chat games with no gaps/duplicates
+    listed_chat = [gid for gid, _name, _desc in CHAT_GAME_MENU_SECTION["games"]]
+    assert len(listed_chat) == len(set(listed_chat)) == 7
+    assert set(listed_chat) == {g.descriptor.game_id for g in plugin.chat_games.all()}
+
+    all_room = {gk: True for sec in MENU_SECTIONS for gk, _, _ in sec["games"]}
+    png_all = render_game_menu_card(
+        enabled_games=all_room,
+        enabled_chat_games={gid: True for gid in listed_chat},
+        group_count=1,
+        group_limit=5,
+        group_enabled=True,
+        private_count=0,
+        private_limit=3,
+        private_enabled=True,
+        version="0.18.0",
+        logo_path=logo_path,
+    )
+    png_partial = render_game_menu_card(
+        enabled_games=all_room,
+        enabled_chat_games={gid: (gid != "taboo_trap") for gid in listed_chat},
+        group_count=1,
+        group_limit=5,
+        group_enabled=True,
+        private_count=0,
+        private_limit=3,
+        private_enabled=True,
+        version="0.18.0",
+        logo_path=logo_path,
+    )
+    assert png_all is not None and png_all[:8] == b"\x89PNG\r\n\x1a\n"
+    assert png_partial is not None and png_partial != png_all
+    with Image.open(io.BytesIO(png_all)) as img:
+        assert img.width == 1160
+        assert img.height >= 1650
+
+    # Plain-text /game 菜单 文字 includes dedicated chat-games section and reflects disabled flags
+    plugin.taboo_trap.enabled = False
+    ev = _FakeEvent()
+    chunks = [item async for item in plugin.game_menu(ev, mode="文字")]
+    assert len(chunks) == 1
+    text = chunks[0]
+    assert "纯对话日常互动" in text
+    assert "双向惊喜盲盒" in text
+    assert "暗号惊喜胶囊" in text
+    assert "纯对话已关闭：禁词地雷" in text

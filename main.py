@@ -229,7 +229,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.18.0"
+PLUGIN_VERSION = "0.18.1"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -2865,6 +2865,16 @@ class GameCompanionPlugin(Star):
             "text",
             "txt",
         }
+        chat_registry = getattr(self, "chat_games", None)
+        chat_games_list = chat_registry.all() if chat_registry is not None else []
+        enabled_chat_games_map = (
+            {
+                game.descriptor.game_id: bool(game.enabled)
+                for game in chat_games_list
+            }
+            if chat_games_list
+            else None
+        )
         if not force_text and hasattr(event, "chain_result"):
             try:
                 png_bytes = await asyncio.to_thread(
@@ -2872,6 +2882,7 @@ class GameCompanionPlugin(Star):
                     enabled_games={
                         gt: self.manager.game_enabled(gt) for gt in SUPPORTED_GAMES
                     },
+                    enabled_chat_games=enabled_chat_games_map,
                     group_count=group_count,
                     group_limit=self.manager.max_group_rooms,
                     group_enabled=self.group_rooms_enabled,
@@ -2971,6 +2982,32 @@ class GameCompanionPlugin(Star):
             f"{index}. {self._game_label(game_type)}：{descriptions[game_type]}"
             for index, game_type in enumerate(enabled, start=1)
         ] or ["当前没有已开放的游戏。"]
+        chat_enabled = [g for g in chat_games_list if g.enabled]
+        chat_disabled = [g for g in chat_games_list if not g.enabled]
+        chat_section_lines: list[str] = []
+        if chat_games_list:
+            chat_lines = [
+                f"{index}. {g.descriptor.name}：{g.descriptor.tagline}"
+                + (
+                    f"（指令：{' / '.join(g.descriptor.commands[:2])}）"
+                    if g.descriptor.commands
+                    else ""
+                )
+                for index, g in enumerate(chat_enabled, start=1)
+            ] or ["当前没有已开放的纯对话日常互动。"]
+            chat_section_lines = [
+                "",
+                "【纯对话日常互动（聊天直玩 · 不进房间 · 不记复盘）】",
+                *chat_lines,
+                *(
+                    [
+                        "纯对话已关闭："
+                        + "、".join(g.descriptor.name for g in chat_disabled)
+                    ]
+                    if chat_disabled
+                    else []
+                ),
+            ]
         lines = [
             "星光游戏伴侣 · 游戏菜单",
             "",
@@ -2980,12 +3017,13 @@ class GameCompanionPlugin(Star):
                 if disabled
                 else []
             ),
+            *chat_section_lines,
             "",
             "房间容量",
             f"群聊：{capacity(group_count, self.manager.max_group_rooms, self.group_rooms_enabled)}",
             f"私聊：{capacity(private_count, self.manager.max_private_rooms, self.private_rooms_enabled)}",
             "",
-            "常用指令：/game 房间（查运行房间与玩家）、/game 切换 <游戏>、/game 战绩。",
+            "常用指令：/game 房间（查运行房间与玩家）、/game 切换 <游戏>、/game 战绩、/盲盒、/运势。",
         ]
         yield event.plain_result("\n".join(lines))
 
