@@ -52,6 +52,7 @@ from .codenames_duet_ai import (
     parse_clue_response as parse_codenames_clue,
     parse_guess_response as parse_codenames_guess,
 )
+from .chat_games import ChatConversation, ChatGameRegistry
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
@@ -137,6 +138,7 @@ from .starlight_echo import StarlightEchoGame
 from .starlight_rhythm import StarlightRhythmGame
 from .starlight_settlers import StarlightSettlersGame
 from .stats_store import PlayerStatsStore, normalize_qq
+from .surprise_box import SurpriseBoxGame, parse_chat_seal_spec
 from .texas_holdem import TexasHoldemGame
 from .the_mind import TheMindGame
 from .tictactoe import NOUGHT as TICTACTOE_NOUGHT
@@ -218,7 +220,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.16.5"
+PLUGIN_VERSION = "0.17.0"
 PRIVATE_COMPANION_PLUGIN_ID = "astrbot_plugin_private_companion"
 MEMORY_COMPANION_PLUGIN_ID = "astrbot_plugin_memory_companion"
 COMPANION_PRODUCT_API_VERSION = "companion.product.v1"
@@ -1633,6 +1635,19 @@ class GameCompanionPlugin(Star):
             retention_days=self.recap_retention_days,
             max_per_session=self.recap_max_per_session,
         )
+        self.chat_games = ChatGameRegistry(self.data_dir / "chat_games_meta.json")
+        self.surprise_box = SurpriseBoxGame(
+            self.data_dir / "surprise_boxes.json",
+            default_box_count=self._cfg_int(
+                "chat_games.surprise_box_default_count", 3, minimum=2, maximum=6
+            ),
+            allow_peek=self._cfg_bool("chat_games.surprise_box_allow_peek", True),
+            secret_rate=self._cfg_int(
+                "chat_games.surprise_box_secret_rate", 18, minimum=0, maximum=50
+            ),
+        )
+        self.chat_games.register(self.surprise_box)
+        self._apply_chat_games_settings_runtime()
         self._companion_invite_api: Any | None = None
         self._companion_invite_unsupported_api: Any | None = None
         self._next_companion_registration_at = 0.0
@@ -2178,6 +2193,80 @@ class GameCompanionPlugin(Star):
             separators=(",", ":"),
         )
 
+    @filter.llm_tool(name="game_companion_surprise_box")
+    async def surprise_box_tool(
+        self,
+        event: AstrMessageEvent,
+        action: str = "prepare",
+        recipient: str = "user",
+        theme: str = "",
+        count: int = 0,
+        box_index: int = 0,
+    ) -> str:
+        """纯聊天双向惊喜盲盒（不建游戏房间、不入棋牌复盘）。仅当用户明确提到摆盲盒/抽盲盒/开惊喜盒/给Bot发盲盒让Bot选/拆几号盲盒/偷看没选的盒子时调用；普通闲聊勿调。
+        Args:
+         action(string):prepare(摆盒)/open(拆盒)/peek(拆后偷看剩余)/list(查看当前暗箱与可用主题)
+         recipient(string):user(给用户挑)或bot(用户给Bot发盒让Bot盲选)
+         theme(string):可选主题名或ID(如穿搭/小剧场/投喂/整活/奇遇/自定义池名，留空随机)
+         count(number):摆盒数量2-6，0使用默认数量
+         box_index(number):要拆的盒子编号1-6，0表示随机盲开或一步直拆
+        """
+        box_game = getattr(self, "surprise_box", None)
+        if box_game is None:
+            return self._json_error("双向惊喜盲盒模块尚未初始化")
+        conv = ChatConversation.from_event(event)
+        registry = getattr(self, "chat_games", None)
+        if registry is not None:
+            registry.remember_conversation(conv)
+        act = str(action or "prepare").strip().lower()
+        norm_recipient = "bot" if str(recipient or "").strip().lower() == "bot" else "user"
+        try:
+            if act == "list":
+                data = box_game.list_state(conv)
+            elif act == "prepare":
+                try:
+                    req_count = int(count)
+                except (TypeError, ValueError):
+                    req_count = 0
+                data = box_game.prepare_boxes(
+                    conv,
+                    recipient=norm_recipient,
+                    theme=str(theme or "").strip(),
+                    count=req_count if req_count > 0 else None,
+                    sender_name=conv.sender_name,
+                )
+            elif act == "open":
+                try:
+                    idx_val = int(box_index)
+                except (TypeError, ValueError):
+                    idx_val = 0
+                data = box_game.open_box(
+                    conv,
+                    box_index=idx_val if idx_val > 0 else None,
+                    theme=str(theme or "").strip(),
+                    recipient=norm_recipient,
+                    actor_name=conv.sender_name,
+                )
+            elif act == "peek":
+                data = box_game.peek_remaining(conv)
+            else:
+                return self._json_error(
+                    f"不支持的盲盒操作：{action}（仅支持 prepare/open/peek/list）"
+                )
+        except (ValueError, PermissionError, RuntimeError) as exc:
+            return self._json_error(str(exc))
+        return json.dumps(
+            {"ok": True, "action": act, **data},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+    @filter.command("盲盒", alias={"惊喜盲盒"})
+    async def surprise_box_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天双向惊喜盲盒快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(event, ("惊喜盲盒", "盲盒"))
+        yield event.plain_result(self._handle_surprise_box_command(event, raw_tail))
+
     @filter.command("游戏伴侣")
     async def game_companion_status(self, event: AstrMessageEvent):
         """Return a small fallback status without taking over ordinary chat."""
@@ -2714,6 +2803,169 @@ class GameCompanionPlugin(Star):
             yield event.plain_result(f"已退出 {count} 个远程联机游戏房间并释放席位。")
         else:
             yield event.plain_result("当前没有正在参与的远程联机游戏房间。")
+
+    @staticmethod
+    def _extract_command_tail(event: Any, command_names: tuple[str, ...]) -> str:
+        """Extract the full argument tail after a command prefix, preserving internal spaces."""
+        raw = str(getattr(event, "message_str", "") or "").strip()
+        if not raw:
+            return ""
+        text = raw.lstrip("/／!！").strip()
+        # Handle optional leading group command "game".
+        if text.lower().startswith("game"):
+            rest = text[4:]
+            if not rest or rest[0].isspace():
+                text = rest.strip()
+        lowered = text.lower()
+        for name in sorted(command_names, key=len, reverse=True):
+            low_name = name.lower()
+            if lowered == low_name:
+                return ""
+            if lowered.startswith(low_name) and text[len(name) : len(name) + 1].isspace():
+                return text[len(name) :].strip()
+        return ""
+
+    def _handle_surprise_box_command(
+        self, event: AstrMessageEvent, raw_args: str = ""
+    ) -> str:
+        box_game = getattr(self, "surprise_box", None)
+        if box_game is None:
+            return "双向惊喜盲盒模块尚未初始化。"
+        conv = ChatConversation.from_event(event)
+        registry = getattr(self, "chat_games", None)
+        if registry is not None:
+            registry.remember_conversation(conv)
+        text = str(raw_args or "").strip()
+        try:
+            if not text or text.lower() in {"列表", "主题", "状态", "帮助", "list", "help"}:
+                state = box_game.list_state(conv)
+                pools = state["available_pools"]
+                pool_names = "、".join(p["name"] for p in pools) if pools else "暂无已启用主题"
+                lines = [
+                    "🎁 星光双向惊喜盲盒（纯聊天触发，不进游戏房间）",
+                    f"可用主题：{pool_names}",
+                    "常用玩法：",
+                    "• 直接和 Bot 聊「给我摆几个穿搭盲盒」「拆 2 号」「偷看没选的盒子」",
+                    "• /盲盒 摆 [主题] [数量]  |  /盲盒 拆 <序号>  |  /盲盒 偷看",
+                    "• /game 给Bot摆盒 [主题]（让 Bot 看包装线索真盲选）",
+                    "• /game 塞盲盒 包装1=内容1 | 包装2=内容2 // 可选彩蛋（你亲手塞暗箱让 Bot 盲选）",
+                ]
+                active = state.get("active_batch")
+                if active:
+                    lines.append("")
+                    lines.append(box_game.format_batch_text(active))
+                return "\n".join(lines)
+
+            parts = text.split(None, 1)
+            head = parts[0].strip()
+            head_low = head.lower()
+            rest = parts[1].strip() if len(parts) > 1 else ""
+
+            if head.isdigit():
+                return box_game.format_opened_text(
+                    box_game.open_box(conv, box_index=int(head), actor_name=conv.sender_name)
+                )
+            if head_low in {"拆", "开", "open"}:
+                idx = int(rest) if rest.isdigit() else None
+                return box_game.format_opened_text(
+                    box_game.open_box(
+                        conv,
+                        box_index=idx,
+                        theme="" if idx is not None else rest,
+                        actor_name=conv.sender_name,
+                    )
+                )
+            if head_low in {"直拆", "快拆", "盲拆", "quick"}:
+                return box_game.format_opened_text(
+                    box_game.open_box(
+                        conv,
+                        box_index=None,
+                        theme=rest,
+                        actor_name=conv.sender_name,
+                    )
+                )
+            if head_low in {"偷看", "揭秘", "peek"}:
+                return box_game.format_peek_text(box_game.peek_remaining(conv))
+            if head_low in {"塞", "装", "封", "seal"}:
+                items = parse_chat_seal_spec(rest)
+                return box_game.format_batch_text(
+                    box_game.seal_custom_boxes(
+                        conv,
+                        items=items,
+                        recipient="bot",
+                        sender_name=conv.sender_name,
+                    )
+                )
+            if head_low in {"给bot", "bot", "给机器人"}:
+                theme_arg, count_arg = self._parse_box_theme_and_count(rest)
+                return box_game.format_batch_text(
+                    box_game.prepare_boxes(
+                        conv,
+                        recipient="bot",
+                        theme=theme_arg,
+                        count=count_arg,
+                        sender_name=conv.sender_name,
+                    )
+                )
+            if head_low in {"摆", "摆盒", "prepare"}:
+                theme_arg, count_arg = self._parse_box_theme_and_count(rest)
+                return box_game.format_batch_text(
+                    box_game.prepare_boxes(
+                        conv,
+                        recipient="user",
+                        theme=theme_arg,
+                        count=count_arg,
+                        sender_name=conv.sender_name,
+                    )
+                )
+            # Treat remaining text as theme name (+ optional count), e.g. "/盲盒 穿搭 4"
+            theme_arg, count_arg = self._parse_box_theme_and_count(text)
+            return box_game.format_batch_text(
+                box_game.prepare_boxes(
+                    conv,
+                    recipient="user",
+                    theme=theme_arg,
+                    count=count_arg,
+                    sender_name=conv.sender_name,
+                )
+            )
+        except (ValueError, PermissionError, RuntimeError) as exc:
+            return f"盲盒操作失败：{exc}"
+
+    @staticmethod
+    def _parse_box_theme_and_count(raw: str) -> tuple[str, int | None]:
+        tokens = [tok for tok in str(raw or "").strip().split() if tok]
+        if not tokens:
+            return "", None
+        if len(tokens) >= 2 and tokens[-1].isdigit():
+            return " ".join(tokens[:-1]), int(tokens[-1])
+        if len(tokens) == 1 and tokens[0].isdigit():
+            return "", int(tokens[0])
+        return " ".join(tokens), None
+
+    @game_commands.command("盲盒", alias={"惊喜盲盒", "box"})
+    async def game_surprise_box_command(self, event: AstrMessageEvent):
+        """在当前聊天内玩双向惊喜盲盒（不建游戏房间）。"""
+        raw_tail = self._extract_command_tail(event, ("惊喜盲盒", "盲盒", "box"))
+        yield event.plain_result(self._handle_surprise_box_command(event, raw_tail))
+
+    @game_commands.command("给Bot摆盒", alias={"给bot摆盒", "给Bot盲盒", "给bot盲盒"})
+    async def game_surprise_box_for_bot(self, event: AstrMessageEvent):
+        """从主题池封一排盲盒交给 Bot 盲选（不剧透内容）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("给Bot摆盒", "给bot摆盒", "给Bot盲盒", "给bot盲盒")
+        )
+        yield event.plain_result(
+            self._handle_surprise_box_command(event, f"给bot {raw_tail}".strip())
+        )
+
+    @game_commands.command("塞盲盒", alias={"装盲盒", "封盲盒"})
+    async def game_seal_custom_boxes(self, event: AstrMessageEvent):
+        """亲手往盲盒里塞入内容并封箱，让 Bot 在看不到内容的前提下真盲选。"""
+        raw_tail = self._extract_command_tail(event, ("塞盲盒", "装盲盒", "封盲盒"))
+        yield event.plain_result(
+            self._handle_surprise_box_command(event, f"塞 {raw_tail}".strip())
+        )
 
     async def _bind_game_player_text(
         self, event: AstrMessageEvent, identity_token: str
@@ -10363,9 +10615,33 @@ class GameCompanionPlugin(Star):
             ["POST"],
             "Update match recap memory policy settings",
         )
+        register_api(
+            f"{PAGE_API_PREFIX}/chat-games",
+            self.page_chat_games,
+            ["GET"],
+            "List registered chat-native games and surprise box pools",
+        )
+        register_api(
+            f"{PAGE_API_PREFIX}/chat-games/config",
+            self.page_chat_games_config_update,
+            ["POST"],
+            "Update chat-native interactive game settings",
+        )
+        register_api(
+            f"{PAGE_API_PREFIX}/chat-games/action",
+            self.page_chat_games_action,
+            ["POST"],
+            "Run chat-native game admin actions (pools, custom sealed boxes)",
+        )
 
     async def page_rooms(self) -> dict[str, Any]:
         store = getattr(self, "recap_store", None)
+        chat_reg = getattr(self, "chat_games", None)
+        cg_enabled, cg_total = (
+            chat_reg.enabled_count() if chat_reg is not None else (0, 0)
+        )
+        box_game = getattr(self, "surprise_box", None)
+        box_stats = box_game.summary_stats() if box_game is not None else {}
         return {
             "status": "ok",
             "data": {
@@ -10389,6 +10665,12 @@ class GameCompanionPlugin(Star):
                 },
                 "enabled_games": dict(self.manager.enabled_games),
                 "memory_count": store.total_count if store is not None else 0,
+                "chat_games_summary": {
+                    "enabled": cg_enabled,
+                    "total": cg_total,
+                    "active_batches": int(box_stats.get("active_batches", 0)),
+                    "total_pools": int(box_stats.get("total_pools", 0)),
+                },
             },
         }
 
@@ -11124,6 +11406,192 @@ class GameCompanionPlugin(Star):
             "status": "ok",
             "message": "记忆策略已保存并热生效",
             "data": self._memories_snapshot(),
+        }
+
+    def _apply_chat_games_settings_runtime(self) -> None:
+        box_game = getattr(self, "surprise_box", None)
+        if box_game is None:
+            return
+        box_game.configure(
+            {
+                "enabled": self._cfg_bool("chat_games.surprise_box_enabled", True),
+                "allow_group": self._cfg_bool(
+                    "chat_games.surprise_box_allow_group", True
+                ),
+                "allow_private": self._cfg_bool(
+                    "chat_games.surprise_box_allow_private", True
+                ),
+                "default_box_count": self._cfg_int(
+                    "chat_games.surprise_box_default_count", 3, minimum=2, maximum=6
+                ),
+                "allow_peek": self._cfg_bool(
+                    "chat_games.surprise_box_allow_peek", True
+                ),
+                "secret_rate": self._cfg_int(
+                    "chat_games.surprise_box_secret_rate", 18, minimum=0, maximum=50
+                ),
+            }
+        )
+
+    def _validated_chat_games_config(
+        self, payload: Mapping[str, Any]
+    ) -> dict[str, Any]:
+        if not isinstance(payload, Mapping):
+            raise ValueError("无效的对话互动配置请求")
+        changes: dict[str, Any] = {}
+        bool_fields = {
+            "enabled": "chat_games.surprise_box_enabled",
+            "allow_group": "chat_games.surprise_box_allow_group",
+            "allow_private": "chat_games.surprise_box_allow_private",
+            "allow_peek": "chat_games.surprise_box_allow_peek",
+        }
+        for key, dotted in bool_fields.items():
+            if key in payload:
+                changes[dotted] = self._value_bool(payload[key])
+        int_fields = {
+            "default_box_count": (
+                "chat_games.surprise_box_default_count",
+                2,
+                6,
+                "默认单排摆盒数量",
+            ),
+            "secret_rate": (
+                "chat_games.surprise_box_secret_rate",
+                0,
+                50,
+                "隐藏彩蛋款基础出现概率(%)",
+            ),
+        }
+        for key, (dotted, lo, hi, label) in int_fields.items():
+            if key in payload:
+                try:
+                    val = int(payload[key])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"{label}必须是整数") from exc
+                if val < lo or val > hi:
+                    raise ValueError(f"{label}必须在 {lo}-{hi} 之间")
+                changes[dotted] = val
+        if not changes:
+            raise ValueError("未提供需要保存的对话互动配置项")
+        return changes
+
+    def _known_chat_conversations(self) -> list[dict[str, Any]]:
+        by_key: dict[str, dict[str, Any]] = {}
+        registry = getattr(self, "chat_games", None)
+        if registry is not None:
+            for item in registry.recent_conversations(limit=30):
+                key = str(item.get("conversation_key") or "")
+                if key:
+                    by_key[key] = item
+        manager = getattr(self, "manager", None)
+        if manager is not None:
+            for room in getattr(manager, "rooms", {}).values():
+                if room.source not in {"group", "private"}:
+                    continue
+                conv = ChatConversation(
+                    session_id=room.session_id,
+                    platform=room.platform,
+                    group_id=room.group_id if room.source == "group" else "",
+                    scope="group" if room.source == "group" else "private",
+                    sender_id=room.creator_qq,
+                    sender_name=room.creator_name,
+                )
+                by_key.setdefault(conv.canonical_key, conv.to_meta())
+        store = getattr(self, "recap_store", None)
+        if store is not None:
+            try:
+                admin_data = store.list_all_admin(limit=40)
+                for sess in admin_data.get("sessions") or ():
+                    sid = str(sess.get("session_id") or "").strip()
+                    if not sid:
+                        continue
+                    scope = "group" if sess.get("scope") == "group" else "private"
+                    plat = sid.split(":", 1)[0].strip() if ":" in sid else ""
+                    gid = str(sess.get("group_id") or "").strip() if scope == "group" else ""
+                    conv = ChatConversation(
+                        session_id=sid,
+                        platform=plat,
+                        group_id=gid,
+                        scope=scope,
+                    )
+                    by_key.setdefault(conv.canonical_key, conv.to_meta())
+            except Exception:
+                pass
+        return list(by_key.values())[:40]
+
+    def _chat_games_snapshot(self) -> dict[str, Any]:
+        registry = getattr(self, "chat_games", None)
+        box_game = getattr(self, "surprise_box", None)
+        return {
+            "games": registry.catalog_snapshot() if registry is not None else [],
+            "surprise_box": (
+                box_game.admin_detail_snapshot() if box_game is not None else {}
+            ),
+            "conversations": self._known_chat_conversations(),
+        }
+
+    async def page_chat_games(self) -> dict[str, Any]:
+        return {"status": "ok", "data": self._chat_games_snapshot()}
+
+    async def page_chat_games_config_update(self) -> dict[str, Any]:
+        payload = await request.json(default={}) or {}
+        try:
+            changes = self._validated_chat_games_config(payload)
+            lock = getattr(self, "_settings_lock", None)
+            if lock is not None:
+                async with lock:
+                    patch = self._game_settings_config_patch(changes)
+                    await self._persist_game_settings(patch)
+                    self._apply_chat_games_settings_runtime()
+            else:
+                patch = self._game_settings_config_patch(changes)
+                await self._persist_game_settings(patch)
+                self._apply_chat_games_settings_runtime()
+        except (TypeError, ValueError, RuntimeError) as exc:
+            return {"status": "error", "message": str(exc), "data": {}}
+        return {
+            "status": "ok",
+            "message": "对话互动配置已保存并热生效",
+            "data": self._chat_games_snapshot(),
+        }
+
+    async def page_chat_games_action(self) -> dict[str, Any]:
+        payload = await request.json(default={}) or {}
+        game_id = str(payload.get("game_id") or "surprise_box").strip()
+        action = str(payload.get("action") or "").strip().lower()
+        registry = getattr(self, "chat_games", None)
+        game = registry.get(game_id) if registry is not None else None
+        if game is None:
+            return {
+                "status": "error",
+                "message": f"未找到对话互动玩法：{game_id}",
+                "data": {},
+            }
+        try:
+            result = game.handle_admin_action(action, payload)
+        except (TypeError, ValueError, PermissionError, RuntimeError) as exc:
+            return {"status": "error", "message": str(exc), "data": {}}
+        if action == "seal_custom" and isinstance(result.get("conversation"), dict) and registry is not None:
+            meta = result["conversation"]
+            registry.remember_conversation(
+                ChatConversation(
+                    session_id=str(meta.get("session_id") or ""),
+                    platform=str(meta.get("platform") or ""),
+                    group_id=str(meta.get("group_id") or ""),
+                    scope="group" if meta.get("scope") == "group" else "private",
+                    sender_name=str(meta.get("sender_name") or ""),
+                )
+            )
+        if action == "export_pools" and "export" in result:
+            return {
+                "status": "ok",
+                "message": result.get("message", "已导出"),
+                "data": {"export": result["export"]},
+            }
+        return {
+            "status": "ok",
+            "message": result.get("message", "操作成功"),
+            "data": self._chat_games_snapshot(),
         }
 
     def _apply_memory_settings_runtime(self) -> None:

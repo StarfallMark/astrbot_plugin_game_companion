@@ -2,6 +2,24 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.17.0 - 2026-12-14
+
+### 新增纯对话轻玩法骨架与「双向惊喜盲盒」（零 WebUI 跳转、零复盘污染）
+
+- **可扩展纯对话轻玩法注册架构（`chat_games.py`）**：
+  - 新增 `ChatConversation`（基于 `canonical_key` 原生兼容 AstrBot 与适配器 `unique_session` 群隔离）、`ChatGameDescriptor`、`BaseChatGame`、`ChatGameRegistry` 及原子 JSON 读写工具。
+  - 与 `RoomManager`（WebUI 游戏房间）和 `MatchRecapStore`（棋牌对局复盘）彻底解耦，所有互动留在 QQ / 微信主聊天上下文中，方便后续持续挂载更多纯对话日常轻玩法。
+- **首个纯对话玩法：「双向惊喜盲盒」（`surprise_box.py`）**：
+  - 内置 5 套日常高频盒池：今日穿搭（`outfit`）、突袭小剧场（`mini_theater`）、日常投喂与小礼盒（`daily_treat`）、整活与挑战（`party_dare`）、奇遇日程与约会灵感（`daily_adventure`）；支持多槽位真随机混搭、隐藏彩蛋款概率、近期去重、可选视觉提示 `visual_hint`（装有生图工具时可自然衔接画图）与拆后互动分支。
+  - **Bot 摆盒 → 用户选**：摆盒阶段仅返回编号与触感/外观包装线索，绝不泄露盒内答案；拆开至少 1 盒前严格禁止偷看，拆后可偷看剩余未选盒子；亦支持一步直拆。
+  - **用户发盒 → Bot 真盲选**：支持主题池封箱交给 Bot 盲选（`/game 给Bot摆盒` 或自然对话）、聊天快捷塞暗箱（`/game 塞盲盒 包装1=内容1 | 包装2=内容2 // 可选彩蛋`，指令直接封箱不进入 AstrBot 主对话 LLM 上下文），以及管理台「私密装盒」全程不经过聊天记录。
+  - **自定义盒池**：支持极简清单（`simple`）与多槽位组合（`slots`）两种模式、内置主题池单独启停，以及自定义盒池 JSON 一键导入/导出（数据持久化于 `surprise_boxes.json`，暗箱 24 小时 TTL 自动过期）。
+- **工具、指令与管理台接入（`main.py`, `_conf_schema.json`, `pages/游戏管理台/`）**：
+  - 新增精简 LLM 工具 `game_companion_surprise_box`（沿用 `game_companion_` 前缀，兼容陪伴插件精简群聊模式；限制仅在用户明确提及盲盒/惊喜盒时调用）与显式指令 `/盲盒`、`/game 盲盒`、`/game 给Bot摆盒`、`/game 塞盲盒`。
+  - 「星光游戏管理台」新增第 5 个页签 **「对话互动」**（对应接口 `GET page/chat-games`、`POST page/chat-games/config`、`POST page/chat-games/action`），提供已注册纯对话玩法动态目录、双向盲盒热生效开关、私密装盒发给 Bot 盲选表单、防剧透活跃暗箱列表，以及自定义盒池工坊与 JSON 导入导出弹窗；纯 DOM、零 `innerHTML`、零 `.style.*`、零 `backdrop-filter`，完整适配暗色星图、浅色古卷与手机端。
+- **测试（`tests/test_chat_games_surprise_box.py`, `tests/test_token_optimizations.py`）**：
+  - 新增 8 组回归与前端 CSP 安全契约测试，覆盖 `unique_session` 群共享、防剧透盲选、拆前禁偷看、自定义盒池 CRUD/导入导出、零房间零复盘隔离与管理台接口。
+
 ## 0.16.5 - 2026-12-11
 
 ### 修复群内成员独立会话（`unique_session`）下的群房间与复盘匹配（Fixes #10）

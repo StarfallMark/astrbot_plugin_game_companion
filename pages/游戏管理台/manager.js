@@ -1935,6 +1935,14 @@
         const tabMem = document.getElementById("tabMemoriesCount");
         if (tabMem) tabMem.textContent = String(Number(data.memory_count));
       }
+      if (data.chat_games_summary && typeof data.chat_games_summary === "object") {
+        const tabCg = document.getElementById("tabChatGamesCount");
+        if (tabCg) {
+          const enabledN = Number(data.chat_games_summary.enabled || 0);
+          const totalN = Number(data.chat_games_summary.total || 0);
+          tabCg.textContent = totalN > 0 ? `${enabledN}/${totalN}` : "0";
+        }
+      }
       renderMetrics(data);
       renderService(data);
       renderEngine(data);
@@ -4405,12 +4413,653 @@
     }
   }
 
+  // =========================================================================
+  // CHAT-NATIVE GAMES TAB (SURPRISE BOX & EXTENSIBLE CATALOG)
+  // =========================================================================
+  let chatGamesSnapshot = null;
+  let editingPoolId = "";
+  let jsonDialogMode = "export";
+  let sealRowCounter = 0;
+
+  function makeChip(text, extraClass) {
+    const span = document.createElement("span");
+    span.className = extraClass ? `service-meta-pill ${extraClass}` : "service-meta-pill";
+    span.textContent = text;
+    return span;
+  }
+
+  function renderChatGamesSnapshot(data) {
+    chatGamesSnapshot = data || {};
+    const games = Array.isArray(chatGamesSnapshot.games) ? chatGamesSnapshot.games : [];
+    const box = chatGamesSnapshot.surprise_box || {};
+    const cfg = box.config || {};
+    const stats = box.stats || {};
+    const pools = Array.isArray(box.pools) ? box.pools : [];
+    const batches = Array.isArray(box.active_batches) ? box.active_batches : [];
+    const convs = Array.isArray(chatGamesSnapshot.conversations) ? chatGamesSnapshot.conversations : [];
+
+    const enabledGames = games.filter((g) => g.enabled).length;
+    const tabCg = document.getElementById("tabChatGamesCount");
+    if (tabCg) tabCg.textContent = `${enabledGames}/${games.length}`;
+    const pill = document.getElementById("cgSummaryPill");
+    if (pill) pill.textContent = `${games.length} 个已注册玩法 · ${stats.enabled_pools || 0} 个可用盒池`;
+
+    const setText = (id, value) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(value);
+    };
+    setText("cgRegisteredCount", games.length);
+    setText("cgEnabledGamesSub", `${enabledGames} 个启用`);
+    setText("cgOpenedCount", stats.total_opened || 0);
+    setText("cgSecretSub", `隐藏彩蛋 ${stats.secret_opened || 0} · 摆盒 ${stats.total_prepared || 0}`);
+    setText("cgBotPickedCount", stats.bot_picked || 0);
+    setText("cgUserSealedSub", `用户私密封箱 ${stats.user_sealed || 0} · 活跃暗箱 ${stats.active_batches || 0}`);
+    setText("cgPoolCount", stats.total_pools || pools.length);
+    setText("cgPoolSplitSub", `内置 ${stats.builtin_pools || 0} · 自定义 ${stats.custom_pools || 0}`);
+
+    const setChecked = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.checked = Boolean(val);
+    };
+    setChecked("cgEnabled", cfg.enabled !== false);
+    setChecked("cgAllowGroup", cfg.allow_group !== false);
+    setChecked("cgAllowPrivate", cfg.allow_private !== false);
+    setChecked("cgAllowPeek", cfg.allow_peek !== false);
+    const countEl = document.getElementById("cgDefaultCount");
+    if (countEl && Number.isFinite(Number(cfg.default_box_count))) {
+      countEl.value = String(cfg.default_box_count);
+    }
+    const secretEl = document.getElementById("cgSecretRate");
+    if (secretEl && Number.isFinite(Number(cfg.secret_rate))) {
+      secretEl.value = String(cfg.secret_rate);
+    }
+
+    // 1. Extensible catalog grid
+    const catalogGrid = document.getElementById("cgCatalogGrid");
+    if (catalogGrid) {
+      const nodes = games.map((g) => {
+        const card = document.createElement("article");
+        card.className = "cg-game-card";
+        const top = document.createElement("div");
+        top.className = "cg-game-card-top";
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "cg-game-title-wrap";
+        const iconWrap = document.createElement("span");
+        iconWrap.className = "engine-icon icon-jade";
+        iconWrap.setAttribute("aria-hidden", "true");
+        const ic = document.createElement("i");
+        ic.setAttribute("data-lucide", g.icon || "gift");
+        iconWrap.appendChild(ic);
+        const copy = document.createElement("div");
+        const strong = document.createElement("strong");
+        strong.textContent = g.name || g.game_id;
+        const tag = document.createElement("span");
+        tag.className = "cg-game-tagline";
+        tag.textContent = g.tagline || "";
+        copy.append(strong, tag);
+        titleWrap.append(iconWrap, copy);
+
+        const badge = document.createElement("span");
+        badge.className = g.enabled ? "service-badge running" : "service-badge stopped";
+        badge.textContent = g.enabled ? "已启用" : "已关闭";
+        top.append(titleWrap, badge);
+
+        const desc = document.createElement("p");
+        desc.className = "cg-game-desc";
+        desc.textContent = g.description || "";
+
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (g.supports_two_way) chips.appendChild(makeChip("双向盲选"));
+        if (g.tool_name) chips.appendChild(makeChip(`工具 · ${g.tool_name}`));
+        (Array.isArray(g.commands) ? g.commands : []).forEach((cmd) => {
+          chips.appendChild(makeChip(cmd));
+        });
+
+        card.append(top, desc, chips);
+        return card;
+      });
+      catalogGrid.replaceChildren(...nodes);
+    }
+
+    // 2. Conversation selector for private sealing
+    const convSelect = document.getElementById("cgSealConvSelect");
+    if (convSelect) {
+      const prevVal = convSelect.value;
+      const opts = [];
+      convs.forEach((c) => {
+        const opt = document.createElement("option");
+        opt.value = c.conversation_key || "";
+        opt.textContent = c.label || c.session_id || c.conversation_key;
+        opts.push(opt);
+      });
+      const manualOpt = document.createElement("option");
+      manualOpt.value = "__manual__";
+      manualOpt.textContent = "手动输入目标会话 ID / 群号…";
+      opts.push(manualOpt);
+      convSelect.replaceChildren(...opts);
+      if (prevVal && [...convSelect.options].some((o) => o.value === prevVal)) {
+        convSelect.value = prevVal;
+      } else {
+        convSelect.value = convs.length > 0 ? convSelect.options[0].value : "__manual__";
+      }
+      const manualWrap = document.getElementById("cgSealManualFields");
+      if (manualWrap) manualWrap.hidden = convSelect.value !== "__manual__";
+    }
+
+    // Ensure initial 3 seal rows exist
+    const sealRowsEl = document.getElementById("cgSealRows");
+    if (sealRowsEl && sealRowsEl.children.length === 0) {
+      addSealRow("星轨蓝方盒", "");
+      addSealRow("丝绒红礼盒", "");
+      addSealRow("神秘小铁罐", "");
+    }
+
+    // 3. Active sealed batches list
+    const batchesList = document.getElementById("cgActiveBatchesList");
+    if (batchesList) {
+      if (!batches.length) {
+        const empty = document.createElement("p");
+        empty.className = "cg-empty-note";
+        empty.textContent = "暂无活跃暗箱。在左侧封箱，或在聊天中发送 /盲盒 即可创建。";
+        batchesList.replaceChildren(empty);
+      } else {
+        const nodes = batches.map((b) => {
+          const item = document.createElement("div");
+          item.className = "cg-batch-item";
+          const head = document.createElement("div");
+          head.className = "cg-batch-head";
+          const title = document.createElement("span");
+          title.className = "cg-batch-title";
+          title.textContent = `${b.theme_label || "盲盒"} · 剩 ${b.unopened_count}/${b.count} 未拆`;
+          const clearBtn = document.createElement("button");
+          clearBtn.type = "button";
+          clearBtn.className = "secondary-button compact danger-ghost";
+          clearBtn.textContent = "清空";
+          clearBtn.addEventListener("click", () => {
+            runChatGameAction("clear_batch", { conversation_key: b.conversation_key });
+          });
+          head.append(title, clearBtn);
+
+          const meta = document.createElement("div");
+          meta.className = "cg-batch-meta";
+          const dirLabel = b.recipient === "bot"
+            ? (b.from_user ? "用户私密封箱 → Bot 盲选" : "主题池 → Bot 盲选")
+            : "Bot 摆盒 → 用户挑选";
+          meta.textContent = `${dirLabel} · ${b.conversation_label || b.conversation_key}`;
+
+          const chips = document.createElement("div");
+          chips.className = "cg-chip-row";
+          (Array.isArray(b.wrappers) ? b.wrappers : []).forEach((w) => {
+            chips.appendChild(makeChip(`${w.index}号 ${w.wrapper}${w.opened ? "（已拆）" : ""}`));
+          });
+          item.append(head, meta, chips);
+          return item;
+        });
+        batchesList.replaceChildren(...nodes);
+      }
+    }
+
+    // 4. Pools grid
+    const poolsGrid = document.getElementById("cgPoolsGrid");
+    if (poolsGrid) {
+      const nodes = pools.map((p) => {
+        const card = document.createElement("article");
+        card.className = p.enabled ? "cg-pool-card" : "cg-pool-card is-disabled";
+
+        const head = document.createElement("div");
+        head.className = "cg-pool-head";
+        const left = document.createElement("div");
+        const name = document.createElement("div");
+        name.className = "cg-pool-name";
+        name.textContent = p.name || p.pool_id;
+        const pid = document.createElement("div");
+        pid.className = "cg-pool-id";
+        pid.textContent = p.pool_id;
+        left.append(name, pid);
+
+        const tag = document.createElement("span");
+        tag.className = p.builtin ? "service-meta-pill" : "game-model-tag";
+        tag.textContent = p.builtin
+          ? "内置主题"
+          : (p.mode === "slots" ? "自定义 · 多槽位" : "自定义 · 清单");
+        head.append(left, tag);
+
+        const desc = document.createElement("p");
+        desc.className = "cg-pool-desc";
+        desc.textContent = p.description || "";
+
+        const metaChips = document.createElement("div");
+        metaChips.className = "cg-chip-row";
+        if (p.mode === "slots") {
+          const slotCount = Array.isArray(p.slots) ? p.slots.length : 0;
+          metaChips.appendChild(makeChip(`${slotCount} 个槽位`));
+        } else {
+          const entryCount = Array.isArray(p.entries) ? p.entries.length : 0;
+          metaChips.appendChild(makeChip(`${entryCount} 条内容`));
+        }
+        const secretCount = Array.isArray(p.secrets) ? p.secrets.length : 0;
+        if (secretCount > 0) metaChips.appendChild(makeChip(`${secretCount} 条彩蛋`));
+        if (!p.enabled) metaChips.appendChild(makeChip("已停用"));
+
+        const actions = document.createElement("div");
+        actions.className = "cg-pool-actions";
+        if (p.builtin) {
+          const toggleBtn = document.createElement("button");
+          toggleBtn.type = "button";
+          toggleBtn.className = "secondary-button compact";
+          toggleBtn.textContent = p.enabled ? "停用" : "启用";
+          toggleBtn.addEventListener("click", () => {
+            runChatGameAction("toggle_builtin_pool", {
+              pool_id: p.pool_id,
+              enabled: !p.enabled,
+            });
+          });
+          actions.appendChild(toggleBtn);
+        } else {
+          const editBtn = document.createElement("button");
+          editBtn.type = "button";
+          editBtn.className = "secondary-button compact";
+          editBtn.textContent = "编辑";
+          editBtn.addEventListener("click", () => openBoxPoolDialog(p));
+
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "secondary-button compact danger-ghost";
+          delBtn.textContent = "删除";
+          delBtn.addEventListener("click", () => {
+            runChatGameAction("delete_pool", { pool_id: p.pool_id });
+          });
+          actions.append(editBtn, delBtn);
+        }
+
+        card.append(head, desc, metaChips, actions);
+        return card;
+      });
+      poolsGrid.replaceChildren(...nodes);
+    }
+
+    if (window.lucide?.createIcons) window.lucide.createIcons();
+  }
+
+  function refreshSealRowIndices() {
+    const container = document.getElementById("cgSealRows");
+    if (!container) return;
+    const rows = [...container.querySelectorAll(".cg-seal-row")];
+    rows.forEach((row, i) => {
+      const idxEl = row.querySelector(".cg-seal-index");
+      if (idxEl) idxEl.textContent = `${i + 1}号`;
+      const rmBtn = row.querySelector(".cg-seal-remove");
+      if (rmBtn) rmBtn.disabled = rows.length <= 2;
+    });
+    const addBtn = document.getElementById("cgAddSealRowBtn");
+    if (addBtn) addBtn.disabled = rows.length >= 6;
+  }
+
+  function addSealRow(wrapperVal = "", contentVal = "", secretVal = "") {
+    const container = document.getElementById("cgSealRows");
+    if (!container || container.children.length >= 6) return;
+    sealRowCounter += 1;
+    const row = document.createElement("div");
+    row.className = "cg-seal-row";
+    row.dataset.rowId = String(sealRowCounter);
+
+    const idx = document.createElement("span");
+    idx.className = "cg-seal-index";
+    idx.textContent = `${container.children.length + 1}号`;
+
+    const wrapInput = document.createElement("input");
+    wrapInput.type = "text";
+    wrapInput.className = "cg-seal-wrapper";
+    wrapInput.maxLength = 40;
+    wrapInput.placeholder = "外包装（留空自动配）";
+    wrapInput.value = wrapperVal;
+
+    const contentInput = document.createElement("input");
+    contentInput.type = "text";
+    contentInput.className = "cg-seal-content";
+    contentInput.maxLength = 240;
+    contentInput.placeholder = "盒内真实内容（Bot 选前看不到）";
+    contentInput.value = contentVal;
+
+    const secretInput = document.createElement("input");
+    secretInput.type = "text";
+    secretInput.className = "cg-seal-secret";
+    secretInput.maxLength = 160;
+    secretInput.placeholder = "隐藏小纸条（可选）";
+    secretInput.value = secretVal;
+
+    const rmBtn = document.createElement("button");
+    rmBtn.type = "button";
+    rmBtn.className = "icon-button cg-seal-remove";
+    rmBtn.title = "移除此盒";
+    rmBtn.setAttribute("aria-label", "移除此盒");
+    const rmIcon = document.createElement("i");
+    rmIcon.setAttribute("data-lucide", "x");
+    rmBtn.appendChild(rmIcon);
+    rmBtn.addEventListener("click", () => {
+      if (container.children.length <= 2) return;
+      row.remove();
+      refreshSealRowIndices();
+    });
+
+    row.append(idx, wrapInput, contentInput, secretInput, rmBtn);
+    container.appendChild(row);
+    refreshSealRowIndices();
+    if (window.lucide?.createIcons) window.lucide.createIcons();
+  }
+
+  async function loadChatGames({ animate = false } = {}) {
+    try {
+      await bridge();
+      const data = await endpoint("GET", "chat-games");
+      renderChatGamesSnapshot(data);
+      if (animate) {
+        const panel = document.getElementById("chatGamesPanel");
+        if (panel) animatePanelEnter(panel);
+      }
+    } catch (error) {
+      showToast(error?.message || "加载对话互动配置失败", "error");
+    }
+  }
+
+  async function saveChatGamesConfig() {
+    const btn = document.getElementById("cgSaveConfigBtn");
+    if (btn) btn.disabled = true;
+    try {
+      const payload = {
+        enabled: Boolean(document.getElementById("cgEnabled")?.checked),
+        allow_group: Boolean(document.getElementById("cgAllowGroup")?.checked),
+        allow_private: Boolean(document.getElementById("cgAllowPrivate")?.checked),
+        allow_peek: Boolean(document.getElementById("cgAllowPeek")?.checked),
+        default_box_count: Number(document.getElementById("cgDefaultCount")?.value || 3),
+        secret_rate: Number(document.getElementById("cgSecretRate")?.value || 18),
+      };
+      const data = await endpoint("POST", "chat-games/config", payload);
+      renderChatGamesSnapshot(data);
+      showToast("对话互动配置已保存并热生效", "success");
+    } catch (error) {
+      showToast(error?.message || "保存配置失败", "error");
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function runChatGameAction(action, payload = {}, { toastSuccess = true } = {}) {
+    try {
+      const body = { game_id: "surprise_box", action, ...payload };
+      const data = await endpoint("POST", "chat-games/action", body);
+      if (action === "export_pools") return data;
+      renderChatGamesSnapshot(data);
+      if (toastSuccess) showToast("操作已生效", "success");
+      return data;
+    } catch (error) {
+      showToast(error?.message || "操作失败", "error");
+      return null;
+    }
+  }
+
+  async function submitSealCustomBoxes() {
+    const btn = document.getElementById("cgSubmitSealBtn");
+    const convSelect = document.getElementById("cgSealConvSelect");
+    const convs = Array.isArray(chatGamesSnapshot?.conversations) ? chatGamesSnapshot.conversations : [];
+    let target = {};
+    if (convSelect && convSelect.value !== "__manual__") {
+      const found = convs.find((c) => c.conversation_key === convSelect.value);
+      if (found) {
+        target = {
+          session_id: found.session_id || "",
+          platform: found.platform || "",
+          group_id: found.group_id || "",
+          scope: found.scope || "",
+        };
+      }
+    } else {
+      target = {
+        scope: document.getElementById("cgSealScope")?.value || "private",
+        session_id: document.getElementById("cgSealSessionId")?.value?.trim() || "",
+        platform: document.getElementById("cgSealPlatform")?.value?.trim() || "",
+        group_id: document.getElementById("cgSealGroupId")?.value?.trim() || "",
+      };
+    }
+
+    const rows = [...document.querySelectorAll("#cgSealRows .cg-seal-row")];
+    const items = rows.map((row) => ({
+      wrapper: row.querySelector(".cg-seal-wrapper")?.value?.trim() || "",
+      content: row.querySelector(".cg-seal-content")?.value?.trim() || "",
+      secret_note: row.querySelector(".cg-seal-secret")?.value?.trim() || "",
+    })).filter((item) => item.content);
+
+    if (items.length < 2) {
+      showToast("请至少填写 2 个盲盒的盒内内容", "error");
+      return;
+    }
+
+    if (btn) btn.disabled = true;
+    try {
+      const res = await runChatGameAction(
+        "seal_custom",
+        {
+          ...target,
+          sender_name: document.getElementById("cgSealSenderName")?.value?.trim() || "",
+          title: document.getElementById("cgSealTitle")?.value?.trim() || "私密定制盲盒",
+          recipient: document.getElementById("cgSealRecipient")?.value || "bot",
+          items,
+        },
+        { toastSuccess: false },
+      );
+      if (res) {
+        showToast("已私密封箱！回到聊天直接让 Bot 选一个吧", "success");
+        document.querySelectorAll("#cgSealRows .cg-seal-content, #cgSealRows .cg-seal-secret").forEach((input) => {
+          input.value = "";
+        });
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function syncPoolModeFields() {
+    const mode = document.getElementById("poolModeSelect")?.value || "simple";
+    const simpleWrap = document.getElementById("poolSimpleWrap");
+    const slotsWrap = document.getElementById("poolSlotsWrap");
+    if (simpleWrap) simpleWrap.hidden = mode !== "simple";
+    if (slotsWrap) slotsWrap.hidden = mode !== "slots";
+  }
+
+  function openBoxPoolDialog(pool = null) {
+    const dlg = document.getElementById("boxPoolDialog");
+    if (!dlg) return;
+    editingPoolId = pool ? String(pool.pool_id || "") : "";
+    const titleEl = document.getElementById("boxPoolDialogTitle");
+    if (titleEl) titleEl.textContent = pool ? `编辑自定义盒池 · ${pool.name}` : "新建自定义盒池";
+
+    const idEl = document.getElementById("poolIdInput");
+    if (idEl) {
+      idEl.value = pool ? pool.pool_id : "";
+      idEl.readOnly = Boolean(pool);
+    }
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v || "";
+    };
+    setVal("poolNameInput", pool?.name || "");
+    setVal("poolAliasesInput", Array.isArray(pool?.aliases) ? pool.aliases.join(", ") : "");
+    setVal("poolDescInput", pool?.description || "");
+    const modeSel = document.getElementById("poolModeSelect");
+    if (modeSel) modeSel.value = pool?.mode === "slots" ? "slots" : "simple";
+
+    const entryLines = (Array.isArray(pool?.entries) ? pool.entries : []).map((e) => {
+      const prefix = e.rarity === "secret" ? "[隐藏] " : (e.rarity === "rare" ? "[稀有] " : "");
+      const detail = e.detail ? ` | ${e.detail}` : "";
+      const sec = e.secret_note ? ` // ${e.secret_note}` : "";
+      return `${prefix}${e.title || ""}${detail}${sec}`;
+    }).join("\n");
+    setVal("poolEntriesInput", entryLines);
+
+    const slotLines = (Array.isArray(pool?.slots) ? pool.slots : []).map((s) => (
+      `${s.label || ""}: ${(Array.isArray(s.options) ? s.options : []).join(" | ")}`
+    )).join("\n");
+    setVal("poolSlotsInput", slotLines);
+
+    setVal("poolSecretsInput", Array.isArray(pool?.secrets) ? pool.secrets.join("\n") : "");
+    setVal("poolFollowupsInput", Array.isArray(pool?.followups) ? pool.followups.join("\n") : "");
+    setVal("poolVisualInput", pool?.visual_hint_template || "");
+    const enEl = document.getElementById("poolEnabledInput");
+    if (enEl) enEl.checked = pool ? pool.enabled !== false : true;
+    syncPoolModeFields();
+    dlg.showModal();
+  }
+
+  async function saveBoxPoolFromDialog() {
+    const poolId = document.getElementById("poolIdInput")?.value?.trim().toLowerCase() || "";
+    const name = document.getElementById("poolNameInput")?.value?.trim() || "";
+    const aliases = (document.getElementById("poolAliasesInput")?.value || "")
+      .split(/[,，、\s]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const description = document.getElementById("poolDescInput")?.value?.trim() || "";
+    const mode = document.getElementById("poolModeSelect")?.value || "simple";
+    const secrets = (document.getElementById("poolSecretsInput")?.value || "")
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const followups = (document.getElementById("poolFollowupsInput")?.value || "")
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const visual_hint_template = document.getElementById("poolVisualInput")?.value?.trim() || "";
+    const enabled = Boolean(document.getElementById("poolEnabledInput")?.checked);
+
+    const pool = {
+      pool_id: poolId,
+      name,
+      aliases,
+      description,
+      mode,
+      secrets,
+      followups,
+      visual_hint_template,
+      enabled,
+    };
+
+    if (mode === "simple") {
+      const lines = (document.getElementById("poolEntriesInput")?.value || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      pool.entries = lines.map((line) => {
+        let rarity = "common";
+        let rest = line;
+        if (rest.startsWith("[隐藏]") || rest.startsWith("【隐藏】")) {
+          rarity = "secret";
+          rest = rest.slice(4).trim();
+        } else if (rest.startsWith("[稀有]") || rest.startsWith("【稀有】")) {
+          rarity = "rare";
+          rest = rest.slice(4).trim();
+        }
+        const [bodyPart, secretPart = ""] = rest.split("//");
+        const [titlePart, detailPart = ""] = bodyPart.split(/[|｜]/);
+        return {
+          title: titlePart.trim(),
+          detail: detailPart.trim(),
+          secret_note: secretPart.trim(),
+          rarity,
+        };
+      }).filter((e) => e.title);
+    } else {
+      const lines = (document.getElementById("poolSlotsInput")?.value || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      pool.slots = lines.map((line) => {
+        const sepIdx = line.search(/[:：]/);
+        if (sepIdx <= 0) return null;
+        const label = line.slice(0, sepIdx).trim();
+        const options = line.slice(sepIdx + 1).split(/[|｜]/).map((o) => o.trim()).filter(Boolean);
+        return label && options.length ? { label, options } : null;
+      }).filter(Boolean);
+    }
+
+    const res = await runChatGameAction("save_pool", { pool }, { toastSuccess: false });
+    if (res) {
+      showToast(`自定义盒池「${name}」已保存`, "success");
+      document.getElementById("boxPoolDialog")?.close();
+    }
+  }
+
+  async function openBoxJsonDialog(mode) {
+    const dlg = document.getElementById("boxJsonDialog");
+    if (!dlg) return;
+    jsonDialogMode = mode;
+    const titleEl = document.getElementById("boxJsonDialogTitle");
+    const hintEl = document.getElementById("boxJsonDialogHint");
+    const area = document.getElementById("boxJsonTextarea");
+    const ovRow = document.getElementById("boxJsonOverwriteRow");
+    const actLabel = document.getElementById("boxJsonActionLabel");
+
+    if (mode === "export") {
+      const res = await runChatGameAction("export_pools", {}, { toastSuccess: false });
+      if (!res) return;
+      if (titleEl) titleEl.textContent = "导出自定义盒池 JSON";
+      if (hintEl) hintEl.textContent = "复制下方 JSON 即可备份或分享给其他星光游戏伴侣实例。";
+      if (area) {
+        area.readOnly = true;
+        area.value = JSON.stringify(res.export || { pools: [] }, null, 2);
+      }
+      if (ovRow) ovRow.hidden = true;
+      if (actLabel) actLabel.textContent = "复制 JSON";
+    } else {
+      if (titleEl) titleEl.textContent = "导入自定义盒池 JSON";
+      if (hintEl) hintEl.textContent = "粘贴之前导出的 JSON（支持单个盒池对象或 pools 数组）。";
+      if (area) {
+        area.readOnly = false;
+        area.value = "";
+      }
+      if (ovRow) ovRow.hidden = false;
+      if (actLabel) actLabel.textContent = "立即导入";
+    }
+    dlg.showModal();
+  }
+
+  async function handleBoxJsonDialogSubmit() {
+    const area = document.getElementById("boxJsonTextarea");
+    const dlg = document.getElementById("boxJsonDialog");
+    if (jsonDialogMode === "export") {
+      const text = area?.value || "";
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("自定义盒池 JSON 已复制到剪贴板", "success");
+      } catch {
+        showToast("请手动全选文本框内容复制", "info");
+      }
+      return;
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(area?.value || "");
+    } catch {
+      showToast("JSON 格式无效，请检查括号与引号", "error");
+      return;
+    }
+    const overwrite = Boolean(document.getElementById("boxJsonOverwrite")?.checked);
+    const res = await runChatGameAction("import_pools", { data: parsed, overwrite }, { toastSuccess: false });
+    if (res) {
+      showToast("自定义盒池导入完成", "success");
+      dlg?.close();
+    }
+  }
+
   function showPanel(panel) {
-    const valid = panel === "models" || panel === "settings" || panel === "memories" ? panel : "rooms";
+    const valid =
+      panel === "models" || panel === "settings" || panel === "memories" || panel === "chat_games"
+        ? panel
+        : "rooms";
     const roomsPanel = document.getElementById("roomsPanel");
     const modelsPanel = document.getElementById("modelsPanel");
     const settingsPanel = document.getElementById("settingsPanel");
     const memoriesPanel = document.getElementById("memoriesPanel");
+    const chatGamesPanel = document.getElementById("chatGamesPanel");
     const changed = activePanel !== valid;
     activePanel = valid;
 
@@ -4418,6 +5067,7 @@
     if (modelsPanel) modelsPanel.hidden = valid !== "models";
     if (settingsPanel) settingsPanel.hidden = valid !== "settings";
     if (memoriesPanel) memoriesPanel.hidden = valid !== "memories";
+    if (chatGamesPanel) chatGamesPanel.hidden = valid !== "chat_games";
 
     document.querySelectorAll(".manager-tab").forEach((tab) => {
       const isActive = tab.dataset.panel === valid;
@@ -4430,7 +5080,9 @@
         ? modelsPanel
         : (valid === "settings"
           ? settingsPanel
-          : (valid === "memories" ? memoriesPanel : roomsPanel));
+          : (valid === "memories"
+            ? memoriesPanel
+            : (valid === "chat_games" ? chatGamesPanel : roomsPanel)));
       if (targetPanel) animatePanelEnter(targetPanel);
     }
 
@@ -4438,6 +5090,8 @@
       loadSettings({ animate: true, target: valid });
     } else if (valid === "memories") {
       loadMemories({ animate: true });
+    } else if (valid === "chat_games") {
+      loadChatGames({ animate: true });
     }
   }
 
@@ -4453,7 +5107,22 @@
   document.getElementById("refreshAction").addEventListener("click", () => {
     loadRooms({ force: true, manual: true });
     if (activePanel === "memories") loadMemories({ animate: false });
+    if (activePanel === "chat_games") loadChatGames({ animate: false });
   });
+  document.getElementById("cgReloadBtn")?.addEventListener("click", () => loadChatGames({ animate: false }));
+  document.getElementById("cgSaveConfigBtn")?.addEventListener("click", saveChatGamesConfig);
+  document.getElementById("cgAddSealRowBtn")?.addEventListener("click", () => addSealRow());
+  document.getElementById("cgSubmitSealBtn")?.addEventListener("click", submitSealCustomBoxes);
+  document.getElementById("cgSealConvSelect")?.addEventListener("change", (ev) => {
+    const manualWrap = document.getElementById("cgSealManualFields");
+    if (manualWrap) manualWrap.hidden = ev.target.value !== "__manual__";
+  });
+  document.getElementById("cgNewPoolBtn")?.addEventListener("click", () => openBoxPoolDialog(null));
+  document.getElementById("poolModeSelect")?.addEventListener("change", syncPoolModeFields);
+  document.getElementById("saveBoxPoolBtn")?.addEventListener("click", saveBoxPoolFromDialog);
+  document.getElementById("cgExportPoolsBtn")?.addEventListener("click", () => openBoxJsonDialog("export"));
+  document.getElementById("cgImportPoolsBtn")?.addEventListener("click", () => openBoxJsonDialog("import"));
+  document.getElementById("boxJsonActionBtn")?.addEventListener("click", handleBoxJsonDialogSubmit);
   latencyPill?.addEventListener("click", () => loadRooms({ force: true, manual: true, probeToast: true }));
   document.getElementById("perfToggle").addEventListener("click", togglePerfMode);
   document.getElementById("themeToggle").addEventListener("click", toggleTheme);

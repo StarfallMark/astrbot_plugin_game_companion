@@ -1962,5 +1962,48 @@
         "hint": "范围 0-100；0 表示仅安静下棋打牌不主动发言，推荐 25-45。"
       }
     }
+  },
+  "chat_games": {
+    "description": "纯对话日常互动（盲盒与轻玩法）",
+    "type": "object",
+    "hint": "直接在 QQ / 微信主聊天中触发的日常惊喜玩法，不跳转 WebUI 游戏房间，也不进入棋牌对局复盘记忆，天然融入日常对话与外部记忆插件。",
+    "items": {
+      "surprise_box_enabled": {
+        "description": "启用「双向惊喜盲盒」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持 Bot 摆盒给用户挑、用户发盒或私密塞暗箱让 Bot 真盲选，以及拆后偷看未选盲盒。"
+      },
+      "surprise_box_allow_group": {
+        "description": "允许在群聊中玩双向惊喜盲盒",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊成员可共同参与摆盒、拆盒、偷看，或由群友塞暗箱让 Bot 盲选（兼容 unique_session 群隔离）。"
+      },
+      "surprise_box_allow_private": {
+        "description": "允许在私聊中玩双向惊喜盲盒",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊日常对话中可随时触发双向盲盒互动。"
+      },
+      "surprise_box_default_count": {
+        "description": "默认单排摆盒数量",
+        "type": "int",
+        "default": 3,
+        "hint": "范围 2-6；默认每次摆出 3 个编号盲盒供挑选。"
+      },
+      "surprise_box_allow_peek": {
+        "description": "允许拆后偷看未选盲盒",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后，拆开至少 1 个盲盒才可揭晓本排剩余未选盲盒（拆前严格保密防剧透）。"
+      },
+      "surprise_box_secret_rate": {
+        "description": "隐藏彩蛋款基础出现概率（%）",
+        "type": "int",
+        "default": 18,
+        "hint": "范围 0-50；数值越高越容易抽到带隐藏彩蛋或彩蛋纸条的稀有盲盒。"
+      }
+    }
   }
 }
