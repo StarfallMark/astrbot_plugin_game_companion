@@ -310,8 +310,9 @@ async def test_plugin_tool_commands_never_touch_rooms_or_recaps(tmp_path: Path) 
 async def test_admin_chat_games_snapshot_and_actions(tmp_path: Path) -> None:
     plugin = _make_plugin(tmp_path)
     snap = plugin._chat_games_snapshot()
-    assert len(snap["games"]) == 1
-    assert snap["games"][0]["game_id"] == "surprise_box"
+    assert len(snap["catalog"]) == 1
+    assert snap["catalog"][0]["game_id"] == "surprise_box"
+    assert "surprise_box" in snap["games"]
     assert len(snap["surprise_box"]["pools"]) == 5
 
     # Seal via Admin UI action (private channel, never touches chat)

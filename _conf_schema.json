@@ -1964,9 +1964,9 @@
     }
   },
   "chat_games": {
-    "description": "纯对话日常互动（盲盒与轻玩法）",
+    "description": "纯对话日常互动（7 款轻玩法）",
     "type": "object",
-    "hint": "直接在 QQ / 微信主聊天中触发的日常惊喜玩法，不跳转 WebUI 游戏房间，也不进入棋牌对局复盘记忆，天然融入日常对话与外部记忆插件。",
+    "hint": "直接在 QQ / 微信主聊天中触发的 7 款日常互动玩法（双向盲盒、禁词地雷、心动扭蛋券包、每日奇遇签、心灵感应盲答、命运骰与剧情卡、暗号惊喜胶囊），不跳转 WebUI 游戏房间，也不进入棋牌对局复盘记忆，天然融入日常对话与外部记忆插件。",
     "items": {
       "surprise_box_enabled": {
         "description": "启用「双向惊喜盲盒」",
@@ -2003,6 +2003,120 @@
         "type": "int",
         "default": 18,
         "hint": "范围 0-50；数值越高越容易抽到带隐藏彩蛋或彩蛋纸条的稀有盲盒。"
+      },
+      "taboo_trap_enabled": {
+        "description": "启用「禁词地雷」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持双方各自暗箱埋下高频口癖禁词，日常聊天踩雷自动引爆并触发趣味惩罚/彩蛋卡。"
+      },
+      "taboo_trap_allow_group": {
+        "description": "允许在群聊中玩禁词地雷",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中也可进行双向或单向禁词套话互动。"
+      },
+      "taboo_trap_allow_private": {
+        "description": "允许在私聊中玩禁词地雷",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊日常对话中可随时开局或私密给 Bot 埋雷。"
+      },
+      "coupon_pouch_enabled": {
+        "description": "启用「心动扭蛋券包」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持双方扭蛋抽互动权益券（含 5 抽稀有 / 10 抽 SSR 保底）、持久化存包与随时亮券兑现。"
+      },
+      "coupon_pouch_allow_group": {
+        "description": "允许在群聊中玩心动扭蛋券包",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊会话可共享扭蛋保底进度并抽取/兑现互动券。"
+      },
+      "coupon_pouch_allow_private": {
+        "description": "允许在私聊中玩心动扭蛋券包",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可抽取、赠送与兑现专属互动券。"
+      },
+      "daily_fortune_enabled": {
+        "description": "启用「每日奇遇签」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持每日按日期锁定抽签、双人合签测共振指数及今日聊天微任务连续打卡。"
+      },
+      "daily_fortune_allow_group": {
+        "description": "允许在群聊中玩每日奇遇签",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中也可抽每日奇遇签与双人合签。"
+      },
+      "daily_fortune_allow_private": {
+        "description": "允许在私聊中玩每日奇遇签",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可抽每日签、双人合签并支持仅私聊可见的专属签文。"
+      },
+      "daily_fortune_allow_reroll": {
+        "description": "允许每日奇遇签重抽改运（每日 1 次）",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后每天首次抽签后允许重抽换运 1 次；关闭后当天锁定首签。"
+      },
+      "telepathy_sync_enabled": {
+        "description": "启用「心灵感应盲答」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持双方各自暗锁答案、到齐后同步开牌揭晓默契分与连击（严格防提前剧透）。"
+      },
+      "telepathy_sync_allow_group": {
+        "description": "允许在群聊中玩心灵感应盲答",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中可一起玩盲答开牌。"
+      },
+      "telepathy_sync_allow_private": {
+        "description": "允许在私聊中玩心灵感应盲答",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可玩双向盲答并支持仅私聊可见的专属默契题。"
+      },
+      "fate_dice_enabled": {
+        "description": "启用「命运骰与剧情卡」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持抛硬币、命运骰、NdM±K 检定（含大成功/大失败）以及突发剧情转折卡。"
+      },
+      "fate_dice_allow_group": {
+        "description": "允许在群聊中玩命运骰与剧情卡",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中可随时掷命运骰与抽剧情卡。"
+      },
+      "fate_dice_allow_private": {
+        "description": "允许在私聊中玩命运骰与剧情卡",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可随时掷骰、抽卡并支持仅私聊可见的专属剧情卡。"
+      },
+      "secret_capsule_enabled": {
+        "description": "启用「暗号惊喜胶囊」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持双方封存关键词暗号胶囊或延迟定时胶囊，聊天命中暗号或到期时自动解锁弹出。"
+      },
+      "secret_capsule_allow_group": {
+        "description": "允许在群聊中玩暗号惊喜胶囊",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中可封存与被动触发暗号/定时惊喜胶囊。"
+      },
+      "secret_capsule_allow_private": {
+        "description": "允许在私聊中玩暗号惊喜胶囊",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可封存与被动触发暗号/定时惊喜胶囊。"
       }
     }
   }

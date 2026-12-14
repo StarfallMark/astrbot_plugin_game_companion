@@ -87,6 +87,7 @@ def test_only_create_room_tool_is_registered_without_dead_stubs() -> None:
         "game_companion_join_remote",
         "game_companion_recall_match",
         "game_companion_surprise_box",
+        "game_companion_chat_game",
     }
     props = registered["game_companion_create_room"].parameters.get("properties", {})
     assert set(props) == {"game_type", "difficulty", "turtle_soup_mode", "admin_room"}
@@ -103,6 +104,10 @@ def test_only_create_room_tool_is_registered_without_dead_stubs() -> None:
         "properties", {}
     )
     assert set(box_props) == {"action", "recipient", "theme", "count", "box_index"}
+    cg_props = registered["game_companion_chat_game"].parameters.get(
+        "properties", {}
+    )
+    assert set(cg_props) == {"game", "action", "target", "text", "extra", "count"}
 
 
 def test_question_judge_prompt_omits_irrelevant_fields_and_keeps_positive_anchors() -> None:

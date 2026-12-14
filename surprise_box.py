@@ -24,6 +24,8 @@ from .chat_games import (
     BaseChatGame,
     ChatConversation,
     ChatGameDescriptor,
+    is_target_visible,
+    normalize_private_targets,
     read_json_file,
     write_json_atomic,
 )
@@ -533,7 +535,31 @@ class SurpriseBoxGame(BaseChatGame):
     # Pool resolution & CRUD
     # ------------------------------------------------------------------
 
-    def all_pools(self, *, include_disabled: bool = True) -> list[dict[str, Any]]:
+    def _filter_pool_for_conv(
+        self,
+        pool: Mapping[str, Any],
+        conv: ChatConversation | None,
+    ) -> dict[str, Any] | None:
+        if not is_target_visible(pool.get("private_targets"), conv):
+            return None
+        item = deepcopy(dict(pool))
+        if item.get("mode") == "simple":
+            visible_entries = [
+                entry
+                for entry in (item.get("entries") or ())
+                if is_target_visible(entry.get("private_targets"), conv)
+            ]
+            if not visible_entries:
+                return None
+            item["entries"] = visible_entries
+        return item
+
+    def all_pools(
+        self,
+        *,
+        include_disabled: bool = True,
+        conv: ChatConversation | None = None,
+    ) -> list[dict[str, Any]]:
         with self._lock:
             result: list[dict[str, Any]] = []
             for pool in BUILTIN_BOX_POOLS:
@@ -543,6 +569,7 @@ class SurpriseBoxGame(BaseChatGame):
                     continue
                 item = deepcopy(pool)
                 item["enabled"] = enabled
+                item["private_targets"] = []
                 result.append(item)
             for pool in self._custom_pools.values():
                 enabled = pool.get("enabled", True) is not False
@@ -551,12 +578,58 @@ class SurpriseBoxGame(BaseChatGame):
                 item = deepcopy(pool)
                 item["builtin"] = False
                 item["enabled"] = enabled
+                item["private_targets"] = normalize_private_targets(
+                    item.get("private_targets")
+                )
+                if conv is not None:
+                    filtered = self._filter_pool_for_conv(item, conv)
+                    if filtered is None:
+                        continue
+                    item = filtered
                 result.append(item)
             return result
 
-    def _resolve_pool(self, theme: str = "") -> dict[str, Any]:
-        """Resolve a theme query/alias to one enabled pool, or pick randomly."""
-        enabled_pools = self.all_pools(include_disabled=False)
+    def list_pools(
+        self,
+        conv: ChatConversation | None = None,
+        *,
+        include_disabled: bool = False,
+    ) -> list[dict[str, Any]]:
+        """List pools visible to ``conv`` (private-scoped pools never leak when conv is None/group)."""
+        with self._lock:
+            result: list[dict[str, Any]] = []
+            for pool in BUILTIN_BOX_POOLS:
+                pid = pool["pool_id"]
+                enabled = pid not in self._disabled_builtins
+                if not include_disabled and not enabled:
+                    continue
+                item = deepcopy(pool)
+                item["enabled"] = enabled
+                item["private_targets"] = []
+                result.append(item)
+            for pool in self._custom_pools.values():
+                enabled = pool.get("enabled", True) is not False
+                if not include_disabled and not enabled:
+                    continue
+                item = deepcopy(pool)
+                item["builtin"] = False
+                item["enabled"] = enabled
+                item["private_targets"] = normalize_private_targets(
+                    item.get("private_targets")
+                )
+                filtered = self._filter_pool_for_conv(item, conv)
+                if filtered is not None:
+                    result.append(filtered)
+            return result
+
+    def _resolve_pool(
+        self,
+        theme: str = "",
+        *,
+        conv: ChatConversation | None = None,
+    ) -> dict[str, Any]:
+        """Resolve a theme query/alias to one enabled pool visible to ``conv``, or pick randomly."""
+        enabled_pools = self.list_pools(conv=conv, include_disabled=False)
         if not enabled_pools:
             raise ValueError("当前没有已启用的盲盒主题池，请先在管理台启用至少一个主题池。")
         query = _clean(theme, 64).lower()
@@ -615,12 +688,24 @@ class SurpriseBoxGame(BaseChatGame):
             self._save_locked()
             return True
 
-    def export_custom_pools(self) -> dict[str, Any]:
+    def export_custom_pools(self, *, include_private: bool = True) -> dict[str, Any]:
         with self._lock:
+            pools: list[dict[str, Any]] = []
+            for pool in self._custom_pools.values():
+                if not include_private and pool.get("private_targets"):
+                    continue
+                copied = deepcopy(pool)
+                if not include_private and copied.get("mode") == "simple":
+                    copied["entries"] = [
+                        e for e in (copied.get("entries") or ()) if not e.get("private_targets")
+                    ]
+                    if not copied["entries"]:
+                        continue
+                pools.append(copied)
             return {
                 "schema": "starlight.surprise_box_pools.v1",
                 "exported_at": round(time.time(), 3),
-                "pools": [deepcopy(p) for p in self._custom_pools.values()],
+                "pools": pools,
             }
 
     def import_custom_pools(
@@ -675,6 +760,7 @@ class SurpriseBoxGame(BaseChatGame):
         secrets_list = _clean_list(raw.get("secrets"), max_items=40, item_limit=160)
         visual_tpl = _clean(raw.get("visual_hint_template"), 240)
         icon = _clean(raw.get("icon"), 32) or "package-open"
+        private_targets = normalize_private_targets(raw.get("private_targets"))
 
         if mode == "simple":
             raw_entries = raw.get("entries")
@@ -692,6 +778,7 @@ class SurpriseBoxGame(BaseChatGame):
                                 "secret_note": "",
                                 "rarity": "common",
                                 "visual_hint": "",
+                                "private_targets": [],
                             }
                         )
                 elif isinstance(entry, Mapping):
@@ -708,6 +795,9 @@ class SurpriseBoxGame(BaseChatGame):
                             "secret_note": _clean(entry.get("secret_note"), 160),
                             "rarity": rarity,
                             "visual_hint": _clean(entry.get("visual_hint"), 200),
+                            "private_targets": normalize_private_targets(
+                                entry.get("private_targets")
+                            ),
                         }
                     )
             if not entries:
@@ -721,6 +811,7 @@ class SurpriseBoxGame(BaseChatGame):
                 "mode": "simple",
                 "builtin": False,
                 "enabled": enabled,
+                "private_targets": private_targets,
                 "entries": entries,
                 "secrets": secrets_list,
                 "followups": followups,
@@ -753,6 +844,7 @@ class SurpriseBoxGame(BaseChatGame):
             "mode": "slots",
             "builtin": False,
             "enabled": enabled,
+            "private_targets": private_targets,
             "slots": slots,
             "secrets": secrets_list,
             "followups": followups,
@@ -787,11 +879,12 @@ class SurpriseBoxGame(BaseChatGame):
         *,
         recent_sigs: set[str],
         batch_sigs: set[str],
+        conv: ChatConversation | None = None,
     ) -> dict[str, Any]:
         """Generate one structured blind-box payload with anti-repeat retries."""
         best: dict[str, Any] | None = None
         for _ in range(12):
-            candidate = self._generate_box_once(pool)
+            candidate = self._generate_box_once(pool, conv=conv)
             sig = candidate["signature"]
             best = candidate
             if sig not in batch_sigs and sig not in recent_sigs:
@@ -799,7 +892,12 @@ class SurpriseBoxGame(BaseChatGame):
         assert best is not None
         return best
 
-    def _generate_box_once(self, pool: Mapping[str, Any]) -> dict[str, Any]:
+    def _generate_box_once(
+        self,
+        pool: Mapping[str, Any],
+        *,
+        conv: ChatConversation | None = None,
+    ) -> dict[str, Any]:
         mode = str(pool.get("mode") or "slots")
         secrets_list = list(pool.get("secrets") or ())
         followups = list(pool.get("followups") or ())
@@ -807,7 +905,12 @@ class SurpriseBoxGame(BaseChatGame):
         pool_name = str(pool["name"])
 
         if mode == "simple":
-            entries = list(pool.get("entries") or ())
+            raw_entries = list(pool.get("entries") or ())
+            entries = [
+                e for e in raw_entries if is_target_visible(e.get("private_targets"), conv)
+            ]
+            if not entries:
+                raise ValueError(f"盒池「{pool_name}」在当前会话没有可用词条。")
             secret_entries = [e for e in entries if e.get("rarity") == "secret"]
             rare_entries = [e for e in entries if e.get("rarity") == "rare"]
             common_entries = [e for e in entries if e.get("rarity") not in {"secret", "rare"}]
@@ -911,15 +1014,15 @@ class SurpriseBoxGame(BaseChatGame):
             recent_sigs = set(self._recent_signatures.get(conv_key, ()))
             query = _clean(theme, 64).lower()
             mix_mode = not query or query in {"random", "随机", "任意", "随便", "mix", "混抽", "all"}
-            fixed_pool = None if mix_mode else self._resolve_pool(theme)
+            fixed_pool = None if mix_mode else self._resolve_pool(theme, conv=conv)
 
             wrappers = self._pick_wrappers(box_count)
             batch_sigs: set[str] = set()
             boxes: list[dict[str, Any]] = []
             for idx in range(1, box_count + 1):
-                pool = self._resolve_pool("random") if fixed_pool is None else fixed_pool
+                pool = self._resolve_pool("random", conv=conv) if fixed_pool is None else fixed_pool
                 payload = self._generate_box_payload(
-                    pool, recent_sigs=recent_sigs, batch_sigs=batch_sigs
+                    pool, recent_sigs=recent_sigs, batch_sigs=batch_sigs, conv=conv
                 )
                 batch_sigs.add(payload["signature"])
                 wrap_name, wrap_hint = wrappers[idx - 1]
@@ -1045,6 +1148,61 @@ class SurpriseBoxGame(BaseChatGame):
             self._save_locked()
             return self._public_batch_view(batch)
 
+    def _quick_open_locked(
+        self,
+        conv: ChatConversation,
+        *,
+        theme: str = "",
+        recipient: RecipientKind = "user",
+    ) -> dict[str, Any]:
+        conv_key = conv.canonical_key
+        pool = self._resolve_pool(theme, conv=conv)
+        recent_sigs = set(self._recent_signatures.get(conv_key, ()))
+        payload = self._generate_box_payload(
+            pool, recent_sigs=recent_sigs, batch_sigs=set(), conv=conv
+        )
+        wrap_name, wrap_hint = self._pick_wrappers(1)[0]
+        self._record_opened_locked(
+            conv_key,
+            payload,
+            is_bot=(recipient == "bot"),
+        )
+        self._save_locked()
+        return self._build_open_result(
+            batch_id=f"quick-{secrets.token_hex(3)}",
+            index=1,
+            wrapper=wrap_name,
+            clue=wrap_hint,
+            payload=payload,
+            recipient="bot" if recipient == "bot" else "user",
+            from_user=False,
+            sender_name="",
+            remaining_count=0,
+            can_peek=False,
+            quick_open=True,
+        )
+
+    def quick_open(
+        self,
+        conv: ChatConversation,
+        *,
+        theme: str = "",
+        recipient: RecipientKind = "user",
+        actor_name: str = "",
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Immediately draw and open a single fresh blind box without sealing a batch."""
+        allowed, reason = self.check_allowed(conv)
+        if not allowed:
+            raise PermissionError(reason)
+        ts = float(time.time() if now is None else now)
+        norm_recipient: RecipientKind = (
+            "bot" if str(recipient).strip().lower() == "bot" else "user"
+        )
+        with self._lock:
+            self._prune_expired_locked(ts)
+            return self._quick_open_locked(conv, theme=theme, recipient=norm_recipient)
+
     def open_box(
         self,
         conv: ChatConversation,
@@ -1071,31 +1229,10 @@ class SurpriseBoxGame(BaseChatGame):
             if batch is None or not unopened:
                 if box_index is not None:
                     raise ValueError("当前会话没有待拆的编号盲盒，先摆一排盲盒或直接随机拆一个吧。")
-                pool = self._resolve_pool(theme)
-                recent_sigs = set(self._recent_signatures.get(conv_key, ()))
-                payload = self._generate_box_payload(
-                    pool, recent_sigs=recent_sigs, batch_sigs=set()
+                norm_recipient: RecipientKind = (
+                    "bot" if str(recipient).strip().lower() == "bot" else "user"
                 )
-                wrap_name, wrap_hint = self._pick_wrappers(1)[0]
-                self._record_opened_locked(
-                    conv_key,
-                    payload,
-                    is_bot=(recipient == "bot"),
-                )
-                self._save_locked()
-                return self._build_open_result(
-                    batch_id=f"quick-{secrets.token_hex(3)}",
-                    index=1,
-                    wrapper=wrap_name,
-                    clue=wrap_hint,
-                    payload=payload,
-                    recipient="bot" if recipient == "bot" else "user",
-                    from_user=False,
-                    sender_name="",
-                    remaining_count=0,
-                    can_peek=False,
-                    quick_open=True,
-                )
+                return self._quick_open_locked(conv, theme=theme, recipient=norm_recipient)
 
             target_box: dict[str, Any] | None = None
             if box_index is None:
@@ -1198,7 +1335,7 @@ class SurpriseBoxGame(BaseChatGame):
     def list_state(
         self, conv: ChatConversation, *, now: float | None = None
     ) -> dict[str, Any]:
-        """Return enabled themes and a spoiler-free summary of the current sealed batch."""
+        """Return enabled themes visible to ``conv`` and a spoiler-free summary of the current batch."""
         ts = float(time.time() if now is None else now)
         with self._lock:
             self._prune_expired_locked(ts)
@@ -1209,14 +1346,75 @@ class SurpriseBoxGame(BaseChatGame):
                     "name": p["name"],
                     "description": p["description"],
                     "builtin": bool(p.get("builtin")),
+                    "private_scoped": bool(p.get("private_targets")),
                 }
-                for p in self.all_pools(include_disabled=False)
+                for p in self.list_pools(conv=conv, include_disabled=False)
             ]
             return {
                 "enabled": self.enabled,
                 "available_pools": pools,
                 "active_batch": self._public_batch_view(batch) if batch is not None else None,
             }
+
+    def handle_tool_action(
+        self,
+        conv: ChatConversation,
+        action: str,
+        params: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        act = str(action or "prepare").strip().lower()
+        norm_recipient: RecipientKind = (
+            "bot" if str(params.get("recipient") or "").strip().lower() == "bot" else "user"
+        )
+        theme = str(params.get("theme") or "").strip()
+        if act in {"list_themes", "list", "themes", "status"}:
+            return self.list_state(conv)
+        if act == "prepare":
+            raw_count = params.get("count")
+            req_count: int | None = None
+            if raw_count is not None and str(raw_count).strip() != "":
+                try:
+                    parsed = int(raw_count)
+                    if parsed > 0:
+                        req_count = parsed
+                except (TypeError, ValueError):
+                    req_count = None
+            return self.prepare_boxes(
+                conv,
+                recipient=norm_recipient,
+                theme=theme,
+                count=req_count,
+                sender_name=str(params.get("sender_name") or conv.sender_name or ""),
+            )
+        if act == "open":
+            raw_idx = params.get("box_index")
+            idx_val: int | None = None
+            if raw_idx is not None and str(raw_idx).strip() != "":
+                try:
+                    parsed_idx = int(raw_idx)
+                    if parsed_idx > 0:
+                        idx_val = parsed_idx
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("盲盒编号需要是正整数（例如 1、2、3）。") from exc
+            return self.open_box(
+                conv,
+                box_index=idx_val,
+                theme=theme,
+                recipient=norm_recipient,
+                actor_name=str(params.get("actor_name") or conv.sender_name or ""),
+            )
+        if act == "quick_open":
+            return self.quick_open(
+                conv,
+                theme=theme,
+                recipient=norm_recipient,
+                actor_name=str(params.get("actor_name") or conv.sender_name or ""),
+            )
+        if act == "peek":
+            return self.peek_remaining(conv)
+        raise ValueError(
+            f"不支持的盲盒操作：{action}（支持 list_themes/prepare/open/peek/status/quick_open）"
+        )
 
     def clear_batch(self, conversation_key: str) -> bool:
         key = str(conversation_key or "").strip()
@@ -1420,6 +1618,9 @@ class SurpriseBoxGame(BaseChatGame):
                 "enabled_pools": enabled_pools,
                 "total_pools": total_pools,
             }
+
+    def admin_detail(self) -> dict[str, Any]:
+        return self.admin_detail_snapshot()
 
     def admin_detail_snapshot(self) -> dict[str, Any]:
         with self._lock:

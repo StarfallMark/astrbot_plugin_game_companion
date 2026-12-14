@@ -12,17 +12,94 @@ from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
+import re
 import threading
 import time
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, Sequence
 
 ChatScope = Literal["group", "private"]
 
 _MAX_RECENT_CONVERSATIONS = 48
+_MAX_PRIVATE_TARGETS = 30
+_PRIVATE_TARGET_SPLIT_RE = re.compile(r"[,，;；\r\n]+")
 
 
 def _clean_text(value: Any, limit: int = 160) -> str:
     return " ".join(str(value or "").replace("\x00", " ").split()).strip()[:limit]
+
+
+def normalize_private_targets(raw: Any) -> list[str]:
+    """Normalize optional private-chat target identifiers.
+
+    Empty list means global (effective in all allowed group & private chats);
+    non-empty list restricts visibility strictly to matching private chats.
+    """
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items: list[Any] = _PRIVATE_TARGET_SPLIT_RE.split(raw)
+    elif isinstance(raw, (list, tuple, set)):
+        items = list(raw)
+    else:
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for entry in items:
+        text = str(entry or "").replace("\x00", "").strip()[:180]
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        out.append(text)
+        if len(out) >= _MAX_PRIVATE_TARGETS:
+            break
+    return out
+
+
+def is_target_visible(
+    private_targets: Sequence[str] | None,
+    conv: "ChatConversation | None",
+) -> bool:
+    """Return True iff an item scoped by ``private_targets`` is visible in ``conv``.
+
+    - Empty ``private_targets`` -> always visible (global).
+    - Non-empty ``private_targets`` -> visible ONLY when ``conv`` is a private chat
+      matching one of the targets; NEVER leaks into group chats or unknown contexts.
+    """
+    if private_targets is None:
+        return True
+    if isinstance(private_targets, str):
+        targets = normalize_private_targets(private_targets)
+    elif isinstance(private_targets, Sequence):
+        targets = normalize_private_targets(list(private_targets))
+    else:
+        targets = normalize_private_targets(private_targets)
+    if not targets:
+        return True
+    if conv is None or conv.scope != "private":
+        return False
+
+    candidates: set[str] = set()
+    raw_values = [conv.canonical_key, conv.session_id, conv.sender_id]
+    if ":" in conv.session_id:
+        raw_values.append(conv.session_id.rsplit(":", 1)[-1])
+    for val in raw_values:
+        clean = str(val or "").strip()
+        if not clean:
+            continue
+        candidates.add(clean)
+        if clean.startswith("session:"):
+            stripped = clean[len("session:"):].strip()
+            if stripped:
+                candidates.add(stripped)
+
+    for target in targets:
+        if target in candidates:
+            return True
+        if target.startswith("session:"):
+            stripped_target = target[len("session:"):].strip()
+            if stripped_target and stripped_target in candidates:
+                return True
+    return False
 
 
 def read_json_file(path: Path) -> dict[str, Any]:
@@ -245,6 +322,27 @@ class BaseChatGame:
             "stats": self.summary_stats(),
         }
 
+    def admin_detail(self) -> dict[str, Any]:
+        return self.admin_snapshot()
+
+    def handle_tool_action(
+        self,
+        conv: ChatConversation,
+        action: str,
+        params: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        raise ValueError(f"「{self.descriptor.name}」不支持对话工具操作：{action}")
+
+    def inspect_message(
+        self,
+        conv: ChatConversation,
+        speaker: str,
+        text: str,
+        *,
+        now: float | None = None,
+    ) -> list[dict[str, Any]]:
+        return []
+
     def handle_admin_action(
         self, action: str, payload: Mapping[str, Any]
     ) -> dict[str, Any]:
@@ -290,9 +388,38 @@ class ChatGameRegistry:
             return
         ts = float(time.time() if now is None else now)
         with self._lock:
-            meta = conv.to_meta()
+            key = conv.canonical_key
+            prev = self._recent_conversations.get(key)
+            effective = conv
+            if isinstance(prev, Mapping):
+                merged_session = (
+                    conv.session_id.strip() or str(prev.get("session_id") or "").strip()
+                )
+                merged_platform = (
+                    conv.platform.strip() or str(prev.get("platform") or "").strip()
+                )
+                merged_group = (
+                    (conv.group_id.strip() or str(prev.get("group_id") or "").strip())
+                    if conv.scope == "group"
+                    else ""
+                )
+                merged_sender_id = (
+                    conv.sender_id.strip() or str(prev.get("sender_id") or "").strip()
+                )
+                merged_sender_name = (
+                    conv.sender_name.strip() or str(prev.get("sender_name") or "").strip()
+                )
+                effective = ChatConversation(
+                    session_id=merged_session,
+                    platform=merged_platform,
+                    group_id=merged_group,
+                    scope=conv.scope,
+                    sender_id=merged_sender_id,
+                    sender_name=merged_sender_name,
+                )
+            meta = effective.to_meta()
             meta["last_seen_at"] = round(ts, 3)
-            self._recent_conversations[conv.canonical_key] = meta
+            self._recent_conversations[effective.canonical_key] = meta
             if len(self._recent_conversations) > _MAX_RECENT_CONVERSATIONS:
                 ordered = sorted(
                     self._recent_conversations.items(),
@@ -306,6 +433,19 @@ class ChatGameRegistry:
         with self._lock:
             items = sorted(
                 self._recent_conversations.values(),
+                key=lambda item: float(item.get("last_seen_at", 0.0)),
+                reverse=True,
+            )
+            return [dict(item) for item in items[: max(1, min(limit, _MAX_RECENT_CONVERSATIONS))]]
+
+    def recent_private_conversations(self, limit: int = 30) -> list[dict[str, Any]]:
+        with self._lock:
+            items = sorted(
+                (
+                    item
+                    for item in self._recent_conversations.values()
+                    if item.get("scope") == "private"
+                ),
                 key=lambda item: float(item.get("last_seen_at", 0.0)),
                 reverse=True,
             )

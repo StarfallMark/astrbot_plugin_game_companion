@@ -70,7 +70,7 @@
         <button class="manager-tab" data-panel="chat_games" type="button" role="tab" aria-selected="false">
           <i data-lucide="gift"></i>
           <span>对话互动</span>
-          <span id="tabChatGamesCount" class="tab-count">1</span>
+          <span id="tabChatGamesCount" class="tab-count">7</span>
         </button>
       </nav>
 
@@ -885,17 +885,17 @@
         <div class="settings-title-block">
           <div class="settings-eyebrow-row">
             <span class="eyebrow">纯对话轻玩法 · 不进 WebUI 房间 · 不污染棋牌复盘</span>
-            <span id="cgSummaryPill" class="count-pill">1 个已注册玩法</span>
+            <span id="cgSummaryPill" class="count-pill">7 个已注册玩法</span>
           </div>
-          <h2>对话互动与双向盲盒</h2>
-          <p>直接在 QQ / 微信主聊天中触发的日常惊喜互动。统一注册表已为后续更多纯对话玩法预留扩展位；下方可配置「双向惊喜盲盒」、管理自定义盒池，或私密给 Bot 装盒盲选。</p>
+          <h2>对话互动工坊</h2>
+          <p>直接在 QQ / 微信主聊天中触发的 7 款日常惊喜互动。点击下方任意玩法卡片切换专属工作台；全部自定义词条、盲盒、券池、签文、默契题与剧情卡均支持「全局生效」或「仅指定私聊生效」。</p>
         </div>
         <div class="settings-actions">
           <button id="cgImportPoolsBtn" class="secondary-button" type="button">
             <i data-lucide="upload"></i><span>导入盒池</span>
           </button>
           <button id="cgExportPoolsBtn" class="secondary-button" type="button">
-            <i data-lucide="download"></i><span>导出自定义</span>
+            <i data-lucide="download"></i><span>导出盒池</span>
           </button>
           <button id="cgReloadBtn" class="secondary-button" type="button">
             <i data-lucide="rotate-ccw"></i><span>刷新</span>
@@ -910,194 +910,199 @@
             <span class="metric-icon icon-jade" aria-hidden="true"><i data-lucide="sparkles"></i></span>
           </div>
           <div class="metric-value">
-            <strong id="cgRegisteredCount">1</strong>
-            <small id="cgEnabledGamesSub">1 个启用</small>
+            <strong id="cgRegisteredCount">7</strong>
+            <small id="cgEnabledGamesSub">7 个启用</small>
           </div>
-          <small class="metric-sub">可扩展注册表 · 后续玩法自动接入</small>
+          <small class="metric-sub">统一注册表 · 点击下方卡片切换工作台</small>
         </article>
 
         <article class="metric-card metric-group">
           <div class="metric-head">
-            <span class="metric-label">累计拆盒</span>
+            <span class="metric-label">累计互动</span>
             <span class="metric-icon icon-info" aria-hidden="true"><i data-lucide="gift"></i></span>
           </div>
           <div class="metric-value">
             <strong id="cgOpenedCount">0</strong>
           </div>
-          <small id="cgSecretSub" class="metric-sub">隐藏彩蛋 0 · 摆盒 0</small>
+          <small id="cgSecretSub" class="metric-sub">盲盒 0 · 抽券 0 · 奇遇签 0 · 投骰 0</small>
         </article>
 
         <article class="metric-card metric-private">
           <div class="metric-head">
-            <span class="metric-label">Bot 盲选互动</span>
-            <span class="metric-icon icon-gold" aria-hidden="true"><i data-lucide="box"></i></span>
+            <span class="metric-label">活跃暗箱与回合</span>
+            <span class="metric-icon icon-gold" aria-hidden="true"><i data-lucide="lock"></i></span>
           </div>
           <div class="metric-value">
             <strong id="cgBotPickedCount">0</strong>
           </div>
-          <small id="cgUserSealedSub" class="metric-sub">用户私密封箱 0 · 活跃暗箱 0</small>
+          <small id="cgUserSealedSub" class="metric-sub">盲盒暗箱 0 · 禁词 0 · 盲答 0 · 胶囊 0</small>
         </article>
 
         <article class="metric-card metric-visitors">
           <div class="metric-head">
-            <span class="metric-label">盲盒主题池</span>
+            <span class="metric-label">自定义创意库</span>
             <span class="metric-icon icon-emerald" aria-hidden="true"><i data-lucide="layers"></i></span>
           </div>
           <div class="metric-value">
-            <strong id="cgPoolCount">5</strong>
+            <strong id="cgPoolCount">0</strong>
           </div>
-          <small id="cgPoolSplitSub" class="metric-sub">内置 5 · 自定义 0</small>
+          <small id="cgPoolSplitSub" class="metric-sub">支持全局生效或仅指定私聊生效</small>
         </article>
       </section>
 
-      <section class="panel-card cg-section-card" aria-label="已注册纯对话玩法目录">
+      <section class="panel-card cg-section-card cg-catalog-section" aria-label="已注册纯对话玩法目录">
         <div class="cg-card-head">
           <div>
-            <span class="eyebrow">ChatGameRegistry · 统一扩展目录</span>
-            <h3>已注册纯对话玩法</h3>
+            <span class="eyebrow">ChatGameRegistry · 7 款日常互动玩法</span>
+            <h3>选择玩法工作台</h3>
           </div>
+          <span id="cgActiveGameHint" class="service-meta-pill">当前：双向惊喜盲盒</span>
         </div>
-        <div id="cgCatalogGrid" class="cg-catalog-grid"></div>
+        <div id="cgCatalogGrid" class="cg-catalog-grid" role="tablist" aria-label="纯对话玩法切换"></div>
       </section>
 
-      <section class="panel-card cg-section-card" aria-label="双向惊喜盲盒基础配置">
-        <div class="cg-card-head">
-          <div>
-            <span class="eyebrow">双向惊喜盲盒 · 即时热生效</span>
-            <h3>基础规则与触发开关</h3>
+      <div id="cgWorkbenchSurpriseBox" class="cg-workbench-stack">
+        <section class="panel-card cg-section-card" aria-label="双向惊喜盲盒基础配置">
+          <div class="cg-card-head">
+            <div>
+              <span class="eyebrow">双向惊喜盲盒 · 即时热生效</span>
+              <h3>基础规则与触发开关</h3>
+            </div>
+            <button id="cgSaveConfigBtn" class="primary-button btn-shimmer" type="button">
+              <i data-lucide="save"></i><span>保存盲盒配置</span>
+            </button>
           </div>
-          <button id="cgSaveConfigBtn" class="primary-button btn-shimmer" type="button">
-            <i data-lucide="save"></i><span>保存盲盒配置</span>
-          </button>
-        </div>
 
-        <div class="cg-config-toggles">
-          <label class="cg-toggle-item">
-            <input id="cgEnabled" type="checkbox" checked />
-            <span>启用「双向惊喜盲盒」</span>
-          </label>
-          <label class="cg-toggle-item">
-            <input id="cgAllowGroup" type="checkbox" checked />
-            <span>允许在群聊触发（兼容 unique_session）</span>
-          </label>
-          <label class="cg-toggle-item">
-            <input id="cgAllowPrivate" type="checkbox" checked />
-            <span>允许在私聊触发</span>
-          </label>
-          <label class="cg-toggle-item">
-            <input id="cgAllowPeek" type="checkbox" checked />
-            <span>允许拆后偷看未选盲盒</span>
-          </label>
-        </div>
-
-        <div class="cg-config-numbers">
-          <label class="dialog-field">
-            <span>默认单排摆盒数量（2–6）</span>
-            <input id="cgDefaultCount" type="number" min="2" max="6" value="3" />
-          </label>
-          <label class="dialog-field">
-            <span>隐藏彩蛋款出现概率（0–50%）</span>
-            <input id="cgSecretRate" type="number" min="0" max="50" value="18" />
-          </label>
-        </div>
-      </section>
-
-      <section class="panel-card cg-section-card" aria-label="私密装盒发给 Bot 盲选">
-        <div class="cg-card-head">
-          <div>
-            <span class="eyebrow">反向玩法 · 全程不经过聊天记录</span>
-            <h3>私密装盒发给 Bot 盲选</h3>
+          <div class="cg-config-toggles">
+            <label class="cg-toggle-item">
+              <input id="cgEnabled" type="checkbox" checked />
+              <span>启用「双向惊喜盲盒」</span>
+            </label>
+            <label class="cg-toggle-item">
+              <input id="cgAllowGroup" type="checkbox" checked />
+              <span>允许在群聊触发（兼容 unique_session）</span>
+            </label>
+            <label class="cg-toggle-item">
+              <input id="cgAllowPrivate" type="checkbox" checked />
+              <span>允许在私聊触发</span>
+            </label>
+            <label class="cg-toggle-item">
+              <input id="cgAllowPeek" type="checkbox" checked />
+              <span>允许拆后偷看未选盲盒</span>
+            </label>
           </div>
-        </div>
 
-        <div class="cg-seal-layout">
-          <div class="cg-seal-form">
-            <div class="cg-form-grid">
-              <label class="dialog-field">
-                <span>目标会话</span>
-                <select id="cgSealConvSelect"></select>
-              </label>
-              <label class="dialog-field">
-                <span>发盒人称呼（可选）</span>
-                <input id="cgSealSenderName" type="text" maxlength="40" placeholder="例如：主人 / 你的昵称" />
-              </label>
-              <label class="dialog-field">
-                <span>暗箱标题</span>
-                <input id="cgSealTitle" type="text" maxlength="40" value="私密定制盲盒" />
-              </label>
-              <label class="dialog-field">
-                <span>谁来选盒</span>
-                <select id="cgSealRecipient">
-                  <option value="bot" selected>交给 Bot 真盲选</option>
-                  <option value="user">留给用户自己选</option>
-                </select>
-              </label>
-            </div>
+          <div class="cg-config-numbers">
+            <label class="dialog-field">
+              <span>默认单排摆盒数量（2–6）</span>
+              <input id="cgDefaultCount" type="number" min="2" max="6" value="3" />
+            </label>
+            <label class="dialog-field">
+              <span>隐藏彩蛋款出现概率（0–50%）</span>
+              <input id="cgSecretRate" type="number" min="0" max="50" value="18" />
+            </label>
+          </div>
+        </section>
 
-            <div id="cgSealManualFields" class="cg-manual-fields" hidden>
-              <label class="dialog-field">
-                <span>会话类型</span>
-                <select id="cgSealScope">
-                  <option value="private">私聊</option>
-                  <option value="group">群聊</option>
-                </select>
-              </label>
-              <label class="dialog-field">
-                <span>会话 ID（unified_msg_origin）</span>
-                <input id="cgSealSessionId" type="text" placeholder="如 aiocqhttp:FriendMessage:123456" />
-              </label>
-              <label class="dialog-field">
-                <span>平台 ID（群聊建议填写）</span>
-                <input id="cgSealPlatform" type="text" placeholder="如 aiocqhttp" />
-              </label>
-              <label class="dialog-field">
-                <span>群号（群聊填写）</span>
-                <input id="cgSealGroupId" type="text" placeholder="如 20001" />
-              </label>
-            </div>
-
-            <div class="cg-seal-rows-head">
-              <span class="cg-sub-label">盒子清单（2–6 个；包装留空将自动配神秘线索）</span>
-              <button id="cgAddSealRowBtn" class="secondary-button compact" type="button">
-                <i data-lucide="plus"></i><span>加一个盒子</span>
-              </button>
-            </div>
-            <div id="cgSealRows" class="cg-seal-rows"></div>
-
-            <div class="cg-seal-submit-row">
-              <span class="field-hint">封箱后，回到 QQ/微信对 Bot 说「挑一个盲盒吧」，Bot 只看得到外包装，拆开瞬间才会第一次看到你写的内容。</span>
-              <button id="cgSubmitSealBtn" class="primary-button btn-shimmer" type="button">
-                <i data-lucide="lock"></i><span>私密封箱</span>
-              </button>
+        <section class="panel-card cg-section-card" aria-label="私密装盒发给 Bot 盲选">
+          <div class="cg-card-head">
+            <div>
+              <span class="eyebrow">反向玩法 · 全程不经过聊天记录</span>
+              <h3>私密装盒发给 Bot 盲选</h3>
             </div>
           </div>
 
-          <div class="cg-batches-panel">
-            <div class="cg-seal-rows-head">
-              <span class="cg-sub-label">当前活跃暗箱（仅显示包装防剧透）</span>
-            </div>
-            <div id="cgActiveBatchesList" class="cg-batches-list"></div>
-          </div>
-        </div>
-      </section>
+          <div class="cg-seal-layout">
+            <div class="cg-seal-form">
+              <div class="cg-form-grid">
+                <label class="dialog-field">
+                  <span>目标会话</span>
+                  <select id="cgSealConvSelect"></select>
+                </label>
+                <label class="dialog-field">
+                  <span>发盒人称呼（可选）</span>
+                  <input id="cgSealSenderName" type="text" maxlength="40" placeholder="例如：主人 / 你的昵称" />
+                </label>
+                <label class="dialog-field">
+                  <span>暗箱标题</span>
+                  <input id="cgSealTitle" type="text" maxlength="40" value="私密定制盲盒" />
+                </label>
+                <label class="dialog-field">
+                  <span>谁来选盒</span>
+                  <select id="cgSealRecipient">
+                    <option value="bot" selected>交给 Bot 真盲选</option>
+                    <option value="user">留给用户自己选</option>
+                  </select>
+                </label>
+              </div>
 
-      <section class="panel-card cg-section-card" aria-label="盲盒主题池工坊">
-        <div class="cg-card-head">
-          <div>
-            <span class="eyebrow">内置 5 套日常池 + 无限 DIY 自定义盒池</span>
-            <h3>盲盒主题池工坊</h3>
+              <div id="cgSealManualFields" class="cg-manual-fields" hidden>
+                <label class="dialog-field">
+                  <span>会话类型</span>
+                  <select id="cgSealScope">
+                    <option value="private">私聊</option>
+                    <option value="group">群聊</option>
+                  </select>
+                </label>
+                <label class="dialog-field">
+                  <span>会话 ID（unified_msg_origin）</span>
+                  <input id="cgSealSessionId" type="text" placeholder="如 aiocqhttp:FriendMessage:123456" />
+                </label>
+                <label class="dialog-field">
+                  <span>平台 ID（群聊建议填写）</span>
+                  <input id="cgSealPlatform" type="text" placeholder="如 aiocqhttp" />
+                </label>
+                <label class="dialog-field">
+                  <span>群号（群聊填写）</span>
+                  <input id="cgSealGroupId" type="text" placeholder="如 20001" />
+                </label>
+              </div>
+
+              <div class="cg-seal-rows-head">
+                <span class="cg-sub-label">盒子清单（2–6 个；包装留空将自动配神秘线索）</span>
+                <button id="cgAddSealRowBtn" class="secondary-button compact" type="button">
+                  <i data-lucide="plus"></i><span>加一个盒子</span>
+                </button>
+              </div>
+              <div id="cgSealRows" class="cg-seal-rows"></div>
+
+              <div class="cg-seal-submit-row">
+                <span class="field-hint">封箱后，回到 QQ/微信对 Bot 说「挑一个盲盒吧」，Bot 只看得到外包装，拆开瞬间才会第一次看到你写的内容。</span>
+                <button id="cgSubmitSealBtn" class="primary-button btn-shimmer" type="button">
+                  <i data-lucide="lock"></i><span>私密封箱</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="cg-batches-panel">
+              <div class="cg-seal-rows-head">
+                <span class="cg-sub-label">当前活跃暗箱（仅显示包装防剧透）</span>
+              </div>
+              <div id="cgActiveBatchesList" class="cg-batches-list"></div>
+            </div>
           </div>
-          <button id="cgNewPoolBtn" class="primary-button btn-shimmer" type="button">
-            <i data-lucide="plus"></i><span>新建自定义盒池</span>
-          </button>
-        </div>
-        <div id="cgPoolsGrid" class="cg-pools-grid"></div>
-      </section>
+        </section>
+
+        <section class="panel-card cg-section-card" aria-label="盲盒主题池工坊">
+          <div class="cg-card-head">
+            <div>
+              <span class="eyebrow">内置 5 套日常池 + 无限 DIY 自定义盒池（支持仅指定私聊生效）</span>
+              <h3>盲盒主题池工坊</h3>
+            </div>
+            <button id="cgNewPoolBtn" class="primary-button btn-shimmer" type="button">
+              <i data-lucide="plus"></i><span>新建自定义盒池</span>
+            </button>
+          </div>
+          <div id="cgPoolsGrid" class="cg-pools-grid"></div>
+        </section>
+      </div>
+
+      <div id="cgDynamicWorkbench" class="cg-workbench-stack" hidden></div>
     </section>
   </main>
 
   <dialog id="boxPoolDialog" class="cg-dialog">
-    <form method="dialog" id="boxPoolForm">
+    <form method="dialog" id="boxPoolForm" novalidate>
       <header>
         <div class="dialog-title-group">
           <span class="dialog-icon icon-jade" aria-hidden="true"><i data-lucide="package-plus"></i></span>
@@ -1106,7 +1111,7 @@
             <h2 id="boxPoolDialogTitle">新建自定义盒池</h2>
           </div>
         </div>
-        <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
+        <button class="icon-button" type="button" data-dialog-close="cancel" formnovalidate title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
         </button>
       </header>
@@ -1140,8 +1145,8 @@
         </label>
 
         <label id="poolSimpleWrap" class="dialog-field">
-          <span>盲盒条目（每行一条；可用 | 写补充细节，用 // 写隐藏彩蛋，前缀 [隐藏] 或 [稀有] 指定稀有度）</span>
-          <textarea id="poolEntriesInput" class="cg-textarea" rows="6" placeholder="小龙虾夜宵拼盘 | 蒜蓉十三香双拼 // 附赠冰镇酸梅汤&#10;[隐藏] 神秘主厨免单券 | 今晚想吃啥直接点"></textarea>
+          <span>盲盒条目（每行一条；| 写细节，// 写彩蛋，[隐藏]/[稀有] 定稀有度，行尾可选 @private:私聊ID 做单条私聊专属）</span>
+          <textarea id="poolEntriesInput" class="cg-textarea" rows="6" placeholder="小龙虾夜宵拼盘 | 蒜蓉十三香双拼 // 附赠冰镇酸梅汤&#10;[隐藏] 神秘主厨免单券 | 今晚想吃啥直接点 @private:10001"></textarea>
         </label>
 
         <label id="poolSlotsWrap" class="dialog-field" hidden>
@@ -1165,6 +1170,8 @@
           <input id="poolVisualInput" type="text" maxlength="240" placeholder="留空则不附带画面提示" />
         </label>
 
+        <div id="poolPrivateScopeMount"></div>
+
         <label class="cg-toggle-item">
           <input id="poolEnabledInput" type="checkbox" checked />
           <span>启用此自定义盒池</span>
@@ -1172,9 +1179,38 @@
       </div>
 
       <footer>
-        <button class="secondary-button" value="cancel" type="submit">取消</button>
+        <button class="secondary-button" type="button" data-dialog-close="cancel" formnovalidate>取消</button>
         <button id="saveBoxPoolBtn" class="primary-button btn-shimmer" type="button">
           <i data-lucide="save"></i><span>保存盒池</span>
+        </button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="cgItemDialog" class="cg-dialog">
+    <form method="dialog" id="cgItemForm" novalidate>
+      <header>
+        <div class="dialog-title-group">
+          <span id="cgItemDialogIconWrap" class="dialog-icon icon-jade" aria-hidden="true"><i data-lucide="sparkles"></i></span>
+          <div>
+            <span id="cgItemDialogEyebrow" class="eyebrow">自定义创意工坊</span>
+            <h2 id="cgItemDialogTitle">新建自定义条目</h2>
+          </div>
+        </div>
+        <button class="icon-button" type="button" data-dialog-close="cancel" formnovalidate title="关闭" aria-label="关闭">
+          <i data-lucide="x"></i>
+        </button>
+      </header>
+
+      <div class="cg-dialog-body">
+        <div id="cgItemFields" class="cg-dialog-fields"></div>
+        <div id="cgItemPrivateScopeMount"></div>
+      </div>
+
+      <footer>
+        <button class="secondary-button" type="button" data-dialog-close="cancel" formnovalidate>取消</button>
+        <button id="cgItemSaveBtn" class="primary-button btn-shimmer" type="button">
+          <i data-lucide="save"></i><span>保存条目</span>
         </button>
       </footer>
     </form>
@@ -1190,7 +1226,7 @@
             <h2 id="boxJsonDialogTitle">导入 / 导出盒池</h2>
           </div>
         </div>
-        <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
+        <button class="icon-button" type="button" data-dialog-close="cancel" formnovalidate title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
         </button>
       </header>
@@ -1203,7 +1239,7 @@
         </label>
       </div>
       <footer>
-        <button class="secondary-button" value="cancel" type="submit">关闭</button>
+        <button class="secondary-button" type="button" data-dialog-close="cancel" formnovalidate>关闭</button>
         <button id="boxJsonActionBtn" class="primary-button btn-shimmer" type="button">
           <i data-lucide="check"></i><span id="boxJsonActionLabel">确认</span>
         </button>
@@ -1221,7 +1257,7 @@
             <h2 id="memDetailTitle">复盘记忆</h2>
           </div>
         </div>
-        <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
+        <button class="icon-button" type="button" data-dialog-close="cancel" formnovalidate title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
         </button>
       </header>
@@ -1241,14 +1277,14 @@
           <button id="memDetailCopyBtn" class="secondary-button" type="button">
             <i data-lucide="copy"></i><span>复制当前视图</span>
           </button>
-          <button class="primary-button btn-shimmer" value="cancel" type="submit">关闭</button>
+          <button class="primary-button btn-shimmer" type="button" data-dialog-close="cancel" formnovalidate>关闭</button>
         </div>
       </footer>
     </form>
   </dialog>
 
   <dialog id="assignDialog">
-    <form method="dialog" id="assignForm">
+    <form method="dialog" id="assignForm" novalidate>
       <header>
         <div class="dialog-title-group">
           <span class="dialog-icon icon-jade" aria-hidden="true"><i data-lucide="user-check"></i></span>
@@ -1257,7 +1293,7 @@
             <h2 id="assignRoomLabel">房间</h2>
           </div>
         </div>
-        <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
+        <button class="icon-button" type="button" data-dialog-close="cancel" formnovalidate title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
         </button>
       </header>
@@ -1279,7 +1315,7 @@
         </button>
       </div>
       <footer>
-        <button class="secondary-button" value="cancel" type="submit">取消</button>
+        <button class="secondary-button" type="button" data-dialog-close="cancel" formnovalidate>取消</button>
         <button id="confirmAssign" class="primary-button btn-shimmer" value="default" type="button">
           <i data-lucide="user-check"></i><span>确认安排</span>
         </button>
@@ -1297,13 +1333,13 @@
             <h2 id="confirmTitle">确认</h2>
           </div>
         </div>
-        <button class="icon-button" value="cancel" type="submit" title="关闭" aria-label="关闭">
+        <button class="icon-button" type="button" data-dialog-close="cancel" formnovalidate title="关闭" aria-label="关闭">
           <i data-lucide="x"></i>
         </button>
       </header>
       <p id="confirmMessage" class="dialog-message"></p>
       <footer>
-        <button class="secondary-button" value="cancel" type="submit">取消</button>
+        <button class="secondary-button" type="button" data-dialog-close="cancel" formnovalidate>取消</button>
         <button id="confirmProceed" class="primary-button btn-shimmer" value="default" type="button">
           <i data-lucide="check"></i><span>确认</span>
         </button>

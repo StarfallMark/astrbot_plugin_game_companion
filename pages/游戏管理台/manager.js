@@ -547,7 +547,7 @@
   }
 
   function isUserInteracting() {
-    if (assignDialog.open || confirmDialog.open || memoryDetailDialog?.open) return true;
+    if (document.querySelector("dialog[open]")) return true;
     const active = document.activeElement;
     return Boolean(active && active.classList?.contains("game-select"));
   }
@@ -4414,12 +4414,56 @@
   }
 
   // =========================================================================
-  // CHAT-NATIVE GAMES TAB (SURPRISE BOX & EXTENSIBLE CATALOG)
+  // CHAT-NATIVE GAMES TAB (7-GAME SUITE & PRIVATE-CHAT SCOPING WORKBENCH)
   // =========================================================================
   let chatGamesSnapshot = null;
+  let activeChatGameId = "surprise_box";
   let editingPoolId = "";
+  let poolScopeController = null;
+  let cgItemDialogCtx = null;
   let jsonDialogMode = "export";
   let sealRowCounter = 0;
+  const cgConvPickerMemory = {};
+
+  function unwrapChatGamesSnapshot(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    if (raw.snapshot && typeof raw.snapshot === "object") return raw.snapshot;
+    return raw;
+  }
+
+  function getCatalogList(snap) {
+    if (Array.isArray(snap?.catalog)) return snap.catalog;
+    if (Array.isArray(snap?.games)) return snap.games;
+    return [];
+  }
+
+  function getGameDetail(snap, gameId) {
+    const gamesObj = snap?.games && !Array.isArray(snap.games) ? snap.games : {};
+    if (gamesObj[gameId] && typeof gamesObj[gameId] === "object") return gamesObj[gameId];
+    if (gameId === "surprise_box" && snap?.surprise_box && typeof snap.surprise_box === "object") {
+      return snap.surprise_box;
+    }
+    return {};
+  }
+
+  function getRecentConversations(snap) {
+    if (Array.isArray(snap?.recent_conversations)) return snap.recent_conversations;
+    if (Array.isArray(snap?.conversations)) return snap.conversations;
+    return [];
+  }
+
+  function getPrivateConversations(snap) {
+    if (Array.isArray(snap?.private_conversations)) return snap.private_conversations;
+    return getRecentConversations(snap).filter((c) => c && c.scope === "private");
+  }
+
+  function formatCgTime(epochSeconds) {
+    const ts = Number(epochSeconds);
+    if (!Number.isFinite(ts) || ts <= 0) return "";
+    const d = new Date(ts * 1000);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
 
   function makeChip(text, extraClass) {
     const span = document.createElement("span");
@@ -4428,34 +4472,617 @@
     return span;
   }
 
-  function renderChatGamesSnapshot(data) {
-    chatGamesSnapshot = data || {};
-    const games = Array.isArray(chatGamesSnapshot.games) ? chatGamesSnapshot.games : [];
-    const box = chatGamesSnapshot.surprise_box || {};
-    const cfg = box.config || {};
-    const stats = box.stats || {};
-    const pools = Array.isArray(box.pools) ? box.pools : [];
-    const batches = Array.isArray(box.active_batches) ? box.active_batches : [];
-    const convs = Array.isArray(chatGamesSnapshot.conversations) ? chatGamesSnapshot.conversations : [];
+  function makeCgPill(text, variant = "") {
+    const span = document.createElement("span");
+    span.className = variant ? `cg-pill is-${variant}` : "cg-pill";
+    span.textContent = text;
+    return span;
+  }
 
-    const enabledGames = games.filter((g) => g.enabled).length;
+  function makeCgField(labelText, controlEl, hintText = "") {
+    const label = document.createElement("label");
+    label.className = "dialog-field";
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    label.append(span, controlEl);
+    if (hintText) {
+      const hint = document.createElement("small");
+      hint.className = "field-hint";
+      hint.textContent = hintText;
+      label.appendChild(hint);
+    }
+    return label;
+  }
+
+  function makeCgToggle(labelText, checked = true) {
+    const label = document.createElement("label");
+    label.className = "cg-toggle-item";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = Boolean(checked);
+    const span = document.createElement("span");
+    span.textContent = labelText;
+    label.append(input, span);
+    return { label, input };
+  }
+
+  function makeCgButton(text, iconName, className, onClick) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = className;
+    if (iconName) {
+      btn.appendChild(createLucideIcon(iconName));
+    }
+    if (text) {
+      btn.appendChild(createText("span", text));
+    }
+    if (typeof onClick === "function") {
+      btn.addEventListener("click", onClick);
+    }
+    return btn;
+  }
+
+  function normalizeTargetTokens(raw) {
+    if (!raw) return [];
+    const list = Array.isArray(raw) ? raw : String(raw).split(/[,，;；\r\n]+/);
+    const out = [];
+    const seen = new Set();
+    list.forEach((item) => {
+      const clean = String(item || "").trim();
+      if (!clean || seen.has(clean)) return;
+      seen.add(clean);
+      out.push(clean);
+    });
+    return out;
+  }
+
+  function privateConvMatchKeys(conv) {
+    const keys = new Set();
+    const rawVals = [conv?.conversation_key, conv?.session_id, conv?.sender_id];
+    const sid = String(conv?.session_id || "").trim();
+    if (sid.includes(":")) {
+      rawVals.push(sid.split(":").pop());
+    }
+    rawVals.forEach((val) => {
+      const clean = String(val || "").trim();
+      if (!clean) return;
+      keys.add(clean);
+      if (clean.startsWith("session:")) {
+        const stripped = clean.slice("session:".length).trim();
+        if (stripped) keys.add(stripped);
+      }
+    });
+    return keys;
+  }
+
+  function resolvePrivateTargetLabel(target, privateConvs) {
+    const clean = String(target || "").trim();
+    if (!clean) return "";
+    const stripped = clean.startsWith("session:") ? clean.slice("session:".length).trim() : clean;
+    for (const conv of privateConvs) {
+      const keys = privateConvMatchKeys(conv);
+      if (keys.has(clean) || (stripped && keys.has(stripped))) {
+        return conv.label || `私聊 · ${conv.sender_name || conv.sender_id || conv.session_id}`;
+      }
+    }
+    return clean;
+  }
+
+  function makeScopeBadge(privateTargets, privateConvs, entryScopedCount = 0) {
+    const targets = normalizeTargetTokens(privateTargets);
+    const badge = document.createElement("span");
+    if (targets.length > 0) {
+      badge.className = "cg-scope-badge is-private";
+      badge.append(createLucideIcon("lock"), createText("span", `仅指定私聊 (${targets.length})`));
+      const labels = targets.map((t) => resolvePrivateTargetLabel(t, privateConvs));
+      badge.title = `仅在以下私聊生效：${labels.join("、")}`;
+    } else if (entryScopedCount > 0) {
+      badge.className = "cg-scope-badge is-mixed";
+      badge.append(createLucideIcon("globe"), createText("span", `全局生效 · 含 ${entryScopedCount} 条私聊专属`));
+      badge.title = `盒池全局可见，其中 ${entryScopedCount} 条内容仅在指定私聊生效`;
+    } else {
+      badge.className = "cg-scope-badge is-global";
+      badge.append(createLucideIcon("globe"), createText("span", "全局生效"));
+      badge.title = "在所有已开放的群聊与私聊中均可生效";
+    }
+    return badge;
+  }
+
+  function createPrivateScopePicker(initialTargets = [], privateConvs = []) {
+    const existing = normalizeTargetTokens(initialTargets);
+    let mode = existing.length > 0 ? "private" : "global";
+
+    const wrap = document.createElement("fieldset");
+    wrap.className = "cg-scope-picker";
+
+    const head = document.createElement("div");
+    head.className = "cg-scope-picker-head";
+    const title = document.createElement("span");
+    title.className = "cg-scope-picker-title";
+    title.textContent = "生效范围（全局 / 仅指定私聊）";
+    const statusHint = document.createElement("span");
+    statusHint.className = "field-hint";
+    head.append(title, statusHint);
+
+    const modesRow = document.createElement("div");
+    modesRow.className = "cg-scope-modes";
+    const globalBtn = makeCgButton("全局生效（所有已开放会话）", "globe", "cg-scope-mode-btn", null);
+    const privateBtn = makeCgButton("仅对指定私聊生效", "lock", "cg-scope-mode-btn", null);
+    modesRow.append(globalBtn, privateBtn);
+
+    const privateBody = document.createElement("div");
+    privateBody.className = "cg-scope-private-body";
+
+    const matchedTargets = new Set();
+    const checkboxes = [];
+
+    if (privateConvs.length > 0) {
+      const chipsLabel = document.createElement("span");
+      chipsLabel.className = "cg-sub-label";
+      chipsLabel.textContent = "勾选已知私聊会话（绝不泄露到群聊或其他私聊）";
+      const chipsWrap = document.createElement("div");
+      chipsWrap.className = "cg-private-chips";
+
+      privateConvs.forEach((conv) => {
+        const value = conv.conversation_key || conv.session_id || conv.sender_id || "";
+        if (!value) return;
+        const matchKeys = privateConvMatchKeys(conv);
+        let isInitiallyChecked = false;
+        existing.forEach((t) => {
+          const stripped = t.startsWith("session:") ? t.slice("session:".length).trim() : t;
+          if (matchKeys.has(t) || (stripped && matchKeys.has(stripped))) {
+            isInitiallyChecked = true;
+            matchedTargets.add(t);
+          }
+        });
+
+        const chip = document.createElement("label");
+        chip.className = isInitiallyChecked ? "cg-private-chip is-selected" : "cg-private-chip";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.value = value;
+        cb.checked = isInitiallyChecked;
+        cb.addEventListener("change", () => {
+          chip.classList.toggle("is-selected", cb.checked);
+        });
+        const labelText = conv.label || `私聊 · ${conv.sender_name || conv.sender_id || conv.session_id}`;
+        chip.append(cb, createText("span", labelText));
+        chipsWrap.appendChild(chip);
+        checkboxes.push(cb);
+      });
+      privateBody.append(chipsLabel, chipsWrap);
+    } else {
+      const note = document.createElement("span");
+      note.className = "field-hint";
+      note.textContent = "暂未记录近期私聊会话；可直接在下方输入私聊会话 ID 或用户 ID，私聊触发一次后也会自动出现在这里。";
+      privateBody.appendChild(note);
+    }
+
+    const unmatched = existing.filter((t) => !matchedTargets.has(t));
+    const manualInput = document.createElement("textarea");
+    manualInput.className = "cg-textarea cg-mono";
+    manualInput.rows = 2;
+    manualInput.placeholder = "例如：10001, aiocqhttp:FriendMessage:10001（逗号或换行分隔）";
+    manualInput.value = unmatched.join("\n");
+    privateBody.appendChild(
+      makeCgField(
+        "补充私聊会话 ID 或用户 ID（逗号/换行分隔，可选）",
+        manualInput,
+        "支持填完整会话 ID（unified_msg_origin）或纯 QQ / 用户 ID；仅匹配对应私聊，绝不出现在群聊中。",
+      ),
+    );
+
+    const syncMode = () => {
+      const isPrivate = mode === "private";
+      globalBtn.classList.toggle("is-active", !isPrivate);
+      privateBtn.classList.toggle("is-active", isPrivate);
+      globalBtn.setAttribute("aria-pressed", String(!isPrivate));
+      privateBtn.setAttribute("aria-pressed", String(isPrivate));
+      privateBody.hidden = !isPrivate;
+      statusHint.textContent = isPrivate ? "严格私聊隔离" : "群聊与私聊均可见";
+    };
+
+    globalBtn.addEventListener("click", () => {
+      mode = "global";
+      syncMode();
+    });
+    privateBtn.addEventListener("click", () => {
+      mode = "private";
+      syncMode();
+    });
+    syncMode();
+
+    wrap.append(head, modesRow, privateBody);
+
+    return {
+      element: wrap,
+      readTargets() {
+        if (mode !== "private") {
+          return { ok: true, targets: [] };
+        }
+        const selected = checkboxes.filter((cb) => cb.checked).map((cb) => cb.value);
+        const manual = normalizeTargetTokens(manualInput.value);
+        const merged = normalizeTargetTokens([...selected, ...manual]);
+        if (merged.length === 0) {
+          return {
+            ok: false,
+            error: "已选择「仅对指定私聊生效」，请至少勾选 1 个私聊会话或在下方填入私聊 ID / 用户 ID",
+          };
+        }
+        return { ok: true, targets: merged };
+      },
+    };
+  }
+
+  function createConversationPicker(pickerKey, recentConvs = []) {
+    const wrap = document.createElement("div");
+    wrap.className = "cg-conv-picker";
+
+    const convSelect = document.createElement("select");
+    recentConvs.forEach((c) => {
+      const opt = document.createElement("option");
+      opt.value = c.conversation_key || "";
+      opt.textContent = c.label || c.session_id || c.conversation_key;
+      convSelect.appendChild(opt);
+    });
+    const manualOpt = document.createElement("option");
+    manualOpt.value = "__manual__";
+    manualOpt.textContent = "手动输入目标会话 ID / 群号…";
+    convSelect.appendChild(manualOpt);
+
+    const remembered = cgConvPickerMemory[pickerKey];
+    if (remembered && [...convSelect.options].some((o) => o.value === remembered)) {
+      convSelect.value = remembered;
+    } else {
+      convSelect.value = recentConvs.length > 0 ? convSelect.options[0].value : "__manual__";
+    }
+
+    const manualGrid = document.createElement("div");
+    manualGrid.className = "cg-manual-fields";
+    manualGrid.hidden = convSelect.value !== "__manual__";
+
+    const scopeSelect = document.createElement("select");
+    [
+      ["private", "私聊"],
+      ["group", "群聊"],
+    ].forEach(([val, txt]) => {
+      const o = document.createElement("option");
+      o.value = val;
+      o.textContent = txt;
+      scopeSelect.appendChild(o);
+    });
+
+    const sessionInput = document.createElement("input");
+    sessionInput.type = "text";
+    sessionInput.placeholder = "如 aiocqhttp:FriendMessage:123456";
+
+    const platformInput = document.createElement("input");
+    platformInput.type = "text";
+    platformInput.placeholder = "如 aiocqhttp";
+
+    const groupInput = document.createElement("input");
+    groupInput.type = "text";
+    groupInput.placeholder = "如 20001";
+
+    manualGrid.append(
+      makeCgField("会话类型", scopeSelect),
+      makeCgField("会话 ID（unified_msg_origin）", sessionInput),
+      makeCgField("平台 ID（群聊建议填写）", platformInput),
+      makeCgField("群号（群聊填写）", groupInput),
+    );
+
+    convSelect.addEventListener("change", () => {
+      cgConvPickerMemory[pickerKey] = convSelect.value;
+      manualGrid.hidden = convSelect.value !== "__manual__";
+    });
+
+    wrap.append(makeCgField("目标会话", convSelect), manualGrid);
+
+    return {
+      element: wrap,
+      readTarget() {
+        if (convSelect.value !== "__manual__") {
+          const found = recentConvs.find((c) => c.conversation_key === convSelect.value);
+          if (found) {
+            return {
+              conversation_key: found.conversation_key || "",
+              session_id: found.session_id || "",
+              platform: found.platform || "",
+              group_id: found.group_id || "",
+              scope: found.scope || "private",
+            };
+          }
+        }
+        return {
+          scope: scopeSelect.value || "private",
+          session_id: sessionInput.value.trim(),
+          platform: platformInput.value.trim(),
+          group_id: groupInput.value.trim(),
+        };
+      },
+    };
+  }
+
+  function summarizeChatGameStats(game, detail) {
+    const gid = game?.game_id || "";
+    const st = detail?.stats || game?.stats || {};
+    if (gid === "surprise_box") {
+      return `拆盒 ${st.total_opened || 0} · 活跃暗箱 ${st.active_batches || 0} · 自定义池 ${st.custom_pools || 0}`;
+    }
+    if (gid === "taboo_trap") {
+      return `局数 ${st.total_rounds || 0} · 引爆 ${st.total_detonations || 0} · 进行中 ${st.active_rounds || 0}`;
+    }
+    if (gid === "coupon_pouch") {
+      return `抽券 ${st.total_draws || 0} · 兑现 ${st.total_redeemed || 0} · 未兑 ${st.unredeemed_items || 0}`;
+    }
+    if (gid === "daily_fortune") {
+      return `求签 ${st.total_draws || 0} · 合签 ${st.total_duo_draws || 0} · 打卡 ${st.total_quests_completed || 0}`;
+    }
+    if (gid === "telepathy_sync") {
+      return `开牌 ${st.total_revealed || 0} · 命中 ${st.total_matched || 0} · 进行中 ${st.active_rounds || 0}`;
+    }
+    if (gid === "fate_dice") {
+      return `投骰 ${st.total_rolls || 0} · 剧情卡 ${st.events_drawn || 0} · 大成功 ${st.crit_successes || 0}`;
+    }
+    if (gid === "secret_capsule") {
+      return `已封存 ${st.active_sealed || 0} · 累计解锁 ${st.total_unlocked || 0}`;
+    }
+    return game?.tagline || "";
+  }
+
+  function renderChatGamesSnapshot(rawData) {
+    const data = unwrapChatGamesSnapshot(rawData);
+    if (!data) return;
+    chatGamesSnapshot = data;
+
+    const catalog = getCatalogList(data);
+    const recentConvs = getRecentConversations(data);
+    const privateConvs = getPrivateConversations(data);
+
+    if (catalog.length > 0 && !catalog.some((g) => g.game_id === activeChatGameId)) {
+      activeChatGameId = catalog[0].game_id;
+    }
+
+    const totalGames = Number.isFinite(Number(data.total_count)) ? Number(data.total_count) : catalog.length;
+    const enabledGames = Number.isFinite(Number(data.enabled_count))
+      ? Number(data.enabled_count)
+      : catalog.filter((g) => g.enabled).length;
+
+    const box = getGameDetail(data, "surprise_box");
+    const taboo = getGameDetail(data, "taboo_trap");
+    const coupon = getGameDetail(data, "coupon_pouch");
+    const fortune = getGameDetail(data, "daily_fortune");
+    const telepathy = getGameDetail(data, "telepathy_sync");
+    const fate = getGameDetail(data, "fate_dice");
+    const capsule = getGameDetail(data, "secret_capsule");
+
+    const boxSt = box.stats || {};
+    const tabooSt = taboo.stats || {};
+    const couponSt = coupon.stats || {};
+    const fortuneSt = fortune.stats || {};
+    const telepathySt = telepathy.stats || {};
+    const fateSt = fate.stats || {};
+    const capsuleSt = capsule.stats || {};
+
+    const totalInteractions =
+      (boxSt.total_opened || 0)
+      + (tabooSt.total_rounds || 0)
+      + (couponSt.total_draws || 0)
+      + (fortuneSt.total_draws || 0)
+      + (telepathySt.total_rounds || 0)
+      + (fateSt.total_rolls || 0)
+      + (capsuleSt.total_sealed || 0);
+
+    const activeTotal =
+      (boxSt.active_batches || 0)
+      + (tabooSt.active_rounds || 0)
+      + (telepathySt.active_rounds || 0)
+      + (capsuleSt.active_sealed || 0);
+
+    const customTotal =
+      (boxSt.custom_pools || 0)
+      + (tabooSt.custom_words || 0)
+      + (tabooSt.custom_penalties || 0)
+      + (couponSt.custom_coupons || 0)
+      + (fortuneSt.custom_slips || 0)
+      + (telepathySt.custom_prompts || 0)
+      + (fateSt.custom_events || 0);
+
     const tabCg = document.getElementById("tabChatGamesCount");
-    if (tabCg) tabCg.textContent = `${enabledGames}/${games.length}`;
+    if (tabCg) tabCg.textContent = `${enabledGames}/${totalGames}`;
     const pill = document.getElementById("cgSummaryPill");
-    if (pill) pill.textContent = `${games.length} 个已注册玩法 · ${stats.enabled_pools || 0} 个可用盒池`;
+    if (pill) pill.textContent = `${totalGames} 个已注册玩法 · ${enabledGames} 个启用 · ${privateConvs.length} 个近期私聊`;
 
     const setText = (id, value) => {
       const el = document.getElementById(id);
       if (el) el.textContent = String(value);
     };
-    setText("cgRegisteredCount", games.length);
+    setText("cgRegisteredCount", totalGames);
     setText("cgEnabledGamesSub", `${enabledGames} 个启用`);
-    setText("cgOpenedCount", stats.total_opened || 0);
-    setText("cgSecretSub", `隐藏彩蛋 ${stats.secret_opened || 0} · 摆盒 ${stats.total_prepared || 0}`);
-    setText("cgBotPickedCount", stats.bot_picked || 0);
-    setText("cgUserSealedSub", `用户私密封箱 ${stats.user_sealed || 0} · 活跃暗箱 ${stats.active_batches || 0}`);
-    setText("cgPoolCount", stats.total_pools || pools.length);
-    setText("cgPoolSplitSub", `内置 ${stats.builtin_pools || 0} · 自定义 ${stats.custom_pools || 0}`);
+    setText("cgOpenedCount", totalInteractions);
+    setText(
+      "cgSecretSub",
+      `盲盒 ${boxSt.total_opened || 0} · 抽券 ${couponSt.total_draws || 0} · 奇遇签 ${fortuneSt.total_draws || 0} · 投骰 ${fateSt.total_rolls || 0}`,
+    );
+    setText("cgBotPickedCount", activeTotal);
+    setText(
+      "cgUserSealedSub",
+      `盲盒暗箱 ${boxSt.active_batches || 0} · 禁词 ${tabooSt.active_rounds || 0} · 盲答 ${telepathySt.active_rounds || 0} · 胶囊 ${capsuleSt.active_sealed || 0}`,
+    );
+    setText("cgPoolCount", customTotal);
+    setText(
+      "cgPoolSplitSub",
+      `盒池 ${boxSt.custom_pools || 0} · 禁词/惩罚 ${(tabooSt.custom_words || 0) + (tabooSt.custom_penalties || 0)} · 券/签/题/剧情 ${(couponSt.custom_coupons || 0) + (fortuneSt.custom_slips || 0) + (telepathySt.custom_prompts || 0) + (fateSt.custom_events || 0)}`,
+    );
+
+    // 1. 7-Game Interactive Catalog Grid
+    const catalogGrid = document.getElementById("cgCatalogGrid");
+    if (catalogGrid) {
+      const nodes = catalog.map((g) => {
+        const detail = getGameDetail(data, g.game_id);
+        const isSelected = g.game_id === activeChatGameId;
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = [
+          "cg-game-card",
+          isSelected ? "is-active" : "",
+          g.enabled ? "" : "is-disabled",
+        ].filter(Boolean).join(" ");
+        card.dataset.cgGame = g.game_id;
+        card.setAttribute("role", "tab");
+        card.setAttribute("aria-selected", String(isSelected));
+        card.setAttribute("aria-pressed", String(isSelected));
+
+        const top = document.createElement("div");
+        top.className = "cg-game-card-top";
+        const titleWrap = document.createElement("div");
+        titleWrap.className = "cg-game-title-wrap";
+        const iconWrap = document.createElement("span");
+        iconWrap.className = isSelected ? "engine-icon icon-gold" : "engine-icon icon-jade";
+        iconWrap.setAttribute("aria-hidden", "true");
+        iconWrap.appendChild(createLucideIcon(g.icon || "gift"));
+
+        const copy = document.createElement("div");
+        copy.className = "cg-game-title-copy";
+        const strong = document.createElement("strong");
+        strong.textContent = g.name || g.game_id;
+        const tag = document.createElement("span");
+        tag.className = "cg-game-tagline";
+        tag.textContent = g.tagline || "";
+        copy.append(strong, tag);
+        titleWrap.append(iconWrap, copy);
+
+        const badge = document.createElement("span");
+        badge.className = g.enabled ? "service-badge online" : "service-badge";
+        badge.textContent = g.enabled ? "已启用" : "已关闭";
+        top.append(titleWrap, badge);
+
+        const statsLine = document.createElement("div");
+        statsLine.className = "cg-game-stats-line";
+        statsLine.textContent = summarizeChatGameStats(g, detail);
+
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        const cmds = Array.isArray(g.commands) ? g.commands.slice(0, 2) : [];
+        cmds.forEach((cmd) => chips.appendChild(makeChip(cmd)));
+        if (isSelected) {
+          chips.appendChild(makeCgPill("当前工作台", "gold"));
+        }
+
+        card.append(top, statsLine, chips);
+        card.addEventListener("click", () => {
+          if (activeChatGameId === g.game_id) return;
+          activeChatGameId = g.game_id;
+          renderChatGamesSnapshot(chatGamesSnapshot);
+        });
+        return card;
+      });
+      catalogGrid.replaceChildren(...nodes);
+    }
+
+    // 2. Render active game workbench
+    renderActiveChatGameWorkbench(data, catalog, recentConvs, privateConvs);
+    icons();
+  }
+
+  function renderActiveChatGameWorkbench(data, catalog, recentConvs, privateConvs) {
+    const activeMeta = catalog.find((g) => g.game_id === activeChatGameId);
+    const hintEl = document.getElementById("cgActiveGameHint");
+    if (hintEl && activeMeta) {
+      hintEl.textContent = `当前：${activeMeta.name || activeChatGameId}`;
+    }
+
+    const boxWrap = document.getElementById("cgWorkbenchSurpriseBox");
+    const dynWrap = document.getElementById("cgDynamicWorkbench");
+    const importBtn = document.getElementById("cgImportPoolsBtn");
+    const exportBtn = document.getElementById("cgExportPoolsBtn");
+
+    const isBox = activeChatGameId === "surprise_box";
+    if (boxWrap) boxWrap.hidden = !isBox;
+    if (dynWrap) dynWrap.hidden = isBox;
+    if (importBtn) importBtn.hidden = !isBox;
+    if (exportBtn) exportBtn.hidden = !isBox;
+
+    if (isBox) {
+      renderSurpriseBoxWorkbench(getGameDetail(data, "surprise_box"), recentConvs, privateConvs);
+      return;
+    }
+
+    if (!dynWrap) return;
+    const detail = getGameDetail(data, activeChatGameId);
+    if (activeChatGameId === "taboo_trap") {
+      renderTabooWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "coupon_pouch") {
+      renderCouponWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "daily_fortune") {
+      renderFortuneWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "telepathy_sync") {
+      renderTelepathyWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "fate_dice") {
+      renderFateWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "secret_capsule") {
+      renderCapsuleWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else {
+      const empty = document.createElement("p");
+      empty.className = "cg-empty-note";
+      empty.textContent = "该玩法暂无专属配置面板。";
+      dynWrap.replaceChildren(empty);
+    }
+  }
+
+  function buildGameConfigCard(gameId, gameName, config, extraOptions = []) {
+    const cfg = config || {};
+    const card = document.createElement("section");
+    card.className = "panel-card cg-section-card";
+    card.setAttribute("aria-label", `${gameName}基础配置`);
+
+    const head = document.createElement("div");
+    head.className = "cg-card-head";
+    const titleBox = document.createElement("div");
+    titleBox.append(
+      createText("span", `${gameName} · 即时热生效`, "eyebrow"),
+      createText("h3", "基础规则与触发开关"),
+    );
+
+    const enabledToggle = makeCgToggle(`启用「${gameName}」`, cfg.enabled !== false);
+    const groupToggle = makeCgToggle("允许在群聊触发（兼容 unique_session）", cfg.allow_group !== false);
+    const privateToggle = makeCgToggle("允许在私聊触发", cfg.allow_private !== false);
+
+    const extraToggles = {};
+    const togglesWrap = document.createElement("div");
+    togglesWrap.className = "cg-config-toggles";
+    togglesWrap.append(enabledToggle.label, groupToggle.label, privateToggle.label);
+
+    extraOptions.forEach((opt) => {
+      const t = makeCgToggle(opt.label, Boolean(opt.checked));
+      extraToggles[opt.key] = t.input;
+      togglesWrap.appendChild(t.label);
+    });
+
+    const saveBtn = makeCgButton(`保存${gameName}配置`, "save", "primary-button btn-shimmer", async () => {
+      const flatPayload = {
+        [`${gameId}_enabled`]: Boolean(enabledToggle.input.checked),
+        [`${gameId}_allow_group`]: Boolean(groupToggle.input.checked),
+        [`${gameId}_allow_private`]: Boolean(privateToggle.input.checked),
+      };
+      Object.entries(extraToggles).forEach(([k, inputEl]) => {
+        flatPayload[k] = Boolean(inputEl.checked);
+      });
+      await saveChatGameConfigPayload(flatPayload, saveBtn, `${gameName}配置已保存并热生效`);
+    });
+
+    head.append(titleBox, saveBtn);
+    card.append(head, togglesWrap);
+    return card;
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 1: SURPRISE BOX (双向惊喜盲盒)
+  // -------------------------------------------------------------------------
+  function renderSurpriseBoxWorkbench(box, recentConvs, privateConvs) {
+    const cfg = box.config || {};
+    const pools = Array.isArray(box.pools) ? box.pools : [];
+    const batches = Array.isArray(box.active_batches) ? box.active_batches : [];
 
     const setChecked = (id, val) => {
       const el = document.getElementById(id);
@@ -4474,60 +5101,12 @@
       secretEl.value = String(cfg.secret_rate);
     }
 
-    // 1. Extensible catalog grid
-    const catalogGrid = document.getElementById("cgCatalogGrid");
-    if (catalogGrid) {
-      const nodes = games.map((g) => {
-        const card = document.createElement("article");
-        card.className = "cg-game-card";
-        const top = document.createElement("div");
-        top.className = "cg-game-card-top";
-        const titleWrap = document.createElement("div");
-        titleWrap.className = "cg-game-title-wrap";
-        const iconWrap = document.createElement("span");
-        iconWrap.className = "engine-icon icon-jade";
-        iconWrap.setAttribute("aria-hidden", "true");
-        const ic = document.createElement("i");
-        ic.setAttribute("data-lucide", g.icon || "gift");
-        iconWrap.appendChild(ic);
-        const copy = document.createElement("div");
-        const strong = document.createElement("strong");
-        strong.textContent = g.name || g.game_id;
-        const tag = document.createElement("span");
-        tag.className = "cg-game-tagline";
-        tag.textContent = g.tagline || "";
-        copy.append(strong, tag);
-        titleWrap.append(iconWrap, copy);
-
-        const badge = document.createElement("span");
-        badge.className = g.enabled ? "service-badge running" : "service-badge stopped";
-        badge.textContent = g.enabled ? "已启用" : "已关闭";
-        top.append(titleWrap, badge);
-
-        const desc = document.createElement("p");
-        desc.className = "cg-game-desc";
-        desc.textContent = g.description || "";
-
-        const chips = document.createElement("div");
-        chips.className = "cg-chip-row";
-        if (g.supports_two_way) chips.appendChild(makeChip("双向盲选"));
-        if (g.tool_name) chips.appendChild(makeChip(`工具 · ${g.tool_name}`));
-        (Array.isArray(g.commands) ? g.commands : []).forEach((cmd) => {
-          chips.appendChild(makeChip(cmd));
-        });
-
-        card.append(top, desc, chips);
-        return card;
-      });
-      catalogGrid.replaceChildren(...nodes);
-    }
-
-    // 2. Conversation selector for private sealing
+    // Conversation selector for private sealing
     const convSelect = document.getElementById("cgSealConvSelect");
     if (convSelect) {
       const prevVal = convSelect.value;
       const opts = [];
-      convs.forEach((c) => {
+      recentConvs.forEach((c) => {
         const opt = document.createElement("option");
         opt.value = c.conversation_key || "";
         opt.textContent = c.label || c.session_id || c.conversation_key;
@@ -4541,13 +5120,12 @@
       if (prevVal && [...convSelect.options].some((o) => o.value === prevVal)) {
         convSelect.value = prevVal;
       } else {
-        convSelect.value = convs.length > 0 ? convSelect.options[0].value : "__manual__";
+        convSelect.value = recentConvs.length > 0 ? convSelect.options[0].value : "__manual__";
       }
       const manualWrap = document.getElementById("cgSealManualFields");
       if (manualWrap) manualWrap.hidden = convSelect.value !== "__manual__";
     }
 
-    // Ensure initial 3 seal rows exist
     const sealRowsEl = document.getElementById("cgSealRows");
     if (sealRowsEl && sealRowsEl.children.length === 0) {
       addSealRow("星轨蓝方盒", "");
@@ -4555,7 +5133,7 @@
       addSealRow("神秘小铁罐", "");
     }
 
-    // 3. Active sealed batches list
+    // Active sealed batches list
     const batchesList = document.getElementById("cgActiveBatchesList");
     if (batchesList) {
       if (!batches.length) {
@@ -4572,12 +5150,8 @@
           const title = document.createElement("span");
           title.className = "cg-batch-title";
           title.textContent = `${b.theme_label || "盲盒"} · 剩 ${b.unopened_count}/${b.count} 未拆`;
-          const clearBtn = document.createElement("button");
-          clearBtn.type = "button";
-          clearBtn.className = "secondary-button compact danger-ghost";
-          clearBtn.textContent = "清空";
-          clearBtn.addEventListener("click", () => {
-            runChatGameAction("clear_batch", { conversation_key: b.conversation_key });
+          const clearBtn = makeCgButton("清空", "", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("surprise_box", "clear_batch", { conversation_key: b.conversation_key });
           });
           head.append(title, clearBtn);
 
@@ -4600,7 +5174,7 @@
       }
     }
 
-    // 4. Pools grid
+    // Pools grid
     const poolsGrid = document.getElementById("cgPoolsGrid");
     if (poolsGrid) {
       const nodes = pools.map((p) => {
@@ -4610,13 +5184,10 @@
         const head = document.createElement("div");
         head.className = "cg-pool-head";
         const left = document.createElement("div");
-        const name = document.createElement("div");
-        name.className = "cg-pool-name";
-        name.textContent = p.name || p.pool_id;
-        const pid = document.createElement("div");
-        pid.className = "cg-pool-id";
-        pid.textContent = p.pool_id;
-        left.append(name, pid);
+        left.append(
+          createText("div", p.name || p.pool_id, "cg-pool-name"),
+          createText("div", p.pool_id, "cg-pool-id"),
+        );
 
         const tag = document.createElement("span");
         tag.className = p.builtin ? "service-meta-pill" : "game-model-tag";
@@ -4642,46 +5213,1771 @@
         if (secretCount > 0) metaChips.appendChild(makeChip(`${secretCount} 条彩蛋`));
         if (!p.enabled) metaChips.appendChild(makeChip("已停用"));
 
+        const entryScopedCount = !p.builtin && p.mode === "simple" && Array.isArray(p.entries)
+          ? p.entries.filter((e) => normalizeTargetTokens(e?.private_targets).length > 0).length
+          : 0;
+
         const actions = document.createElement("div");
         actions.className = "cg-pool-actions";
-        if (p.builtin) {
-          const toggleBtn = document.createElement("button");
-          toggleBtn.type = "button";
-          toggleBtn.className = "secondary-button compact";
-          toggleBtn.textContent = p.enabled ? "停用" : "启用";
-          toggleBtn.addEventListener("click", () => {
-            runChatGameAction("toggle_builtin_pool", {
-              pool_id: p.pool_id,
-              enabled: !p.enabled,
-            });
-          });
-          actions.appendChild(toggleBtn);
+        if (!p.builtin) {
+          actions.appendChild(makeScopeBadge(p.private_targets, privateConvs, entryScopedCount));
         } else {
-          const editBtn = document.createElement("button");
-          editBtn.type = "button";
-          editBtn.className = "secondary-button compact";
-          editBtn.textContent = "编辑";
-          editBtn.addEventListener("click", () => openBoxPoolDialog(p));
-
-          const delBtn = document.createElement("button");
-          delBtn.type = "button";
-          delBtn.className = "secondary-button compact danger-ghost";
-          delBtn.textContent = "删除";
-          delBtn.addEventListener("click", () => {
-            runChatGameAction("delete_pool", { pool_id: p.pool_id });
-          });
-          actions.append(editBtn, delBtn);
+          actions.appendChild(makeScopeBadge([], privateConvs, 0));
         }
 
+        const btnGroup = document.createElement("div");
+        btnGroup.className = "cg-pool-action-btns";
+        if (p.builtin) {
+          btnGroup.appendChild(
+            makeCgButton(p.enabled ? "停用" : "启用", "", "secondary-button compact", () => {
+              runChatGameAction("surprise_box", "toggle_builtin_pool", {
+                pool_id: p.pool_id,
+                enabled: !p.enabled,
+              });
+            }),
+          );
+        } else {
+          btnGroup.append(
+            makeCgButton("编辑", "pencil", "secondary-button compact", () => openBoxPoolDialog(p)),
+            makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+              runChatGameAction("surprise_box", "delete_pool", { pool_id: p.pool_id });
+            }),
+          );
+        }
+        actions.appendChild(btnGroup);
         card.append(head, desc, metaChips, actions);
         return card;
       });
       poolsGrid.replaceChildren(...nodes);
     }
-
-    if (window.lucide?.createIcons) window.lucide.createIcons();
   }
 
+  // -------------------------------------------------------------------------
+  // WORKBENCH 2: TABOO TRAP (禁词地雷)
+  // -------------------------------------------------------------------------
+  function renderTabooWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "禁词地雷";
+    const configCard = buildGameConfigCard("taboo_trap", gameName, detail.config);
+
+    // Action + Active Rounds Card
+    const actionCard = document.createElement("section");
+    actionCard.className = "panel-card cg-section-card";
+    const actionHead = document.createElement("div");
+    actionHead.className = "cg-card-head";
+    const actionTitle = document.createElement("div");
+    actionTitle.append(
+      createText("span", "反向埋雷 · 全程暗箱不经过聊天记录", "eyebrow"),
+      createText("h3", "私密给 Bot 埋禁词"),
+    );
+    actionHead.appendChild(actionTitle);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+
+    const formWrap = document.createElement("div");
+    formWrap.className = "cg-action-form";
+    const convPicker = createConversationPicker("taboo_seal", recentConvs);
+
+    const botWordInput = document.createElement("input");
+    botWordInput.type = "text";
+    botWordInput.maxLength = 20;
+    botWordInput.placeholder = "例如：好的 / 当然 / 哈哈（1-20字）";
+
+    const userWordInput = document.createElement("input");
+    userWordInput.type = "text";
+    userWordInput.maxLength = 20;
+    userWordInput.placeholder = "留空则在双向模式下自动随机抽词";
+
+    const trapWordsRow = document.createElement("div");
+    trapWordsRow.className = "cg-form-grid";
+    trapWordsRow.append(
+      makeCgField("Bot 的秘密禁词（Bot 看不到）", botWordInput),
+      makeCgField("用户禁词（可选）", userWordInput),
+    );
+
+    const mutualToggle = makeCgToggle("双向埋雷（同时给用户也暗箱配一颗禁词地雷）", false);
+
+    const penaltyInput = document.createElement("input");
+    penaltyInput.type = "text";
+    penaltyInput.maxLength = 180;
+    penaltyInput.placeholder = "留空则踩雷时自动抽取惩罚/彩蛋卡";
+
+    const submitRow = document.createElement("div");
+    submitRow.className = "cg-seal-submit-row";
+    const hint = createText(
+      "span",
+      "埋好后直接回聊天和 Bot 自然闲聊、不动声色套话，只要 Bot 回复中说出该词就会立刻自动引爆！",
+      "field-hint",
+    );
+    const submitBtn = makeCgButton("暗箱埋雷", "bomb", "primary-button btn-shimmer", async () => {
+      const botWord = botWordInput.value.trim();
+      if (!botWord) {
+        showToast("请填写要给 Bot 埋下的禁词", "error");
+        botWordInput.focus();
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        const res = await runChatGameAction("taboo_trap", "seal_bot_trap", {
+          ...convPicker.readTarget(),
+          bot_word: botWord,
+          user_word: userWordInput.value.trim(),
+          mutual: Boolean(mutualToggle.input.checked),
+          penalty: penaltyInput.value.trim(),
+        });
+        if (res) {
+          botWordInput.value = "";
+          userWordInput.value = "";
+          penaltyInput.value = "";
+        }
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+    submitRow.append(hint, submitBtn);
+
+    formWrap.append(
+      convPicker.element,
+      trapWordsRow,
+      mutualToggle.label,
+      makeCgField("自定义踩雷惩罚 / 彩蛋卡（可选）", penaltyInput),
+      submitRow,
+    );
+
+    // Active rounds list
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const listHead = document.createElement("div");
+    listHead.className = "cg-seal-rows-head";
+    listHead.appendChild(createText("span", "当前活跃 / 近期禁词回合（管理台全视野）", "cg-sub-label"));
+    const listWrap = document.createElement("div");
+    listWrap.className = "cg-log-list";
+
+    const rounds = Array.isArray(detail.active_rounds) ? detail.active_rounds : [];
+    const modeMap = {
+      mutual: "双向地雷",
+      user_sets_bot: "用户暗箱埋雷",
+      bot_only: "仅 Bot 禁词",
+      user_only: "仅用户禁词",
+    };
+    if (!rounds.length) {
+      listWrap.appendChild(createText("p", "暂无进行中的禁词地雷回合。", "cg-empty-note"));
+    } else {
+      rounds.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const rTitle = createText("span", r.conversation_label || r.conversation_key, "cg-batch-title");
+        const cancelBtn = makeCgButton("取消本轮", "x", "secondary-button compact danger-ghost", () => {
+          runChatGameAction("taboo_trap", "cancel_round", { conversation_key: r.conversation_key });
+        });
+        rHead.append(rTitle, cancelBtn);
+
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(modeMap[r.mode] || r.mode, "info"));
+        chips.appendChild(
+          makeCgPill(r.status === "detonated" ? "已引爆" : "潜伏检测中", r.status === "detonated" ? "danger" : "accent"),
+        );
+        if (r.bot_word) chips.appendChild(makeCgPill(`Bot 禁词：${r.bot_word}`, "gold"));
+        if (r.user_word) chips.appendChild(makeChip(`用户禁词：${r.user_word}`));
+        chips.appendChild(makeChip(`已检测 ${r.turns_checked || 0} 轮`));
+
+        item.append(rHead, chips);
+        if (r.status === "detonated" && r.resolved_penalty) {
+          item.appendChild(
+            createText(
+              "p",
+              `引爆方：${r.victim === "bot" ? "Bot" : "用户"}（「${r.triggered_word}」）· 惩罚：${r.resolved_penalty}`,
+              "cg-record-body",
+            ),
+          );
+        } else if (r.custom_penalty) {
+          item.appendChild(createText("p", `预设惩罚：${r.custom_penalty}`, "cg-batch-meta"));
+        }
+        listWrap.appendChild(item);
+      });
+    }
+    listPanel.append(listHead, listWrap);
+    split.append(formWrap, listPanel);
+    actionCard.append(actionHead, split);
+
+    // Custom Workshop: Words & Penalties
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置词库 + 自定义私聊专属禁词与惩罚卡", "eyebrow"),
+      createText("h3", "自定义禁词 & 惩罚卡工坊"),
+    );
+    wsHead.appendChild(wsTitle);
+
+    const catLabelMap = {};
+    (Array.isArray(detail.categories) ? detail.categories : []).forEach((c) => {
+      catLabelMap[c.id] = c.label;
+    });
+
+    // Sub 1: Custom Words
+    const wordsSub = document.createElement("div");
+    wordsSub.className = "cg-sub-workshop";
+    const wordsBar = document.createElement("div");
+    wordsBar.className = "cg-builtin-strip";
+    const builtinWordsCount = Array.isArray(detail.builtin_words) ? detail.builtin_words.length : 36;
+    const customWords = Array.isArray(detail.custom_words) ? detail.custom_words : [];
+    wordsBar.append(
+      createText("span", `自定义禁词库（内置 ${builtinWordsCount} 个常用禁词 · 自定义 ${customWords.length} 个）`),
+      makeCgButton("新建自定义禁词", "plus", "primary-button compact btn-shimmer", () => {
+        openCgItemDialog("taboo_word", null, detail);
+      }),
+    );
+
+    const wordsGrid = document.createElement("div");
+    wordsGrid.className = "cg-items-grid";
+    if (!customWords.length) {
+      wordsGrid.appendChild(createText("p", "还没有自定义禁词，点击上方按钮添加（可限定仅指定私聊生效）。", "cg-empty-note"));
+    } else {
+      customWords.forEach((w) => {
+        const card = document.createElement("article");
+        card.className = w.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", w.word, "cg-pool-name"),
+          makeChip(catLabelMap[w.category] || w.category || "自定义"),
+        );
+        const cChips = document.createElement("div");
+        cChips.className = "cg-chip-row";
+        if (w.enabled === false) cChips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(w.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("taboo_word", w, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("taboo_trap", "delete_custom_word", { id: w.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, cChips, cAct);
+        wordsGrid.appendChild(card);
+      });
+    }
+    wordsSub.append(wordsBar, wordsGrid);
+
+    // Sub 2: Custom Penalties
+    const penSub = document.createElement("div");
+    penSub.className = "cg-sub-workshop";
+    const penBar = document.createElement("div");
+    penBar.className = "cg-builtin-strip";
+    const builtinPenCount = Array.isArray(detail.builtin_penalties) ? detail.builtin_penalties.length : 16;
+    const customPens = Array.isArray(detail.custom_penalties) ? detail.custom_penalties : [];
+    penBar.append(
+      createText("span", `自定义惩罚 / 彩蛋卡（内置 ${builtinPenCount} 张 · 自定义 ${customPens.length} 张）`),
+      makeCgButton("新建自定义惩罚卡", "plus", "primary-button compact btn-shimmer", () => {
+        openCgItemDialog("taboo_penalty", null, detail);
+      }),
+    );
+
+    const penGrid = document.createElement("div");
+    penGrid.className = "cg-items-grid";
+    if (!customPens.length) {
+      penGrid.appendChild(createText("p", "还没有自定义惩罚/彩蛋卡，点击上方按钮添加。", "cg-empty-note"));
+    } else {
+      customPens.forEach((p) => {
+        const card = document.createElement("article");
+        card.className = p.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const desc = createText("p", p.text, "cg-pool-desc");
+        const cChips = document.createElement("div");
+        cChips.className = "cg-chip-row";
+        if (p.enabled === false) cChips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(p.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("taboo_penalty", p, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("taboo_trap", "delete_custom_penalty", { id: p.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(desc, cChips, cAct);
+        penGrid.appendChild(card);
+      });
+    }
+    penSub.append(penBar, penGrid);
+
+    workshopCard.append(wsHead, wordsSub, penSub);
+    container.replaceChildren(configCard, actionCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 3: COUPON POUCH (心动扭蛋券包)
+  // -------------------------------------------------------------------------
+  function rarityPillVariant(rarity) {
+    if (rarity === "ssr") return "ssr";
+    if (rarity === "rare") return "rare";
+    return "";
+  }
+
+  function rarityDisplayLabel(rarity, fallback = "") {
+    if (fallback) return fallback;
+    return { common: "常规券", rare: "稀有券", ssr: "SSR 闪卡券" }[rarity] || "常规券";
+  }
+
+  function renderCouponWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "心动扭蛋券包";
+    const configCard = buildGameConfigCard("coupon_pouch", gameName, detail.config);
+
+    const builtins = Array.isArray(detail.builtin_coupons) ? detail.builtin_coupons : [];
+    const customs = Array.isArray(detail.custom_coupons) ? detail.custom_coupons : [];
+    const allCoupons = [...builtins, ...customs];
+
+    // Action + Active Pouches Card
+    const actionCard = document.createElement("section");
+    actionCard.className = "panel-card cg-section-card";
+    const actionHead = document.createElement("div");
+    actionHead.className = "cg-card-head";
+    const actionTitle = document.createElement("div");
+    actionTitle.append(
+      createText("span", "直发赠礼券 · 实时写入会话券包", "eyebrow"),
+      createText("h3", "直接发券到会话券包"),
+    );
+    actionHead.appendChild(actionTitle);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+
+    const formWrap = document.createElement("div");
+    formWrap.className = "cg-action-form";
+    const convPicker = createConversationPicker("coupon_grant", recentConvs);
+
+    const holderSel = document.createElement("select");
+    [
+      ["user", "发给用户持有（用户可对 Bot 兑现）"],
+      ["bot", "发给 Bot 持有（Bot 可向用户亮券）"],
+    ].forEach(([v, t]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = t;
+      holderSel.appendChild(o);
+    });
+
+    const presetSel = document.createElement("select");
+    const customOpt = document.createElement("option");
+    customOpt.value = "__custom__";
+    customOpt.textContent = "自定义临时兑换券（手动填写名称与效果）";
+    presetSel.appendChild(customOpt);
+    allCoupons.forEach((c) => {
+      const o = document.createElement("option");
+      o.value = c.id;
+      o.textContent = `[${rarityDisplayLabel(c.rarity, c.rarity_label)}] ${c.name}${c.builtin === false ? "（自定义）" : ""}`;
+      presetSel.appendChild(o);
+    });
+    if (allCoupons.length > 0) {
+      presetSel.value = allCoupons[0].id;
+    }
+
+    const row2 = document.createElement("div");
+    row2.className = "cg-form-grid";
+    row2.append(
+      makeCgField("发给哪一方", holderSel),
+      makeCgField("选择预设兑换券或自定义", presetSel),
+    );
+
+    const customNameInput = document.createElement("input");
+    customNameInput.type = "text";
+    customNameInput.maxLength = 40;
+    customNameInput.placeholder = "例如：专属早安语音券";
+
+    const raritySel = document.createElement("select");
+    [
+      ["common", "常规券 (common)"],
+      ["rare", "稀有券 (rare)"],
+      ["ssr", "SSR 闪卡券 (ssr)"],
+    ].forEach(([v, t]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = t;
+      raritySel.appendChild(o);
+    });
+    raritySel.value = "rare";
+
+    const customFieldsRow = document.createElement("div");
+    customFieldsRow.className = "cg-form-grid";
+    customFieldsRow.append(
+      makeCgField("临时券名称", customNameInput),
+      makeCgField("稀有度", raritySel),
+    );
+
+    const descInput = document.createElement("input");
+    descInput.type = "text";
+    descInput.maxLength = 200;
+    descInput.placeholder = "留空则使用所选券的默认效果说明";
+
+    const syncGrantFields = () => {
+      customFieldsRow.hidden = presetSel.value !== "__custom__";
+    };
+    presetSel.addEventListener("change", syncGrantFields);
+    syncGrantFields();
+
+    const submitRow = document.createElement("div");
+    submitRow.className = "cg-seal-submit-row";
+    const submitBtn = makeCgButton("立即发券", "ticket", "primary-button btn-shimmer", async () => {
+      const isCustom = presetSel.value === "__custom__";
+      const targetNameOrId = isCustom ? customNameInput.value.trim() : presetSel.value;
+      if (!targetNameOrId) {
+        showToast("请选择一张兑换券或填写自定义券名称", "error");
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        const res = await runChatGameAction("coupon_pouch", "grant_coupon", {
+          ...convPicker.readTarget(),
+          holder: holderSel.value,
+          coupon_id_or_name: targetNameOrId,
+          rarity: raritySel.value,
+          custom_desc: descInput.value.trim(),
+        });
+        if (res) {
+          customNameInput.value = "";
+          descInput.value = "";
+        }
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+    submitRow.append(
+      createText("span", "发出的券会立刻出现在目标会话券包中，聊天里直接说「用某某券」即可兑现。", "field-hint"),
+      submitBtn,
+    );
+
+    formWrap.append(
+      convPicker.element,
+      row2,
+      customFieldsRow,
+      makeCgField("附加/覆盖效果说明（可选）", descInput),
+      submitRow,
+    );
+
+    // Active Pouches panel
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const listHead = document.createElement("div");
+    listHead.className = "cg-seal-rows-head";
+    listHead.appendChild(createText("span", "各会话当前未兑现券包总览", "cg-sub-label"));
+    const listWrap = document.createElement("div");
+    listWrap.className = "cg-log-list";
+
+    const pouches = Array.isArray(detail.pouches) ? detail.pouches : [];
+    if (!pouches.length) {
+      listWrap.appendChild(createText("p", "暂无活跃券包记录。在左侧发券或聊天发 /game 扭蛋 即可生成。", "cg-empty-note"));
+    } else {
+      pouches.forEach((pouch) => {
+        const card = document.createElement("div");
+        card.className = "cg-record-item";
+        const pHead = document.createElement("div");
+        pHead.className = "cg-batch-head";
+        pHead.append(
+          createText("span", pouch.conversation_label || pouch.conversation_key, "cg-batch-title"),
+          makeChip(`累计 ${pouch.total_draws || 0} 抽 · SSR保底 ${pouch.pity_ssr || 0}/10`),
+        );
+        card.appendChild(pHead);
+
+        const items = Array.isArray(pouch.items) ? pouch.items : [];
+        if (!items.length) {
+          card.appendChild(createText("span", "当前无未兑现券。", "cg-batch-meta"));
+        } else {
+          const itemsBox = document.createElement("div");
+          itemsBox.className = "cg-pouch-items";
+          items.forEach((it) => {
+            const row = document.createElement("div");
+            row.className = "cg-pouch-item";
+            const copy = document.createElement("div");
+            copy.className = "cg-pouch-item-copy";
+            const rowHead = document.createElement("div");
+            rowHead.className = "cg-pouch-item-head";
+            rowHead.append(
+              makeCgPill(it.holder === "bot" ? "Bot 持有" : "用户持有", it.holder === "bot" ? "accent" : "info"),
+              makeCgPill(rarityDisplayLabel(it.rarity, it.rarity_label), rarityPillVariant(it.rarity)),
+              createText("span", it.name, "cg-pouch-item-name"),
+            );
+            copy.append(rowHead, createText("span", it.description || "", "cg-pouch-item-desc"));
+
+            const rmBtn = makeCgButton("移除", "trash-2", "secondary-button compact danger-ghost", () => {
+              runChatGameAction("coupon_pouch", "remove_pouch_item", {
+                conversation_key: pouch.conversation_key,
+                coupon_uid: it.coupon_uid,
+              });
+            });
+            row.append(copy, rmBtn);
+            itemsBox.appendChild(row);
+          });
+          card.appendChild(itemsBox);
+        }
+        listWrap.appendChild(card);
+      });
+    }
+    listPanel.append(listHead, listWrap);
+    split.append(formWrap, listPanel);
+    actionCard.append(actionHead, split);
+
+    // Custom Coupons Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "5 抽必出稀有 · 10 抽必出 SSR · 支持私聊专属券", "eyebrow"),
+      createText("h3", "自定义兑换券工坊"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建自定义兑换券", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("coupon", null, detail);
+      }),
+    );
+
+    const commonCnt = builtins.filter((c) => c.rarity === "common").length;
+    const rareCnt = builtins.filter((c) => c.rarity === "rare").length;
+    const ssrCnt = builtins.filter((c) => c.rarity === "ssr").length;
+    const builtinStrip = document.createElement("div");
+    builtinStrip.className = "cg-builtin-strip";
+    builtinStrip.append(
+      createText("span", `内置卡池共 ${builtins.length} 张互动券（常规 ${commonCnt} · 稀有 ${rareCnt} · SSR ${ssrCnt}），始终对所有会话开放。`),
+      makeChip(`自定义 ${customs.length} 张`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customs.length) {
+      grid.appendChild(createText("p", "还没有自定义兑换券，点击右上角创建（支持限定仅指定私聊可抽到）。", "cg-empty-note"));
+    } else {
+      customs.forEach((c) => {
+        const card = document.createElement("article");
+        card.className = c.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", c.name, "cg-pool-name"),
+          makeCgPill(rarityDisplayLabel(c.rarity, c.rarity_label), rarityPillVariant(c.rarity)),
+        );
+        const desc = createText("p", c.description || "", "cg-pool-desc");
+        const cChips = document.createElement("div");
+        cChips.className = "cg-chip-row";
+        if (c.enabled === false) cChips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(c.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("coupon", c, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("coupon_pouch", "delete_custom_coupon", { id: c.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, desc, cChips, cAct);
+        grid.appendChild(card);
+      });
+    }
+
+    workshopCard.append(wsHead, builtinStrip, grid);
+    container.replaceChildren(configCard, actionCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 4: DAILY FORTUNE (每日奇遇签)
+  // -------------------------------------------------------------------------
+  function renderFortuneWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "每日奇遇签";
+    const cfg = detail.config || {};
+    const configCard = buildGameConfigCard("daily_fortune", gameName, cfg, [
+      {
+        key: "daily_fortune_allow_reroll",
+        label: "允许每日改命重抽 1 次",
+        checked: cfg.allow_reroll !== false,
+      },
+    ]);
+
+    // Custom Slips Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "每日锁签 · 双人合签 · 微任务打卡连击", "eyebrow"),
+      createText("h3", "自定义奇遇签筒"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建自定义奇遇签", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("fortune_slip", null, detail);
+      }),
+    );
+
+    const builtinSlips = Array.isArray(detail.builtin_slips) ? detail.builtin_slips : [];
+    const customSlips = Array.isArray(detail.custom_slips) ? detail.custom_slips : [];
+    const builtinStrip = document.createElement("div");
+    builtinStrip.className = "cg-builtin-strip";
+    builtinStrip.append(
+      createText("span", `内置奇遇签筒包含 ${builtinSlips.length} 支签文（含 SSR隐藏金签 / 上上签 / 大吉 / 中吉 / 小吉 / 奇遇签）。`),
+      makeChip(`自定义 ${customSlips.length} 支`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customSlips.length) {
+      grid.appendChild(createText("p", "还没有自定义奇遇签，点击右上角添加专属签文与微任务。", "cg-empty-note"));
+    } else {
+      customSlips.forEach((s) => {
+        const card = document.createElement("article");
+        card.className = s.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", s.title, "cg-pool-name"),
+          makeCgPill(s.tier || "大吉", String(s.tier || "").includes("SSR") ? "ssr" : "gold"),
+        );
+        const poem = createText("p", `「${s.poem || ""}」`, "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (s.lucky_item) chips.appendChild(makeChip(`幸运物：${s.lucky_item}`));
+        if (s.lucky_color) chips.appendChild(makeChip(`幸运色：${s.lucky_color}`));
+        if (s.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const quest = createText("div", `🎯 微任务：${s.micro_quest || ""}`, "cg-batch-meta");
+        const advice = s.advice ? createText("div", `💡 寄语：${s.advice}`, "cg-batch-meta") : null;
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(s.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("fortune_slip", s, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("daily_fortune", "delete_custom_slip", { id: s.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, poem, chips, quest);
+        if (advice) card.appendChild(advice);
+        card.appendChild(cAct);
+        grid.appendChild(card);
+      });
+    }
+    workshopCard.append(wsHead, builtinStrip, grid);
+
+    // Recent Fortune Records
+    const recCard = document.createElement("section");
+    recCard.className = "panel-card cg-section-card";
+    const recHead = document.createElement("div");
+    recHead.className = "cg-card-head";
+    const recTitle = document.createElement("div");
+    recTitle.append(
+      createText("span", "各会话近期抽签与微任务打卡连击", "eyebrow"),
+      createText("h3", "近期奇遇签记录"),
+    );
+    recHead.appendChild(recTitle);
+
+    const recList = document.createElement("div");
+    recList.className = "cg-items-grid";
+    const records = Array.isArray(detail.recent_records) ? detail.recent_records : [];
+    if (!records.length) {
+      recList.appendChild(createText("p", "暂无抽签记录，聊天中发 /运势 或让 Bot 抽一签即可记录。", "cg-empty-note"));
+    } else {
+      records.forEach((rec) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        rHead.append(
+          createText("span", rec.conversation_label || rec.conversation_key, "cg-batch-title"),
+          makeChip(rec.latest_date || "最近"),
+        );
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (rec.latest_user_title) chips.appendChild(makeCgPill(`用户签：${rec.latest_user_title}`, "gold"));
+        if (rec.latest_bot_title) chips.appendChild(makeCgPill(`Bot 签：${rec.latest_bot_title}`, "info"));
+        chips.appendChild(
+          makeCgPill(
+            rec.user_quest_completed ? "今日任务已打卡" : "今日任务待打卡",
+            rec.user_quest_completed ? "accent" : "",
+          ),
+        );
+        const metaLine = createText(
+          "div",
+          `连续打卡：用户 ${rec.user_streak || 0} 天 · Bot ${rec.bot_streak || 0} 天`,
+          "cg-batch-meta",
+        );
+        item.append(rHead, chips, metaLine);
+        recList.appendChild(item);
+      });
+    }
+    recCard.append(recHead, recList);
+    container.replaceChildren(configCard, workshopCard, recCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 5: TELEPATHY SYNC (心灵感应盲答)
+  // -------------------------------------------------------------------------
+  function renderTelepathyWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "心灵感应盲答";
+    const configCard = buildGameConfigCard("telepathy_sync", gameName, detail.config);
+    const categories = Array.isArray(detail.categories) ? detail.categories : [];
+    const catMap = {};
+    categories.forEach((c) => {
+      catMap[c.id] = c.label;
+    });
+
+    // Action + Active/Reveals Card
+    const actionCard = document.createElement("section");
+    actionCard.className = "panel-card cg-section-card";
+    const actionHead = document.createElement("div");
+    actionHead.className = "cg-card-head";
+    const actionTitle = document.createElement("div");
+    actionTitle.append(
+      createText("span", "双向防剧透 Commit-Reveal · 暗锁后再同步开牌", "eyebrow"),
+      createText("h3", "私密先锁答案让 Bot 盲猜"),
+    );
+    actionHead.appendChild(actionTitle);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+
+    const formWrap = document.createElement("div");
+    formWrap.className = "cg-action-form";
+    const convPicker = createConversationPicker("telepathy_commit", recentConvs);
+
+    const catSel = document.createElement("select");
+    const randOpt = document.createElement("option");
+    randOpt.value = "";
+    randOpt.textContent = "随机分类 / 接续当前回合";
+    catSel.appendChild(randOpt);
+    categories.forEach((c) => {
+      const o = document.createElement("option");
+      o.value = c.id;
+      o.textContent = c.label;
+      catSel.appendChild(o);
+    });
+
+    const customQInput = document.createElement("input");
+    customQInput.type = "text";
+    customQInput.maxLength = 200;
+    customQInput.placeholder = "留空则按分类随机抽题，或接续进行中的回合";
+
+    const optionsInput = document.createElement("input");
+    optionsInput.type = "text";
+    optionsInput.maxLength = 240;
+    optionsInput.placeholder = "可选，用 | 分隔，如：火锅 | 烧烤 | 日料";
+
+    const answerInput = document.createElement("input");
+    answerInput.type = "text";
+    answerInput.maxLength = 160;
+    answerInput.placeholder = "你的真实答案（Bot 亮牌前绝看不到）";
+
+    const reasonInput = document.createElement("input");
+    reasonInput.type = "text";
+    reasonInput.maxLength = 200;
+    reasonInput.placeholder = "可选：亮牌时一并揭晓你的小理由";
+
+    const forceNewToggle = makeCgToggle("强制新开一轮题目（覆盖该会话现有未开牌回合）", false);
+
+    const qRow = document.createElement("div");
+    qRow.className = "cg-form-grid";
+    qRow.append(
+      makeCgField("题库分类", catSel),
+      makeCgField("可选选项（| 分隔）", optionsInput),
+    );
+
+    const ansRow = document.createElement("div");
+    ansRow.className = "cg-form-grid";
+    ansRow.append(
+      makeCgField("你的私密答案（必填）", answerInput),
+      makeCgField("补充理由（可选）", reasonInput),
+    );
+
+    const submitRow = document.createElement("div");
+    submitRow.className = "cg-seal-submit-row";
+    const submitBtn = makeCgButton("暗锁答案", "lock", "primary-button btn-shimmer", async () => {
+      const ans = answerInput.value.trim();
+      if (!ans) {
+        showToast("请填写要暗锁的答案", "error");
+        answerInput.focus();
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        const res = await runChatGameAction("telepathy_sync", "seal_user_commit", {
+          ...convPicker.readTarget(),
+          category: catSel.value,
+          custom_question: customQInput.value.trim(),
+          options: optionsInput.value.trim(),
+          answer: ans,
+          reason: reasonInput.value.trim(),
+          force_new: Boolean(forceNewToggle.input.checked),
+        });
+        if (res) {
+          answerInput.value = "";
+          reasonInput.value = "";
+          customQInput.value = "";
+          optionsInput.value = "";
+        }
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+    submitRow.append(
+      createText("span", "锁定后回聊天叫 Bot 盲答同步开牌；如果 Bot 已先锁好答案，提交后将立刻开牌！", "field-hint"),
+      submitBtn,
+    );
+
+    formWrap.append(
+      convPicker.element,
+      makeCgField("自定义默契题目（可选）", customQInput),
+      qRow,
+      ansRow,
+      forceNewToggle.label,
+      submitRow,
+    );
+
+    // Active Rounds + Recent Reveals panel
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    listPanel.appendChild(createText("span", "进行中的盲答回合", "cg-sub-label"));
+
+    const activeList = document.createElement("div");
+    activeList.className = "cg-log-list";
+    const activeRounds = Array.isArray(detail.active_rounds) ? detail.active_rounds : [];
+    if (!activeRounds.length) {
+      activeList.appendChild(createText("p", "当前没有等待开牌的心灵感应回合。", "cg-empty-note"));
+    } else {
+      activeRounds.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        rHead.append(
+          createText("span", r.question || "默契盲答", "cg-batch-title"),
+          makeCgButton("取消", "x", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("telepathy_sync", "cancel_round", { conversation_key: r.conversation_key });
+          }),
+        );
+        const rMeta = createText("div", r.conversation_label || r.conversation_key, "cg-batch-meta");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (r.category_label) chips.appendChild(makeChip(r.category_label));
+        chips.appendChild(makeCgPill(r.user_committed ? "用户已暗锁" : "待用户作答", r.user_committed ? "accent" : ""));
+        chips.appendChild(makeCgPill(r.bot_committed ? "Bot 已暗锁" : "待 Bot 作答", r.bot_committed ? "gold" : ""));
+        if (Array.isArray(r.options) && r.options.length > 0) {
+          chips.appendChild(makeChip(`选项：${r.options.join(" / ")}`));
+        }
+        item.append(rHead, rMeta, chips);
+        activeList.appendChild(item);
+      });
+    }
+
+    const revealHeading = createText("span", "近期同步开牌记录", "cg-sub-label");
+    const revealsList = document.createElement("div");
+    revealsList.className = "cg-log-list";
+    const reveals = Array.isArray(detail.recent_reveals) ? detail.recent_reveals.slice(0, 8) : [];
+    if (!reveals.length) {
+      revealsList.appendChild(createText("p", "暂无近期开牌记录。", "cg-empty-note"));
+    } else {
+      reveals.forEach((rev) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        rHead.append(
+          createText("span", rev.question || "", "cg-batch-title"),
+          makeCgPill(`${rev.score || 0} 分 · ${rev.matched ? "心有灵犀" : "奇妙反差"}`, rev.matched ? "gold" : "info"),
+        );
+        const body = createText(
+          "p",
+          `用户：${rev.user_answer || ""}  ｜  Bot：${rev.bot_answer || ""}`,
+          "cg-record-body",
+        );
+        const metaLine = createText(
+          "div",
+          `${rev.conversation_label || rev.conversation_key}${rev.revealed_at ? ` · ${formatCgTime(rev.revealed_at)}` : ""}`,
+          "cg-batch-meta",
+        );
+        item.append(rHead, body, metaLine);
+        revealsList.appendChild(item);
+      });
+    }
+
+    listPanel.append(activeList, revealHeading, revealsList);
+    split.append(formWrap, listPanel);
+    actionCard.append(actionHead, split);
+
+    // Custom Prompts Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置 24 题 + 自定义默契题（支持私聊专属）", "eyebrow"),
+      createText("h3", "自定义默契题库"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建自定义默契题", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("telepathy_prompt", null, detail);
+      }),
+    );
+
+    const builtinCount = Array.isArray(detail.builtin_prompts) ? detail.builtin_prompts.length : 24;
+    const customPrompts = Array.isArray(detail.custom_prompts) ? detail.custom_prompts : [];
+    const strip = document.createElement("div");
+    strip.className = "cg-builtin-strip";
+    strip.append(
+      createText("span", `内置题库共 ${builtinCount} 题（覆盖日常 / 口味偏好 / 脑洞 / 陪伴默契）。`),
+      makeChip(`自定义 ${customPrompts.length} 题`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customPrompts.length) {
+      grid.appendChild(createText("p", "还没有自定义默契题，点击右上角创建（支持限定仅指定私聊出题）。", "cg-empty-note"));
+    } else {
+      customPrompts.forEach((p) => {
+        const card = document.createElement("article");
+        card.className = p.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", p.question, "cg-pool-name"),
+          makeChip(catMap[p.category] || p.category || "陪伴"),
+        );
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        (Array.isArray(p.options) ? p.options : []).forEach((opt) => chips.appendChild(makeChip(opt)));
+        if (p.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(p.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("telepathy_prompt", p, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("telepathy_sync", "delete_custom_prompt", { prompt_id: p.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, chips, cAct);
+        grid.appendChild(card);
+      });
+    }
+
+    workshopCard.append(wsHead, strip, grid);
+    container.replaceChildren(configCard, actionCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 6: FATE DICE (命运骰与剧情卡)
+  // -------------------------------------------------------------------------
+  function renderFateWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "命运骰与剧情卡";
+    const configCard = buildGameConfigCard("fate_dice", gameName, detail.config);
+    const genres = Array.isArray(detail.genres) ? detail.genres : [];
+    const genreMap = {};
+    genres.forEach((g) => {
+      genreMap[g.id] = g.label;
+    });
+
+    // Custom Events Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "支持 coin / fate / NdM±K · 自定义突发剧情转折卡", "eyebrow"),
+      createText("h3", "自定义突发剧情卡"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建自定义剧情卡", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("fate_event", null, detail);
+      }),
+    );
+
+    const builtinCount = Array.isArray(detail.builtin_events) ? detail.builtin_events.length : 24;
+    const customEvents = Array.isArray(detail.custom_events) ? detail.custom_events : [];
+    const strip = document.createElement("div");
+    strip.className = "cg-builtin-strip";
+    strip.append(
+      createText("span", `内置突发剧情卡共 ${builtinCount} 张（日常轻喜 / 甜度升温 / 整活混沌 / 冒险奇遇）。`),
+      makeChip(`自定义 ${customEvents.length} 张`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customEvents.length) {
+      grid.appendChild(createText("p", "还没有自定义突发剧情卡，点击右上角添加（可限定仅指定私聊抽到）。", "cg-empty-note"));
+    } else {
+      customEvents.forEach((ev) => {
+        const card = document.createElement("article");
+        card.className = ev.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", ev.title, "cg-pool-name"),
+          makeCgPill(genreMap[ev.genre] || ev.genre || "日常", "info"),
+        );
+        const scene = createText("p", ev.scene || "", "cg-pool-desc");
+        const hook = ev.hook ? createText("div", `🎣 剧情钩子：${ev.hook}`, "cg-batch-meta") : null;
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (ev.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(ev.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("fate_event", ev, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("fate_dice", "delete_custom_event", { event_id: ev.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, scene);
+        if (hook) card.appendChild(hook);
+        card.append(chips, cAct);
+        grid.appendChild(card);
+      });
+    }
+    workshopCard.append(wsHead, strip, grid);
+
+    // Recent Rolls & Event Logs
+    const logCard = document.createElement("section");
+    logCard.className = "panel-card cg-section-card";
+    const logHead = document.createElement("div");
+    logHead.className = "cg-card-head";
+    const logTitle = document.createElement("div");
+    logTitle.append(
+      createText("span", "最近 30 条命运检定与剧情卡记录", "eyebrow"),
+      createText("h3", "近期投骰与剧情记录"),
+    );
+    logHead.appendChild(logTitle);
+
+    const logList = document.createElement("div");
+    logList.className = "cg-items-grid";
+    const rolls = Array.isArray(detail.recent_rolls) ? detail.recent_rolls : [];
+    if (!rolls.length) {
+      logList.appendChild(createText("p", "暂无投骰或剧情卡记录，在聊天发 /game 命运骰 1d20 即可体验。", "cg-empty-note"));
+    } else {
+      rolls.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const outcomeVariant = r.crit === "crit_success"
+          ? "gold"
+          : (r.crit === "fumble" ? "danger" : "info");
+        rHead.append(
+          makeCgPill(r.expr || r.kind || "dice", ""),
+          makeCgPill(r.outcome || String(r.total ?? ""), outcomeVariant),
+        );
+        const lines = [];
+        if (r.reason) lines.push(`事项：${r.reason}`);
+        if (r.event_title) lines.push(`剧情卡：${r.event_title}`);
+        if (lines.length) {
+          item.appendChild(createText("p", lines.join(" · "), "cg-record-body"));
+        }
+        const metaLine = createText(
+          "div",
+          `${r.conversation_label || r.conversation_key}${r.created_at ? ` · ${formatCgTime(r.created_at)}` : ""}`,
+          "cg-batch-meta",
+        );
+        item.append(rHead, metaLine);
+        logList.appendChild(item);
+      });
+    }
+    logCard.append(logHead, logList);
+    container.replaceChildren(configCard, workshopCard, logCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 7: SECRET CAPSULE (暗号惊喜胶囊)
+  // -------------------------------------------------------------------------
+  function renderCapsuleWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "暗号惊喜胶囊";
+    const configCard = buildGameConfigCard("secret_capsule", gameName, detail.config);
+
+    const actionCard = document.createElement("section");
+    actionCard.className = "panel-card cg-section-card";
+    const actionHead = document.createElement("div");
+    actionHead.className = "cg-card-head";
+    const actionTitle = document.createElement("div");
+    actionTitle.append(
+      createText("span", "暗号词自动监听 / 延迟定时解锁 · 解锁前对 Bot 严格保密", "eyebrow"),
+      createText("h3", "私密封存暗号 / 延迟胶囊"),
+    );
+    actionHead.appendChild(actionTitle);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+
+    const formWrap = document.createElement("div");
+    formWrap.className = "cg-action-form";
+    const convPicker = createConversationPicker("capsule_seal", recentConvs);
+
+    const titleInput = document.createElement("input");
+    titleInput.type = "text";
+    titleInput.maxLength = 40;
+    titleInput.placeholder = "例如：深夜暖心小纸条（可选）";
+
+    const authorInput = document.createElement("input");
+    authorInput.type = "text";
+    authorInput.maxLength = 40;
+    authorInput.placeholder = "封存人称呼（可选）";
+
+    const row1 = document.createElement("div");
+    row1.className = "cg-form-grid";
+    row1.append(
+      makeCgField("胶囊标题", titleInput),
+      makeCgField("封存人称呼（可选）", authorInput),
+    );
+
+    const contentInput = document.createElement("textarea");
+    contentInput.className = "cg-textarea";
+    contentInput.rows = 4;
+    contentInput.maxLength = 400;
+    contentInput.placeholder = "写下触发后才会揭晓的隐藏惊喜、彩蛋文案或约定（Bot 解锁前完全看不到）";
+
+    const kwInput = document.createElement("input");
+    kwInput.type = "text";
+    kwInput.maxLength = 200;
+    kwInput.placeholder = "逗号分隔，如：想你, 晚安, 彩蛋";
+
+    const delayInput = document.createElement("input");
+    delayInput.type = "number";
+    delayInput.min = "0";
+    delayInput.max = "43200";
+    delayInput.value = "0";
+
+    const triggerOnSel = document.createElement("select");
+    [
+      ["bot", "Bot 说到暗号时解锁"],
+      ["user", "用户说到暗号时解锁"],
+      ["any", "双方任意一人说到暗号解锁"],
+    ].forEach(([v, t]) => {
+      const o = document.createElement("option");
+      o.value = v;
+      o.textContent = t;
+      triggerOnSel.appendChild(o);
+    });
+
+    const trigRow = document.createElement("div");
+    trigRow.className = "cg-form-grid-3";
+    trigRow.append(
+      makeCgField("触发暗号词（逗号分隔）", kwInput),
+      makeCgField("延迟解锁（分钟，0 为不定时）", delayInput),
+      makeCgField("谁的发言触发暗号", triggerOnSel),
+    );
+
+    const oneShotToggle = makeCgToggle("单次胶囊（解锁一次后自动消耗）", true);
+
+    const submitRow = document.createElement("div");
+    submitRow.className = "cg-seal-submit-row";
+    const submitBtn = makeCgButton("封存惊喜胶囊", "mail-plus", "primary-button btn-shimmer", async () => {
+      const content = contentInput.value.trim();
+      const keywords = kwInput.value.trim();
+      const delayMins = Math.max(0, Number(delayInput.value || 0));
+      if (!content) {
+        showToast("请填写要封存的惊喜内容", "error");
+        contentInput.focus();
+        return;
+      }
+      if (!keywords && delayMins <= 0) {
+        showToast("请至少填写 1 个触发暗号词，或设置大于 0 的延迟分钟数", "error");
+        return;
+      }
+      submitBtn.disabled = true;
+      try {
+        const res = await runChatGameAction("secret_capsule", "seal_capsule", {
+          ...convPicker.readTarget(),
+          title: titleInput.value.trim(),
+          author_name: authorInput.value.trim(),
+          content,
+          trigger_keywords: keywords,
+          delay_minutes: delayMins,
+          trigger_on: triggerOnSel.value,
+          one_shot: Boolean(oneShotToggle.input.checked),
+        });
+        if (res) {
+          titleInput.value = "";
+          contentInput.value = "";
+          kwInput.value = "";
+          delayInput.value = "0";
+        }
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+    submitRow.append(
+      createText("span", "暗号词与延迟分钟数可二选一或同时设置；命中暗号或到点聊到时自动弹出惊喜！", "field-hint"),
+      submitBtn,
+    );
+
+    formWrap.append(
+      convPicker.element,
+      row1,
+      makeCgField("隐藏惊喜内容（必填）", contentInput),
+      trigRow,
+      oneShotToggle.label,
+      submitRow,
+    );
+
+    // Sealed & Unlocked Capsules Panel
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const sealed = Array.isArray(detail.sealed_capsules) ? detail.sealed_capsules : [];
+    const unlocked = Array.isArray(detail.unlocked_capsules) ? detail.unlocked_capsules : [];
+
+    listPanel.appendChild(createText("span", `已封存待触发胶囊（${sealed.length}）`, "cg-sub-label"));
+    const sealedList = document.createElement("div");
+    sealedList.className = "cg-log-list";
+    const modeLabels = { keyword: "暗号触发", timer: "定时解锁", hybrid: "暗号+定时" };
+    const trigLabels = { bot: "Bot 触发", user: "用户触发", any: "双方触发" };
+
+    if (!sealed.length) {
+      sealedList.appendChild(createText("p", "暂无已封存的待触发胶囊。", "cg-empty-note"));
+    } else {
+      sealed.forEach((cap) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-batch-head";
+        cHead.append(
+          createText("span", cap.title || "神秘惊喜胶囊", "cg-batch-title"),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("secret_capsule", "delete_capsule", {
+              capsule_id: cap.capsule_id,
+              conversation_key: cap.conversation_key,
+            });
+          }),
+        );
+        const metaLine = createText("div", cap.conversation_label || cap.conversation_key, "cg-batch-meta");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(modeLabels[cap.mode] || "暗号", "gold"));
+        if (cap.trigger_on) chips.appendChild(makeChip(trigLabels[cap.trigger_on] || cap.trigger_on));
+        (Array.isArray(cap.trigger_keywords) ? cap.trigger_keywords : []).forEach((kw) => {
+          chips.appendChild(makeCgPill(`暗号：${kw}`, "info"));
+        });
+        if (Number(cap.unlock_at) > 0) {
+          chips.appendChild(makeChip(`定时：${formatCgTime(cap.unlock_at)}`));
+        }
+        chips.appendChild(makeChip(cap.one_shot === false ? "可重复触发" : "单次消耗"));
+        const body = createText("p", cap.content || "", "cg-record-body");
+        item.append(cHead, metaLine, chips, body);
+        sealedList.appendChild(item);
+      });
+    }
+
+    listPanel.append(sealedList, createText("span", `近期已解锁胶囊（${unlocked.length}）`, "cg-sub-label"));
+    const unlockedList = document.createElement("div");
+    unlockedList.className = "cg-log-list";
+    if (!unlocked.length) {
+      unlockedList.appendChild(createText("p", "暂无已解锁历史记录。", "cg-empty-note"));
+    } else {
+      unlocked.slice(0, 10).forEach((cap) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-batch-head";
+        cHead.append(
+          createText("span", cap.title || "已解锁胶囊", "cg-batch-title"),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("secret_capsule", "delete_capsule", {
+              capsule_id: cap.capsule_id,
+              conversation_key: cap.conversation_key,
+            });
+          }),
+        );
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (cap.trigger_reason) chips.appendChild(makeCgPill(cap.trigger_reason, "accent"));
+        if (cap.unlocked_at) chips.appendChild(makeChip(formatCgTime(cap.unlocked_at)));
+        const metaLine = createText("div", cap.conversation_label || cap.conversation_key, "cg-batch-meta");
+        const body = createText("p", cap.content || "", "cg-record-body");
+        item.append(cHead, metaLine, chips, body);
+        unlockedList.appendChild(item);
+      });
+    }
+    listPanel.appendChild(unlockedList);
+
+    split.append(formWrap, listPanel);
+    actionCard.append(actionHead, split);
+    container.replaceChildren(configCard, actionCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // UNIVERSAL CUSTOM ITEM DIALOG (#cgItemDialog) FOR ALL 5 OTHER CUSTOM GAMES
+  // -------------------------------------------------------------------------
+  function openCgItemDialog(kind, existingItem, detail) {
+    const dlg = document.getElementById("cgItemDialog");
+    const fieldsHost = document.getElementById("cgItemFields");
+    const scopeHost = document.getElementById("cgItemPrivateScopeMount");
+    const titleEl = document.getElementById("cgItemDialogTitle");
+    const eyebrowEl = document.getElementById("cgItemDialogEyebrow");
+    const iconWrap = document.getElementById("cgItemDialogIconWrap");
+    if (!dlg || !fieldsHost || !scopeHost) return;
+
+    const isEdit = Boolean(existingItem);
+    const privateConvs = getPrivateConversations(chatGamesSnapshot);
+    const scopeCtrl = createPrivateScopePicker(existingItem?.private_targets || [], privateConvs);
+    scopeHost.replaceChildren(scopeCtrl.element);
+
+    let gameId = "";
+    let action = "";
+    let iconName = "sparkles";
+    let eyebrow = "自定义工坊";
+    let title = isEdit ? "编辑自定义条目" : "新建自定义条目";
+    let readFields = () => ({ ok: false, error: "未知表单" });
+
+    fieldsHost.replaceChildren();
+
+    if (kind === "taboo_word") {
+      gameId = "taboo_trap";
+      action = "save_custom_word";
+      iconName = "bomb";
+      eyebrow = "禁词地雷 · 自定义词库";
+      title = isEdit ? "编辑自定义禁词" : "新建自定义禁词";
+
+      const wordInput = document.createElement("input");
+      wordInput.type = "text";
+      wordInput.maxLength = 20;
+      wordInput.required = true;
+      wordInput.placeholder = "1-20 个字符，如：绝对 / 晚安";
+      wordInput.value = existingItem?.word || "";
+
+      const catSel = document.createElement("select");
+      const cats = Array.isArray(detail?.categories) && detail.categories.length
+        ? detail.categories
+        : [
+          { id: "daily", label: "高频口头禅" },
+          { id: "emotion", label: "情绪与态度" },
+          { id: "companion", label: "互动与称呼" },
+          { id: "custom", label: "自定义分类" },
+        ];
+      cats.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = c.label;
+        catSel.appendChild(o);
+      });
+      if (![...catSel.options].some((o) => o.value === "custom")) {
+        const o = document.createElement("option");
+        o.value = "custom";
+        o.textContent = "自定义分类";
+        catSel.appendChild(o);
+      }
+      catSel.value = existingItem?.category || "custom";
+
+      const enabledToggle = makeCgToggle("启用此自定义禁词", existingItem ? existingItem.enabled !== false : true);
+      const grid = document.createElement("div");
+      grid.className = "cg-form-grid";
+      grid.append(makeCgField("禁词内容（必填）", wordInput), makeCgField("词库分类", catSel));
+      fieldsHost.append(grid, enabledToggle.label);
+
+      readFields = () => {
+        const word = wordInput.value.trim();
+        if (!word) return { ok: false, error: "禁词内容不能为空" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            word,
+            category: catSel.value || "custom",
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "taboo_penalty") {
+      gameId = "taboo_trap";
+      action = "save_custom_penalty";
+      iconName = "bomb";
+      eyebrow = "禁词地雷 · 自定义惩罚卡";
+      title = isEdit ? "编辑自定义惩罚 / 彩蛋卡" : "新建自定义惩罚 / 彩蛋卡";
+
+      const textInput = document.createElement("textarea");
+      textInput.className = "cg-textarea";
+      textInput.rows = 4;
+      textInput.maxLength = 180;
+      textInput.required = true;
+      textInput.placeholder = "例如：用撒娇语气认真夸对方三句不重样！";
+      textInput.value = existingItem?.text || "";
+
+      const enabledToggle = makeCgToggle("启用此惩罚 / 彩蛋卡", existingItem ? existingItem.enabled !== false : true);
+      fieldsHost.append(makeCgField("惩罚 / 彩蛋卡文案（必填）", textInput), enabledToggle.label);
+
+      readFields = () => {
+        const text = textInput.value.trim();
+        if (!text) return { ok: false, error: "惩罚/彩蛋卡内容不能为空" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            text,
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "coupon") {
+      gameId = "coupon_pouch";
+      action = "save_custom_coupon";
+      iconName = "ticket";
+      eyebrow = "心动扭蛋券包 · 自定义卡池";
+      title = isEdit ? "编辑自定义兑换券" : "新建自定义兑换券";
+
+      const nameInput = document.createElement("input");
+      nameInput.type = "text";
+      nameInput.maxLength = 40;
+      nameInput.required = true;
+      nameInput.placeholder = "例如：周末点歌优先券";
+      nameInput.value = existingItem?.name || "";
+
+      const raritySel = document.createElement("select");
+      [
+        ["common", "常规券 (common)"],
+        ["rare", "稀有券 (rare)"],
+        ["ssr", "SSR 闪卡券 (ssr)"],
+      ].forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        raritySel.appendChild(o);
+      });
+      raritySel.value = existingItem?.rarity || "rare";
+
+      const descInput = document.createElement("textarea");
+      descInput.className = "cg-textarea";
+      descInput.rows = 3;
+      descInput.maxLength = 200;
+      descInput.required = true;
+      descInput.placeholder = "说明亮出这张券后要兑现什么互动效果";
+      descInput.value = existingItem?.description || "";
+
+      const enabledToggle = makeCgToggle("启用此自定义兑换券", existingItem ? existingItem.enabled !== false : true);
+      const grid = document.createElement("div");
+      grid.className = "cg-form-grid";
+      grid.append(makeCgField("兑换券名称（必填）", nameInput), makeCgField("稀有度", raritySel));
+      fieldsHost.append(grid, makeCgField("券面效果说明（必填）", descInput), enabledToggle.label);
+
+      readFields = () => {
+        const name = nameInput.value.trim();
+        const description = descInput.value.trim();
+        if (!name) return { ok: false, error: "兑换券名称不能为空" };
+        if (!description) return { ok: false, error: "请填写券面效果说明" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            name,
+            rarity: raritySel.value || "common",
+            description,
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "fortune_slip") {
+      gameId = "daily_fortune";
+      action = "save_custom_slip";
+      iconName = "sparkles";
+      eyebrow = "每日奇遇签 · 自定义签筒";
+      title = isEdit ? "编辑自定义奇遇签" : "新建自定义奇遇签";
+
+      const tiers = Array.isArray(detail?.tiers) && detail.tiers.length
+        ? detail.tiers
+        : ["SSR隐藏金签", "上上签", "大吉", "中吉", "小吉", "奇遇签"];
+      const tierSel = document.createElement("select");
+      tiers.forEach((t) => {
+        const o = document.createElement("option");
+        o.value = t;
+        o.textContent = t;
+        tierSel.appendChild(o);
+      });
+      tierSel.value = existingItem?.tier || "大吉";
+
+      const slipTitleInput = document.createElement("input");
+      slipTitleInput.type = "text";
+      slipTitleInput.maxLength = 32;
+      slipTitleInput.required = true;
+      slipTitleInput.placeholder = "例如：星河糖霜日";
+      slipTitleInput.value = existingItem?.title || "";
+
+      const poemInput = document.createElement("input");
+      poemInput.type = "text";
+      poemInput.maxLength = 120;
+      poemInput.required = true;
+      poemInput.placeholder = "如：轻风拂过晚云边，今日好事自上门";
+      poemInput.value = existingItem?.poem || "";
+
+      const itemInput = document.createElement("input");
+      itemInput.type = "text";
+      itemInput.maxLength = 40;
+      itemInput.placeholder = "例如：温热桂花拿铁";
+      itemInput.value = existingItem?.lucky_item || "";
+
+      const colorInput = document.createElement("input");
+      colorInput.type = "text";
+      colorInput.maxLength = 32;
+      colorInput.placeholder = "例如：香槟金";
+      colorInput.value = existingItem?.lucky_color || "";
+
+      const questInput = document.createElement("textarea");
+      questInput.className = "cg-textarea";
+      questInput.rows = 2;
+      questInput.maxLength = 140;
+      questInput.required = true;
+      questInput.placeholder = "今天可以一起完成的小互动任务";
+      questInput.value = existingItem?.micro_quest || "";
+
+      const adviceInput = document.createElement("input");
+      adviceInput.type = "text";
+      adviceInput.maxLength = 160;
+      adviceInput.placeholder = "一句温柔或俏皮的今日寄语";
+      adviceInput.value = existingItem?.advice || "";
+
+      const enabledToggle = makeCgToggle("启用此自定义签文", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid";
+      row1.append(makeCgField("签等级", tierSel), makeCgField("签标题（必填）", slipTitleInput));
+      const row2 = document.createElement("div");
+      row2.className = "cg-form-grid";
+      row2.append(makeCgField("幸运物", itemInput), makeCgField("幸运色", colorInput));
+
+      fieldsHost.append(
+        row1,
+        makeCgField("签诗（必填）", poemInput),
+        row2,
+        makeCgField("今日微任务（必填）", questInput),
+        makeCgField("解签寄语", adviceInput),
+        enabledToggle.label,
+      );
+
+      readFields = () => {
+        const stitle = slipTitleInput.value.trim();
+        const poem = poemInput.value.trim();
+        const micro_quest = questInput.value.trim();
+        if (!stitle) return { ok: false, error: "签标题不能为空" };
+        if (!poem) return { ok: false, error: "签诗不能为空" };
+        if (!micro_quest) return { ok: false, error: "今日微任务不能为空" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            tier: tierSel.value,
+            title: stitle,
+            poem,
+            lucky_item: itemInput.value.trim() || "星光书签",
+            lucky_color: colorInput.value.trim() || "暖金色",
+            micro_quest,
+            advice: adviceInput.value.trim() || "保持好心情，今天会收到小小惊喜。",
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "telepathy_prompt") {
+      gameId = "telepathy_sync";
+      action = "save_custom_prompt";
+      iconName = "heart-handshake";
+      eyebrow = "心灵感应盲答 · 自定义题库";
+      title = isEdit ? "编辑自定义默契题" : "新建自定义默契题";
+
+      const cats = Array.isArray(detail?.categories) && detail.categories.length
+        ? detail.categories
+        : [
+          { id: "daily", label: "日常瞬间" },
+          { id: "taste", label: "口味偏好" },
+          { id: "brainhole", label: "奇思脑洞" },
+          { id: "companion", label: "陪伴默契" },
+        ];
+      const catSel = document.createElement("select");
+      cats.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = c.label;
+        catSel.appendChild(o);
+      });
+      catSel.value = existingItem?.category || "companion";
+
+      const qInput = document.createElement("textarea");
+      qInput.className = "cg-textarea";
+      qInput.rows = 3;
+      qInput.maxLength = 200;
+      qInput.required = true;
+      qInput.placeholder = "例如：如果突然多出一天假期，最想立刻去做什么？";
+      qInput.value = existingItem?.question || "";
+
+      const optsInput = document.createElement("input");
+      optsInput.type = "text";
+      optsInput.maxLength = 240;
+      optsInput.placeholder = "可选，用 | 分隔选项，如：海边吹风 | 宅家补番 | 逛夜市";
+      optsInput.value = Array.isArray(existingItem?.options) ? existingItem.options.join(" | ") : "";
+
+      const enabledToggle = makeCgToggle("启用此默契题", existingItem ? existingItem.enabled !== false : true);
+      fieldsHost.append(
+        makeCgField("题目分类", catSel),
+        makeCgField("默契题目（必填）", qInput),
+        makeCgField("可选选项（| 分隔，留空为开放简答题）", optsInput),
+        enabledToggle.label,
+      );
+
+      readFields = () => {
+        const question = qInput.value.trim();
+        if (question.length < 2) return { ok: false, error: "题目内容至少需要 2 个字" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            category: catSel.value || "companion",
+            question,
+            options: optsInput.value.trim(),
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "fate_event") {
+      gameId = "fate_dice";
+      action = "save_custom_event";
+      iconName = "dices";
+      eyebrow = "命运骰与剧情卡 · 自定义卡组";
+      title = isEdit ? "编辑自定义突发剧情卡" : "新建自定义突发剧情卡";
+
+      const genres = Array.isArray(detail?.genres) && detail.genres.length
+        ? detail.genres
+        : [
+          { id: "daily", label: "日常轻喜" },
+          { id: "sweet", label: "甜度升温" },
+          { id: "chaos", label: "整活混沌" },
+          { id: "adventure", label: "冒险奇遇" },
+        ];
+      const genreSel = document.createElement("select");
+      genres.forEach((g) => {
+        const o = document.createElement("option");
+        o.value = g.id;
+        o.textContent = g.label;
+        genreSel.appendChild(o);
+      });
+      genreSel.value = existingItem?.genre || "daily";
+
+      const evTitleInput = document.createElement("input");
+      evTitleInput.type = "text";
+      evTitleInput.maxLength = 48;
+      evTitleInput.required = true;
+      evTitleInput.placeholder = "例如：天台意外流星雨";
+      evTitleInput.value = existingItem?.title || "";
+
+      const sceneInput = document.createElement("textarea");
+      sceneInput.className = "cg-textarea";
+      sceneInput.rows = 3;
+      sceneInput.maxLength = 260;
+      sceneInput.required = true;
+      sceneInput.placeholder = "描述突发的小场景与转折氛围";
+      sceneInput.value = existingItem?.scene || "";
+
+      const hookInput = document.createElement("input");
+      hookInput.type = "text";
+      hookInput.maxLength = 180;
+      hookInput.placeholder = "可选：抛给对方的选择或接戏钩子";
+      hookInput.value = existingItem?.hook || "";
+
+      const enabledToggle = makeCgToggle("启用此突发剧情卡", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid";
+      row1.append(makeCgField("剧情类型", genreSel), makeCgField("剧情卡标题（必填）", evTitleInput));
+      fieldsHost.append(
+        row1,
+        makeCgField("场景描述（必填）", sceneInput),
+        makeCgField("互动钩子（可选）", hookInput),
+        enabledToggle.label,
+      );
+
+      readFields = () => {
+        const evTitle = evTitleInput.value.trim();
+        const scene = sceneInput.value.trim();
+        if (!evTitle) return { ok: false, error: "剧情卡标题不能为空" };
+        if (scene.length < 2) return { ok: false, error: "场景描述至少需要 2 个字" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            genre: genreSel.value || "daily",
+            title: evTitle,
+            scene,
+            hook: hookInput.value.trim(),
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    }
+
+    if (eyebrowEl) eyebrowEl.textContent = eyebrow;
+    if (titleEl) titleEl.textContent = title;
+    if (iconWrap) setIconContent(iconWrap, iconName);
+
+    cgItemDialogCtx = { gameId, action, kind, scopeCtrl, readFields };
+    dlg.showModal();
+    icons();
+  }
+
+  async function saveCgItemFromDialog() {
+    if (!cgItemDialogCtx) return;
+    const { gameId, action, scopeCtrl, readFields } = cgItemDialogCtx;
+    const fieldsRes = readFields();
+    if (!fieldsRes.ok) {
+      showToast(fieldsRes.error || "请检查必填项", "error");
+      return;
+    }
+    const scopeRes = scopeCtrl.readTargets();
+    if (!scopeRes.ok) {
+      showToast(scopeRes.error, "error");
+      return;
+    }
+
+    const saveBtn = document.getElementById("cgItemSaveBtn");
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const payload = {
+        ...fieldsRes.payload,
+        private_targets: scopeRes.targets,
+      };
+      const res = await runChatGameAction(gameId, action, payload, { toastSuccess: true });
+      if (res) {
+        document.getElementById("cgItemDialog")?.close();
+      }
+    } finally {
+      if (saveBtn) saveBtn.disabled = false;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // SURPRISE BOX SEAL ROWS, POOL DIALOG & JSON DIALOG
+  // -------------------------------------------------------------------------
   function refreshSealRowIndices() {
     const container = document.getElementById("cgSealRows");
     if (!container) return;
@@ -4734,9 +7030,7 @@
     rmBtn.className = "icon-button cg-seal-remove";
     rmBtn.title = "移除此盒";
     rmBtn.setAttribute("aria-label", "移除此盒");
-    const rmIcon = document.createElement("i");
-    rmIcon.setAttribute("data-lucide", "x");
-    rmBtn.appendChild(rmIcon);
+    rmBtn.appendChild(createLucideIcon("x"));
     rmBtn.addEventListener("click", () => {
       if (container.children.length <= 2) return;
       row.remove();
@@ -4746,10 +7040,10 @@
     row.append(idx, wrapInput, contentInput, secretInput, rmBtn);
     container.appendChild(row);
     refreshSealRowIndices();
-    if (window.lucide?.createIcons) window.lucide.createIcons();
+    icons();
   }
 
-  async function loadChatGames({ animate = false } = {}) {
+  async function loadChatGames({ animate = false, silent = false } = {}) {
     try {
       await bridge();
       const data = await endpoint("GET", "chat-games");
@@ -4759,39 +7053,52 @@
         if (panel) animatePanelEnter(panel);
       }
     } catch (error) {
-      showToast(error?.message || "加载对话互动配置失败", "error");
+      if (!silent) {
+        showToast(error?.message || "加载对话互动配置失败", "error");
+      }
+    }
+  }
+
+  async function saveChatGameConfigPayload(payload, triggerBtn = null, successText = "对话互动配置已保存并热生效") {
+    if (triggerBtn) triggerBtn.disabled = true;
+    try {
+      const data = await endpoint("POST", "chat-games/config", payload);
+      const snap = unwrapChatGamesSnapshot(data);
+      if (snap) renderChatGamesSnapshot(snap);
+      showToast(successText, "success");
+    } catch (error) {
+      showToast(error?.message || "保存配置失败", "error");
+    } finally {
+      if (triggerBtn) triggerBtn.disabled = false;
     }
   }
 
   async function saveChatGamesConfig() {
     const btn = document.getElementById("cgSaveConfigBtn");
-    if (btn) btn.disabled = true;
-    try {
-      const payload = {
-        enabled: Boolean(document.getElementById("cgEnabled")?.checked),
-        allow_group: Boolean(document.getElementById("cgAllowGroup")?.checked),
-        allow_private: Boolean(document.getElementById("cgAllowPrivate")?.checked),
-        allow_peek: Boolean(document.getElementById("cgAllowPeek")?.checked),
-        default_box_count: Number(document.getElementById("cgDefaultCount")?.value || 3),
-        secret_rate: Number(document.getElementById("cgSecretRate")?.value || 18),
-      };
-      const data = await endpoint("POST", "chat-games/config", payload);
-      renderChatGamesSnapshot(data);
-      showToast("对话互动配置已保存并热生效", "success");
-    } catch (error) {
-      showToast(error?.message || "保存配置失败", "error");
-    } finally {
-      if (btn) btn.disabled = false;
-    }
+    const payload = {
+      surprise_box_enabled: Boolean(document.getElementById("cgEnabled")?.checked),
+      surprise_box_allow_group: Boolean(document.getElementById("cgAllowGroup")?.checked),
+      surprise_box_allow_private: Boolean(document.getElementById("cgAllowPrivate")?.checked),
+      surprise_box_allow_peek: Boolean(document.getElementById("cgAllowPeek")?.checked),
+      surprise_box_default_count: Number(document.getElementById("cgDefaultCount")?.value || 3),
+      surprise_box_secret_rate: Number(document.getElementById("cgSecretRate")?.value || 18),
+    };
+    await saveChatGameConfigPayload(payload, btn, "双向惊喜盲盒配置已保存并热生效");
   }
 
-  async function runChatGameAction(action, payload = {}, { toastSuccess = true } = {}) {
+  async function runChatGameAction(gameId, action, payload = {}, { toastSuccess = true } = {}) {
     try {
-      const body = { game_id: "surprise_box", action, ...payload };
+      const body = { game_id: gameId || "surprise_box", action, payload };
       const data = await endpoint("POST", "chat-games/action", body);
       if (action === "export_pools") return data;
-      renderChatGamesSnapshot(data);
-      if (toastSuccess) showToast("操作已生效", "success");
+      const snap = unwrapChatGamesSnapshot(data);
+      if (snap && (snap.catalog || snap.games || snap.surprise_box)) {
+        renderChatGamesSnapshot(snap);
+      }
+      if (toastSuccess) {
+        const msg = data?.result?.message || data?.message || "操作已生效";
+        showToast(msg, "success");
+      }
       return data;
     } catch (error) {
       showToast(error?.message || "操作失败", "error");
@@ -4802,7 +7109,7 @@
   async function submitSealCustomBoxes() {
     const btn = document.getElementById("cgSubmitSealBtn");
     const convSelect = document.getElementById("cgSealConvSelect");
-    const convs = Array.isArray(chatGamesSnapshot?.conversations) ? chatGamesSnapshot.conversations : [];
+    const convs = getRecentConversations(chatGamesSnapshot);
     let target = {};
     if (convSelect && convSelect.value !== "__manual__") {
       const found = convs.find((c) => c.conversation_key === convSelect.value);
@@ -4838,6 +7145,7 @@
     if (btn) btn.disabled = true;
     try {
       const res = await runChatGameAction(
+        "surprise_box",
         "seal_custom",
         {
           ...target,
@@ -4893,7 +7201,9 @@
       const prefix = e.rarity === "secret" ? "[隐藏] " : (e.rarity === "rare" ? "[稀有] " : "");
       const detail = e.detail ? ` | ${e.detail}` : "";
       const sec = e.secret_note ? ` // ${e.secret_note}` : "";
-      return `${prefix}${e.title || ""}${detail}${sec}`;
+      const entryTargets = normalizeTargetTokens(e.private_targets);
+      const targetSuffix = entryTargets.length ? ` @private:${entryTargets.join(",")}` : "";
+      return `${prefix}${e.title || ""}${detail}${sec}${targetSuffix}`;
     }).join("\n");
     setVal("poolEntriesInput", entryLines);
 
@@ -4907,13 +7217,43 @@
     setVal("poolVisualInput", pool?.visual_hint_template || "");
     const enEl = document.getElementById("poolEnabledInput");
     if (enEl) enEl.checked = pool ? pool.enabled !== false : true;
+
+    const scopeMount = document.getElementById("poolPrivateScopeMount");
+    if (scopeMount) {
+      poolScopeController = createPrivateScopePicker(
+        pool?.private_targets || [],
+        getPrivateConversations(chatGamesSnapshot),
+      );
+      scopeMount.replaceChildren(poolScopeController.element);
+    }
+
     syncPoolModeFields();
     dlg.showModal();
+    icons();
   }
 
   async function saveBoxPoolFromDialog() {
     const poolId = document.getElementById("poolIdInput")?.value?.trim().toLowerCase() || "";
     const name = document.getElementById("poolNameInput")?.value?.trim() || "";
+    if (!/^[a-z0-9_]{2,32}$/.test(poolId)) {
+      showToast("盒池英文 ID 需为 2-32 位小写字母、数字或下划线", "error");
+      return;
+    }
+    if (!name) {
+      showToast("请填写盒池显示名称", "error");
+      return;
+    }
+
+    let privateTargets = [];
+    if (poolScopeController) {
+      const scopeRes = poolScopeController.readTargets();
+      if (!scopeRes.ok) {
+        showToast(scopeRes.error, "error");
+        return;
+      }
+      privateTargets = scopeRes.targets;
+    }
+
     const aliases = (document.getElementById("poolAliasesInput")?.value || "")
       .split(/[,，、\s]+/)
       .map((s) => s.trim())
@@ -4941,6 +7281,7 @@
       followups,
       visual_hint_template,
       enabled,
+      private_targets: privateTargets,
     };
 
     if (mode === "simple") {
@@ -4951,6 +7292,12 @@
       pool.entries = lines.map((line) => {
         let rarity = "common";
         let rest = line;
+        let entryPrivateTargets = [];
+        const privMatch = rest.match(/\s*(?:@private[:：]\s*|【私聊[:：]\s*)([^】\r\n]+?)(?:】)?\s*$/i);
+        if (privMatch) {
+          entryPrivateTargets = normalizeTargetTokens(privMatch[1]);
+          rest = rest.slice(0, privMatch.index).trim();
+        }
         if (rest.startsWith("[隐藏]") || rest.startsWith("【隐藏】")) {
           rarity = "secret";
           rest = rest.slice(4).trim();
@@ -4965,6 +7312,7 @@
           detail: detailPart.trim(),
           secret_note: secretPart.trim(),
           rarity,
+          private_targets: entryPrivateTargets,
         };
       }).filter((e) => e.title);
     } else {
@@ -4981,7 +7329,7 @@
       }).filter(Boolean);
     }
 
-    const res = await runChatGameAction("save_pool", { pool }, { toastSuccess: false });
+    const res = await runChatGameAction("surprise_box", "save_pool", { pool }, { toastSuccess: false });
     if (res) {
       showToast(`自定义盒池「${name}」已保存`, "success");
       document.getElementById("boxPoolDialog")?.close();
@@ -4999,13 +7347,14 @@
     const actLabel = document.getElementById("boxJsonActionLabel");
 
     if (mode === "export") {
-      const res = await runChatGameAction("export_pools", {}, { toastSuccess: false });
+      const res = await runChatGameAction("surprise_box", "export_pools", {}, { toastSuccess: false });
       if (!res) return;
+      const exported = res?.result?.export || res?.export || { pools: [] };
       if (titleEl) titleEl.textContent = "导出自定义盒池 JSON";
       if (hintEl) hintEl.textContent = "复制下方 JSON 即可备份或分享给其他星光游戏伴侣实例。";
       if (area) {
         area.readOnly = true;
-        area.value = JSON.stringify(res.export || { pools: [] }, null, 2);
+        area.value = JSON.stringify(exported, null, 2);
       }
       if (ovRow) ovRow.hidden = true;
       if (actLabel) actLabel.textContent = "复制 JSON";
@@ -5027,12 +7376,7 @@
     const dlg = document.getElementById("boxJsonDialog");
     if (jsonDialogMode === "export") {
       const text = area?.value || "";
-      try {
-        await navigator.clipboard.writeText(text);
-        showToast("自定义盒池 JSON 已复制到剪贴板", "success");
-      } catch {
-        showToast("请手动全选文本框内容复制", "info");
-      }
+      await copyText(text, "自定义盒池 JSON 已复制到剪贴板");
       return;
     }
     let parsed;
@@ -5043,7 +7387,7 @@
       return;
     }
     const overwrite = Boolean(document.getElementById("boxJsonOverwrite")?.checked);
-    const res = await runChatGameAction("import_pools", { data: parsed, overwrite }, { toastSuccess: false });
+    const res = await runChatGameAction("surprise_box", "import_pools", { data: parsed, overwrite }, { toastSuccess: false });
     if (res) {
       showToast("自定义盒池导入完成", "success");
       dlg?.close();
@@ -5120,6 +7464,7 @@
   document.getElementById("cgNewPoolBtn")?.addEventListener("click", () => openBoxPoolDialog(null));
   document.getElementById("poolModeSelect")?.addEventListener("change", syncPoolModeFields);
   document.getElementById("saveBoxPoolBtn")?.addEventListener("click", saveBoxPoolFromDialog);
+  document.getElementById("cgItemSaveBtn")?.addEventListener("click", saveCgItemFromDialog);
   document.getElementById("cgExportPoolsBtn")?.addEventListener("click", () => openBoxJsonDialog("export"));
   document.getElementById("cgImportPoolsBtn")?.addEventListener("click", () => openBoxJsonDialog("import"));
   document.getElementById("boxJsonActionBtn")?.addEventListener("click", handleBoxJsonDialogSubmit);
@@ -5252,14 +7597,6 @@
   document.getElementById("confirmAssign").addEventListener("click", confirmAssign);
   document.getElementById("confirmProceed").addEventListener("click", () => resolveConfirmation(true));
 
-  assignDialog.addEventListener("click", (event) => {
-    if (event.target === assignDialog) assignDialog.close();
-  });
-
-  confirmDialog.addEventListener("click", (event) => {
-    if (event.target === confirmDialog) resolveConfirmation(false);
-  });
-
   confirmDialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     resolveConfirmation(false);
@@ -5268,6 +7605,50 @@
   confirmDialog.addEventListener("close", () => {
     if (confirmResolver) resolveConfirmation(false);
   });
+
+  function initAllDialogs() {
+    const formSubmitHandlers = {
+      boxPoolForm: saveBoxPoolFromDialog,
+      cgItemForm: saveCgItemFromDialog,
+      boxJsonForm: handleBoxJsonDialogSubmit,
+      assignForm: confirmAssign,
+      confirmForm: () => resolveConfirmation(true),
+    };
+
+    document.querySelectorAll("dialog").forEach((dlg) => {
+      const closeDialog = () => {
+        if (dlg === confirmDialog) {
+          resolveConfirmation(false);
+        } else if (dlg.open) {
+          dlg.close("cancel");
+        }
+      };
+
+      dlg.querySelectorAll("[data-dialog-close]").forEach((btn) => {
+        btn.addEventListener("click", (event) => {
+          event.preventDefault();
+          closeDialog();
+        });
+      });
+
+      dlg.addEventListener("click", (event) => {
+        if (event.target === dlg) {
+          closeDialog();
+        }
+      });
+
+      const form = dlg.querySelector("form");
+      if (form) {
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          const handler = formSubmitHandlers[form.id];
+          if (typeof handler === "function") {
+            handler();
+          }
+        });
+      }
+    });
+  }
 
   // Memories panel event bindings
   document.getElementById("reloadMemoriesAction")?.addEventListener("click", () => loadMemories({ animate: false }));
@@ -5407,10 +7788,7 @@
     if (activeDetailRecap) deleteMemoryRecord(activeDetailRecap);
   });
 
-  memoryDetailDialog?.addEventListener("click", (event) => {
-    if (event.target === memoryDetailDialog) memoryDetailDialog.close();
-  });
-
+  initAllDialogs();
   initPerfMode();
   initTheme();
   initServicesDock();
