@@ -2004,6 +2004,18 @@
         "default": 18,
         "hint": "范围 0-50；数值越高越容易抽到带隐藏彩蛋或彩蛋纸条的稀有盲盒。"
       },
+      "surprise_box_allow_instant_theme": {
+        "description": "允许即时自由主题盲盒（免后台预设）",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后，用户在聊天中直接说「来开个 XXX 盲盒」时，未预设的主题会自动转为一次性 AI 自由生成盲盒，由 Bot 按上下文、关系与人设自主把握内容与拒绝边界。"
+      },
+      "surprise_box_instant_allow_group": {
+        "description": "允许在群聊中使用即时自由主题盲盒",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后仅私聊可使用即时自由主题盲盒，群聊仅允许游玩已预设的内置/自定义盒池；无论是否开启，Bot 均可按人设拒绝恶意或不合适的盲盒。"
+      },
       "taboo_trap_enabled": {
         "description": "启用「禁词地雷」",
         "type": "bool",

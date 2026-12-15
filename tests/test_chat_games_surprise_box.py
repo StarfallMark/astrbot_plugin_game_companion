@@ -532,7 +532,7 @@ async def test_ai_prompt_pool_option_a_and_option_b_pregeneration_with_private_s
     assert open_a["ai_generation"]["prompt"].startswith("随机生成一件")
     assert open_a["ai_generation"]["variation_seed"]
     assert open_a["ai_generation"]["dimensions"] == ["奇物名称", "材质与效果", "附赠便签"]
-    assert "AI 即兴模式" in open_a["narration_hint"]
+    assert "AI 自由生成模式" in open_a["narration_hint"]
 
     peek_a = json.loads(await plugin.surprise_box_tool(ev_p1, action="peek"))
     assert peek_a["ok"] is True
@@ -615,3 +615,137 @@ async def test_ai_prompt_pool_option_a_and_option_b_pregeneration_with_private_s
     assert open_fb["ok"] is True
     assert open_fb["ai_dynamic"] is True
     assert open_fb["ai_generation"]["prompt"] == "生成一件有趣的桌面小物与小纸条。"
+
+
+@pytest.mark.asyncio
+async def test_instant_adhoc_theme_and_bot_refusal_autonomy(tmp_path: Path) -> None:
+    plugin = _make_plugin(tmp_path)
+    ev_priv = _fake_event(
+        session_id="aiocqhttp:FriendMessage:10001",
+        sender_id="10001",
+        sender_name="星旅人",
+    )
+    ev_grp = _fake_event(
+        session_id="aiocqhttp:GroupMessage:20001",
+        group_id="20001",
+        sender_id="99999",
+        sender_name="路人甲",
+    )
+
+    # 1. Instant free-theme works without creating any Admin pool & never pollutes _custom_pools
+    prep_inst = json.loads(
+        await plugin.surprise_box_tool(ev_priv, action="prepare", theme="星际微醺夜话", count=3)
+    )
+    assert prep_inst["ok"] is True
+    assert prep_inst["theme_id"] == "instant_adhoc"
+    assert prep_inst["theme_label"] == "星际微醺夜话"
+    assert prep_inst["ai_dynamic"] is True
+    assert plugin.surprise_box.summary_stats()["custom_pools"] == 0
+
+    open_inst = json.loads(
+        await plugin.surprise_box_tool(ev_priv, action="open", box_index=2)
+    )
+    assert open_inst["ok"] is True
+    assert open_inst["ai_dynamic"] is True
+    assert "星际微醺夜话" in open_inst["ai_generation"]["prompt"]
+    assert "自主把握风格、尺度与细节" in open_inst["ai_generation"]["prompt"]
+    assert "拒绝" in open_inst["narration_hint"]
+
+    # 2. Group instant-theme toggle isolates group while private still works
+    cfg_changes = plugin._validated_chat_games_config(
+        {
+            "surprise_box_allow_instant_theme": True,
+            "surprise_box_instant_allow_group": False,
+        }
+    )
+    assert cfg_changes["chat_games.surprise_box_allow_instant_theme"] is True
+    assert cfg_changes["chat_games.surprise_box_instant_allow_group"] is False
+    plugin.surprise_box.configure({"allow_instant_theme": True, "instant_allow_group": False})
+
+    grp_blocked = json.loads(
+        await plugin.surprise_box_tool(ev_grp, action="prepare", theme="陌生人临时主题")
+    )
+    assert grp_blocked["ok"] is False
+    assert "群聊未开放" in grp_blocked["error"]
+
+    # Built-in pool in group still works normally
+    grp_builtin = json.loads(
+        await plugin.surprise_box_tool(ev_grp, action="prepare", theme="投喂")
+    )
+    assert grp_builtin["ok"] is True
+    assert grp_builtin["theme_id"] == "daily_treat"
+
+    # Private instant theme still works when only group instant is disabled
+    priv_still_ok = json.loads(
+        await plugin.surprise_box_tool(ev_priv, action="open", theme="深夜心灵树洞")
+    )
+    assert priv_still_ok["ok"] is True
+    assert priv_still_ok["pool_id"] == "instant_adhoc"
+
+    # Disabling instant theme globally blocks unknown themes everywhere
+    plugin.surprise_box.configure({"allow_instant_theme": False})
+    globally_blocked = json.loads(
+        await plugin.surprise_box_tool(ev_priv, action="prepare", theme="未预设主题")
+    )
+    assert globally_blocked["ok"] is False
+    assert "找不到盲盒主题" in globally_blocked["error"]
+
+    # 3. Stranger seals a box in group -> prompt hint shows social context & refusal right
+    conv_grp = ChatConversation.from_event(ev_grp)
+    plugin.surprise_box.seal_custom_boxes(
+        conv_grp,
+        items=[
+            {"wrapper": "可疑黑盒", "content": "恶意越界内容1"},
+            {"wrapper": "奇怪红盒", "content": "恶意越界内容2"},
+        ],
+        recipient="bot",
+        sender_name="路人甲",
+    )
+    req_grp = SimpleNamespace(system_prompt="SYS", extra_user_content_parts=[])
+    ask_grp_ev = _fake_event(
+        session_id="aiocqhttp:GroupMessage:20001",
+        group_id="20001",
+        sender_id="99999",
+        sender_name="路人甲",
+        message_str="快把我塞的盲盒拆开！",
+    )
+    await plugin.on_chat_games_llm_request(ask_grp_ev, req_grp)
+    assert len(req_grp.extra_user_content_parts) == 1
+    p0 = req_grp.extra_user_content_parts[0]
+    hint = (p0 if isinstance(p0, dict) else p0.model_dump_for_context())["text"]
+    assert "群聊" in hint
+    assert "路人甲" in hint
+    assert 'action="decline"' in hint
+    assert "拒绝打开" in hint
+    assert "恶意越界内容1" not in hint
+
+    # 4. Bot declines & voids the batch via Chinese alias -> batch cleared & future hints gone
+    dec_res = json.loads(
+        await plugin.surprise_box_tool(ask_grp_ev, action="拒开", theme="不接受陌生人的越界盲盒")
+    )
+    assert dec_res["ok"] is True
+    assert dec_res["action"] == "decline"
+    assert dec_res["declined"] is True
+    assert dec_res["had_active_batch"] is True
+    assert plugin.surprise_box.active_batch_view(conv_grp) is None
+    assert plugin.surprise_box.summary_stats()["total_declined"] >= 1
+
+    # Next turn in group injects ZERO box hints after decline
+    after_req = SimpleNamespace(system_prompt="SYS", extra_user_content_parts=[])
+    after_ev = _fake_event(
+        session_id="aiocqhttp:GroupMessage:20001",
+        group_id="20001",
+        sender_id="99999",
+        sender_name="路人甲",
+        message_str="哼",
+    )
+    await plugin.on_chat_games_llm_request(after_ev, after_req)
+    assert after_req.extra_user_content_parts == []
+
+    # Declining when no batch exists succeeds cleanly (e.g. refusing a box creation request)
+    empty_dec = json.loads(
+        await plugin.surprise_box_tool(after_ev, action="decline", theme="拒绝创建")
+    )
+    assert empty_dec["ok"] is True
+    assert empty_dec["declined"] is True
+    assert empty_dec["had_active_batch"] is False

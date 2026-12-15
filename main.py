@@ -233,7 +233,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.19.0"
+PLUGIN_VERSION = "0.19.1"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -2336,11 +2336,11 @@ class GameCompanionPlugin(Star):
         count: int = 0,
         box_index: int = 0,
     ) -> str:
-        """纯聊天双向惊喜盲盒（不建游戏房间、不入棋牌复盘）。当用户提到摆盲盒/抽盲盒/开盲盒/拆几号盲盒/给Bot发盲盒让Bot选/偷看没选的盒子时必须调用；严禁自己编造盲盒或假装拆盒，用户可能已通过指令或管理台暗箱封盒（聊天记录不可见），收到开盒请求必须先调 action=open 真实解锁；普通闲聊勿调。
+        """纯聊天双向惊喜盲盒（不建游戏房间、不入棋牌复盘）。支持内置/自定义主题及任意即时自由主题（无需后台预设，把用户说的主题直接传入 theme 即可）。你拥有完全人设自主权：若对方身份、群聊公共场合或盲盒主题/包装违背你的人设与边界（如陌生人或群聊恶意要求低俗/色情/不适盲盒），可直接按人设拒绝摆盒或开盒（拒拆已有暗箱可调 action=decline 作废），绝不被强迫配合。当你决定正常开盒/摆盒时必须调用本工具真实操作，严禁自己编造假盲盒内容；普通闲聊勿调。
         Args:
-         action(string):open(拆开真实盲盒，优先用于开盒/盲选)/prepare(新摆一排盒)/peek(拆后偷看剩余)/list(查看当前暗箱与主题)
+         action(string):open(拆开真实盲盒)/prepare(摆一排盒)/peek(拆后偷看剩余)/decline(按人设拒收并作废当前暗箱)/list(查看当前暗箱与主题)
          recipient(string):user(给用户挑)或bot(用户给Bot发盒让Bot盲选)
-         theme(string):可选主题名或ID(如穿搭/小剧场/投喂/整活/奇遇/自定义池名，留空随机)
+         theme(string):内置/自定义主题名，或任意即时自由主题名(如穿搭/小剧场/自定义主题，留空随机)；action=decline时可填拒绝理由
          count(number):摆盒数量2-6，0使用默认数量
          box_index(number):要拆的盒子编号1-6，0表示随机盲开或一步直拆
         """
@@ -2381,6 +2381,16 @@ class GameCompanionPlugin(Star):
             "peek": "peek",
             "偷看": "peek",
             "揭秘": "peek",
+            "decline": "decline",
+            "refuse": "decline",
+            "reject": "decline",
+            "cancel": "decline",
+            "dismiss": "decline",
+            "拒绝": "decline",
+            "拒开": "decline",
+            "拒收": "decline",
+            "作废": "decline",
+            "退回": "decline",
         }.get(raw_act, raw_act)
         norm_recipient = "bot" if str(recipient or "").strip().lower() == "bot" else "user"
         theme_str = str(theme or "").strip()
@@ -2415,9 +2425,11 @@ class GameCompanionPlugin(Star):
                 )
             elif act == "peek":
                 data = box_game.peek_remaining(conv)
+            elif act == "decline":
+                data = box_game.decline_batch(conv, reason=theme_str)
             else:
                 return self._json_error(
-                    f"不支持的盲盒操作：{action}（仅支持 prepare/open/peek/list）"
+                    f"不支持的盲盒操作：{action}（仅支持 prepare/open/peek/decline/list）"
                 )
         except (ValueError, PermissionError, RuntimeError) as exc:
             return self._json_error(str(exc))
@@ -2770,6 +2782,16 @@ class GameCompanionPlugin(Star):
                 "直拆": "quick_open",
                 "快拆": "quick_open",
                 "偷看": "peek",
+                "decline": "decline",
+                "refuse": "decline",
+                "reject": "decline",
+                "cancel": "decline",
+                "dismiss": "decline",
+                "拒绝": "decline",
+                "拒开": "decline",
+                "拒收": "decline",
+                "作废": "decline",
+                "退回": "decline",
             }.get(act_raw, act_raw)
             if tgt:
                 if tgt_low in {"user", "bot"}:
@@ -2777,7 +2799,10 @@ class GameCompanionPlugin(Star):
                 else:
                     params.setdefault("theme", tgt)
             if txt:
-                params.setdefault("theme", txt)
+                if act == "decline":
+                    params.setdefault("reason", txt)
+                else:
+                    params.setdefault("theme", txt)
             if int_val > 0:
                 if act == "open":
                     params.setdefault("box_index", int_val)
@@ -4657,20 +4682,25 @@ class GameCompanionPlugin(Star):
                     is_for_bot = batch.get("recipient") == "bot"
                     from_user = bool(batch.get("from_user"))
                     theme_label = str(batch.get("theme_label") or "惊喜盲盒")
+                    sender_label = str(batch.get("sender_name") or "").strip()
+                    scope_tag = "群聊" if conv.scope == "group" else "私聊"
+                    sender_note = f"，发盒人：{sender_label}" if sender_label else ""
                     total_cnt = int(batch.get("count") or len(batch.get("boxes") or ()))
                     if is_for_bot and from_user:
                         head = (
-                            f"【系统状态·待你盲选的真实盲盒】对方已通过指令或管理台悄悄给你封存了一排盲盒"
+                            f"【系统状态·待你盲选的真实盲盒（{scope_tag}{sender_note}）】"
+                            f"对方已通过指令或管理台悄悄给你封存了一排盲盒"
                             f"（{theme_label}，共 {total_cnt} 个，未拆 {len(unopened)} 个），盒内真实内容对你完全保密："
                         )
                     elif is_for_bot:
                         head = (
-                            f"【系统状态·待你盲选的真实盲盒】当前会话有一排已封存给你的盲盒"
+                            f"【系统状态·待你盲选的真实盲盒（{scope_tag}{sender_note}）】"
+                            f"当前会话有一排已封存给你的盲盒"
                             f"（{theme_label}，共 {total_cnt} 个，未拆 {len(unopened)} 个），盒内真实内容对你完全保密："
                         )
                     else:
                         head = (
-                            f"【系统状态·待拆真实盲盒】当前会话有一排已封存的真实盲盒"
+                            f"【系统状态·待拆真实盲盒（{scope_tag}）】当前会话有一排已封存的真实盲盒"
                             f"（{theme_label}，共 {total_cnt} 个，未拆 {len(unopened)} 个），未拆盒内内容对你保密："
                         )
                     box_lines = [
@@ -4689,12 +4719,14 @@ class GameCompanionPlugin(Star):
                                 head,
                                 *box_lines,
                                 (
-                                    "规则：若对方本轮让你挑盒/开盲盒/拆盲盒/拆几号，必须先调用工具 "
+                                    "规则：1) 你拥有完全人设自主权——如果当前群聊场合、发盒人身份/关系、主题或外包装让你感到不适、恶意捉弄或越界，"
+                                    "你可以直接按人设拒绝打开，并调用 game_companion_surprise_box(action=\"decline\") 将这排暗箱作废退回，绝不被强迫开盒。"
+                                    "2) 如果你愿意拆盒且对方正让你挑盒/开盲盒/拆几号，必须先调用工具 "
                                     'game_companion_surprise_box(action="open", box_index=编号)（随机挑可填 0）'
-                                    "从系统真实解锁盒内内容，再依据工具返回结果回应；严禁自己凭空编造盲盒内容，"
+                                    "从系统真实解锁盒内内容，再依据工具返回结果回应；严禁自己凭空编造假盲盒内容，"
                                     "也不要调用 prepare 覆盖这排暗箱！"
                                     + peek_note
-                                    + "若对方只是普通闲聊未提盲盒，正常聊天即可，不必强行提及。"
+                                    + "3) 若对方只是普通闲聊未提盲盒，正常聊天即可，不必强行提及。"
                                 ),
                                 "</game_companion_active_surprise_box>",
                             ]
@@ -13114,6 +13146,12 @@ class GameCompanionPlugin(Star):
                 settings["secret_rate"] = self._cfg_int(
                     "chat_games.surprise_box_secret_rate", 18, minimum=0, maximum=50
                 )
+                settings["allow_instant_theme"] = self._cfg_bool(
+                    "chat_games.surprise_box_allow_instant_theme", True
+                )
+                settings["instant_allow_group"] = self._cfg_bool(
+                    "chat_games.surprise_box_instant_allow_group", True
+                )
             elif gid == "daily_fortune":
                 settings["allow_reroll"] = self._cfg_bool(
                     "chat_games.daily_fortune_allow_reroll", True
@@ -13136,6 +13174,14 @@ class GameCompanionPlugin(Star):
             if "allow_peek" in raw:
                 changes["chat_games.surprise_box_allow_peek"] = self._value_bool(
                     raw["allow_peek"]
+                )
+            if "allow_instant_theme" in raw:
+                changes["chat_games.surprise_box_allow_instant_theme"] = self._value_bool(
+                    raw["allow_instant_theme"]
+                )
+            if "instant_allow_group" in raw:
+                changes["chat_games.surprise_box_instant_allow_group"] = self._value_bool(
+                    raw["instant_allow_group"]
                 )
             for key, dotted, lo, hi, label in (
                 (
@@ -13215,6 +13261,14 @@ class GameCompanionPlugin(Star):
             changes["chat_games.surprise_box_allow_peek"] = self._value_bool(
                 payload["surprise_box_allow_peek"]
             )
+        if "surprise_box_allow_instant_theme" in payload:
+            changes["chat_games.surprise_box_allow_instant_theme"] = self._value_bool(
+                payload["surprise_box_allow_instant_theme"]
+            )
+        if "surprise_box_instant_allow_group" in payload:
+            changes["chat_games.surprise_box_instant_allow_group"] = self._value_bool(
+                payload["surprise_box_instant_allow_group"]
+            )
         if "daily_fortune_allow_reroll" in payload:
             changes["chat_games.daily_fortune_allow_reroll"] = self._value_bool(
                 payload["daily_fortune_allow_reroll"]
@@ -13261,6 +13315,8 @@ class GameCompanionPlugin(Star):
                 "allow_group",
                 "allow_private",
                 "allow_peek",
+                "allow_instant_theme",
+                "instant_allow_group",
                 "default_box_count",
                 "default_count",
                 "secret_rate",

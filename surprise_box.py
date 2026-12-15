@@ -607,6 +607,8 @@ class SurpriseBoxGame(BaseChatGame):
         default_box_count: int = 3,
         allow_peek: bool = True,
         secret_rate: int = 18,
+        allow_instant_theme: bool = True,
+        instant_allow_group: bool = True,
         batch_ttl_seconds: int = _DEFAULT_BATCH_TTL_SECONDS,
     ) -> None:
         super().__init__()
@@ -616,6 +618,8 @@ class SurpriseBoxGame(BaseChatGame):
         self.default_box_count = max(2, min(int(default_box_count), 6))
         self.allow_peek = bool(allow_peek)
         self.secret_rate = max(0, min(int(secret_rate), 50))
+        self.allow_instant_theme = bool(allow_instant_theme)
+        self.instant_allow_group = bool(instant_allow_group)
         self.batch_ttl_seconds = max(300, int(batch_ttl_seconds))
 
         self._builtin_by_id: dict[str, dict[str, Any]] = {
@@ -631,6 +635,7 @@ class SurpriseBoxGame(BaseChatGame):
             "secret_opened": 0,
             "bot_picked": 0,
             "user_sealed": 0,
+            "total_declined": 0,
         }
         self._load()
 
@@ -649,6 +654,10 @@ class SurpriseBoxGame(BaseChatGame):
                     self.secret_rate = max(0, min(int(settings["secret_rate"]), 50))
                 except (TypeError, ValueError):
                     pass
+            if "allow_instant_theme" in settings:
+                self.allow_instant_theme = bool(settings["allow_instant_theme"])
+            if "instant_allow_group" in settings:
+                self.instant_allow_group = bool(settings["instant_allow_group"])
             if "disabled_builtin_pools" in settings and isinstance(
                 settings["disabled_builtin_pools"], (list, tuple, set)
             ):
@@ -750,18 +759,57 @@ class SurpriseBoxGame(BaseChatGame):
                     result.append(filtered)
             return result
 
+    @staticmethod
+    def _build_instant_pool(
+        theme: str, conv: ChatConversation | None = None
+    ) -> dict[str, Any]:
+        """Synthesize an ephemeral (non-persisted) AI box pool for any ad-hoc theme."""
+        clean_theme = _clean(theme, 64) or "即时惊喜盲盒"
+        scope_label = (
+            "群聊公共场合"
+            if (conv is not None and conv.scope == "group")
+            else "私聊互动场合"
+        )
+        return {
+            "pool_id": "instant_adhoc",
+            "name": clean_theme,
+            "aliases": [],
+            "description": f"即时自由主题盲盒：{clean_theme}",
+            "icon": "sparkles",
+            "mode": "ai_prompt",
+            "builtin": False,
+            "ephemeral": True,
+            "enabled": True,
+            "private_targets": [],
+            "ai_prompt": (
+                f"本次为即时自由主题「{clean_theme}」盲盒（当前场合：{scope_label}）。"
+                "请完全结合你的人设、你与对方的真实关系亲密度、当前场合与近期聊天上下文，"
+                "自主把握风格、尺度与细节，现场生成贴合该主题且富有惊喜感的盲盒内容；"
+                "若该主题在当前关系或场合下违背你的人设与边界，你完全可以直接按人设拒绝。"
+            ),
+            "ai_secret_prompt": (
+                f"围绕「{clean_theme}」追加一份更有反差感或惊喜感的隐藏彩蛋，尺度与氛围仍由你按人设与场合自行把握。"
+            ),
+            "ai_dimensions": [],
+            "ai_pregenerate": False,
+            "ai_provider_id": "",
+            "secrets": [],
+            "followups": [],
+            "visual_hint_template": "",
+        }
+
     def _resolve_pool(
         self,
         theme: str = "",
         *,
         conv: ChatConversation | None = None,
     ) -> dict[str, Any]:
-        """Resolve a theme query/alias to one enabled pool visible to ``conv``, or pick randomly."""
+        """Resolve a theme query/alias to one enabled pool visible to ``conv``, or an instant AI pool."""
         enabled_pools = self.list_pools(conv=conv, include_disabled=False)
-        if not enabled_pools:
-            raise ValueError("当前没有已启用的盲盒主题池，请先在管理台启用至少一个主题池。")
         query = _clean(theme, 64).lower()
         if not query or query in {"random", "随机", "任意", "随便", "mix", "混抽", "all"}:
+            if not enabled_pools:
+                raise ValueError("当前没有已启用的盲盒主题池，请先在管理台启用至少一个主题池。")
             return self._rng.choice(enabled_pools)
         for pool in enabled_pools:
             if pool["pool_id"].lower() == query or pool["name"].lower() == query:
@@ -780,7 +828,14 @@ class SurpriseBoxGame(BaseChatGame):
             )
             if query in haystack:
                 return pool
-        names = "、".join(p["name"] for p in enabled_pools[:8])
+        if self.allow_instant_theme:
+            if conv is not None and conv.scope == "group" and not self.instant_allow_group:
+                names = "、".join(p["name"] for p in enabled_pools[:8]) or "暂无"
+                raise ValueError(
+                    f"群聊未开放「即时自由主题盲盒」，找不到已预设主题「{theme}」；可用主题：{names}"
+                )
+            return self._build_instant_pool(theme, conv=conv)
+        names = "、".join(p["name"] for p in enabled_pools[:8]) or "暂无"
         raise ValueError(f"找不到盲盒主题「{theme}」；可用主题：{names}")
 
     def toggle_builtin_pool(self, pool_id: str, enabled: bool) -> dict[str, Any]:
@@ -1607,6 +1662,33 @@ class SurpriseBoxGame(BaseChatGame):
                 return None
             return self._public_batch_view(batch)
 
+    def decline_batch(
+        self,
+        conv: ChatConversation,
+        *,
+        reason: str = "",
+        now: float | None = None,
+    ) -> dict[str, Any]:
+        """Allow the Bot to refuse and void an active sealed batch in-character."""
+        ts = float(time.time() if now is None else now)
+        clean_reason = _clean(reason, 160)
+        with self._lock:
+            self._prune_expired_locked(ts)
+            removed = self._batches.pop(conv.canonical_key, None)
+            self._stats["total_declined"] = int(self._stats.get("total_declined", 0)) + 1
+            self._save_locked()
+            return {
+                "declined": True,
+                "had_active_batch": removed is not None,
+                "cleared_batch_id": str(removed.get("batch_id") or "") if removed else "",
+                "theme_label": str(removed.get("theme_label") or "") if removed else "",
+                "reason": clean_reason,
+                "narration_hint": (
+                    "你已按自己的人设拒收并作废了这排盲盒；请用符合你当前人设、关系与场合的口吻自然表态拒绝，"
+                    "无需说教，也不要提及工具名或系统内部机制。"
+                ),
+            }
+
     def list_state(
         self, conv: ChatConversation, *, now: float | None = None
     ) -> dict[str, Any]:
@@ -1688,8 +1770,13 @@ class SurpriseBoxGame(BaseChatGame):
             )
         if act == "peek":
             return self.peek_remaining(conv)
+        if act in {"decline", "refuse", "reject", "cancel", "dismiss"}:
+            return self.decline_batch(
+                conv,
+                reason=str(params.get("reason") or theme or "").strip(),
+            )
         raise ValueError(
-            f"不支持的盲盒操作：{action}（支持 list_themes/prepare/open/peek/status/quick_open）"
+            f"不支持的盲盒操作：{action}（支持 list_themes/prepare/open/peek/decline/status/quick_open）"
         )
 
     def get_pregeneration_plan(
@@ -1950,19 +2037,23 @@ class SurpriseBoxGame(BaseChatGame):
                 else ""
             )
             narration_hint = (
-                f"{actor_intro}本盒池采用 AI 即兴模式（无预设固定条目），后端已为你真随机摇定"
+                f"{actor_intro}本盒池采用 AI 自由生成模式（无预设固定条目），后端已为你真随机摇定"
                 f"稀有度「{rarity_lbl}」、变体灵感「{var_seed}」。"
-                "请严格贴合 ai_generation.prompt 的品类/风格要求与本次稀有度/灵感方向，"
-                "直接用你的日常聊天人设当场即兴开箱，写出具体有画面感的物品与细节（切勿提及“提示词/变体种子/系统摇号”等出戏字眼）。"
+                "请严格贴合 ai_generation.prompt 的主题与本次稀有度/灵感方向，"
+                "完全结合你的人设、与对方的关系亲密度、群聊/私聊场合及近期聊天上下文自行把握尺度与细节，"
+                "直接用日常聊天口吻即兴开箱（切勿提及“提示词/变体种子/系统摇号”等出戏字眼）。"
                 f"{secret_clause}"
-                "最后自然给出 1 到 2 个互动分支"
+                "如果你判断该主题在当前关系或场合下明显恶意、越界或违背你的人设，你完全可以按人设拒绝配合或婉拒开箱（并可调 action='decline' 作废余下盲盒）。"
+                "若正常开箱，最后自然给出 1 到 2 个互动分支"
                 + ("，并可顺嘴问要不要偷看刚才没选的盒子。" if can_peek else "。")
             )
         elif recipient == "bot" and from_user:
             narration_hint = (
                 f"这是「{sender_name or '对方'}」亲手封进暗箱让你盲选的盲盒，你刚才选了 {index} 号并第一次看到内容！"
-                "请完全用你的日常人设给出自然真实的第一反应（惊喜/吐槽/配合小纸条都行），不要生硬照念字段名，"
-                "如果还有未拆盒子，也可以顺嘴问问对方能不能偷看剩下的。"
+                "请完全用你的日常人设给出自然真实的第一反应（惊喜/吐槽/配合小纸条都行），不要生硬照念字段名。"
+                "重要自主权：如果拆开后发现盒内内容低俗、恶意骚扰或违背你在当前关系/群聊场合下的人设边界，"
+                "你完全可以按人设当场拒绝配合、把盒子退回（并可调用 action='decline' 将剩余暗箱一并作废），绝不被强迫配合演出！"
+                "如果内容正常且还有未拆盒子，也可以顺嘴问问对方能不能偷看剩下的。"
             )
         elif recipient == "bot":
             narration_hint = (
@@ -2148,6 +2239,8 @@ class SurpriseBoxGame(BaseChatGame):
                     "default_box_count": self.default_box_count,
                     "allow_peek": self.allow_peek,
                     "secret_rate": self.secret_rate,
+                    "allow_instant_theme": self.allow_instant_theme,
+                    "instant_allow_group": self.instant_allow_group,
                     "disabled_builtin_pools": sorted(self._disabled_builtins),
                 },
                 "stats": self.summary_stats(),

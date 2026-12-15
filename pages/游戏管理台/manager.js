@@ -5095,6 +5095,8 @@
     setChecked("cgAllowGroup", cfg.allow_group !== false);
     setChecked("cgAllowPrivate", cfg.allow_private !== false);
     setChecked("cgAllowPeek", cfg.allow_peek !== false);
+    setChecked("cgAllowInstantTheme", cfg.allow_instant_theme !== false);
+    setChecked("cgInstantAllowGroup", cfg.instant_allow_group !== false);
     const countEl = document.getElementById("cgDefaultCount");
     if (countEl && Number.isFinite(Number(cfg.default_box_count))) {
       countEl.value = String(cfg.default_box_count);
@@ -7093,6 +7095,8 @@
       surprise_box_allow_group: Boolean(document.getElementById("cgAllowGroup")?.checked),
       surprise_box_allow_private: Boolean(document.getElementById("cgAllowPrivate")?.checked),
       surprise_box_allow_peek: Boolean(document.getElementById("cgAllowPeek")?.checked),
+      surprise_box_allow_instant_theme: Boolean(document.getElementById("cgAllowInstantTheme")?.checked),
+      surprise_box_instant_allow_group: Boolean(document.getElementById("cgInstantAllowGroup")?.checked),
       surprise_box_default_count: Number(document.getElementById("cgDefaultCount")?.value || 3),
       surprise_box_secret_rate: Number(document.getElementById("cgSecretRate")?.value || 18),
     };
