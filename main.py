@@ -233,7 +233,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.19.1"
+PLUGIN_VERSION = "0.19.2"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -2865,6 +2865,35 @@ class GameCompanionPlugin(Star):
             self._event_set_extra(event, "_cg_surprise_box_acted", True)
         elif game_id == "telepathy_sync":
             self._event_set_extra(event, "_cg_telepathy_acted", True)
+        elif game_id == "taboo_trap" and resolved_action == "start":
+            # Prevent Bot's opening announcement on Turn 0 from immediately self-detonating,
+            # and deliver a post-history user-only banner showing Bot's taboo word (invisible to Bot).
+            self._event_set_extra(event, "_cg_taboo_skip_bot_inspect", True)
+            taboo = getattr(self, "taboo_trap", None)
+            if taboo is not None:
+                try:
+                    u_round = (taboo.user_view(conv) or {}).get("active_round") or {}
+                except Exception:
+                    u_round = {}
+                bot_word = str(u_round.get("bot_word") or "").strip()
+                if u_round.get("status") == "active" and bot_word:
+                    user_part = (
+                        "；你的禁词已暗箱发给 Bot，小心别踩雷～"
+                        if u_round.get("has_user_trap")
+                        else "～"
+                    )
+                    open_card = (
+                        f"💣 禁词地雷已开局！你要诱导 Bot 说出的禁词是【{bot_word}】"
+                        f"（Bot 看不到本提示）{user_part}"
+                        "（想亲手给 Bot 换词可发 /game 埋雷 <禁词>）"
+                    )
+                    existing_notices = list(
+                        self._event_get_extra(event, "_cg_bot_notices", []) or []
+                    )
+                    existing_notices.append(open_card)
+                    self._event_set_extra(event, "_cg_bot_notices", existing_notices)
+        elif game_id == "secret_capsule" and resolved_action == "seal":
+            self._event_set_extra(event, "_cg_capsule_skip_bot_inspect", True)
         return json.dumps(
             {
                 "ok": True,
@@ -4613,10 +4642,17 @@ class GameCompanionPlugin(Star):
         return False
 
     def _inspect_passive_chat_games(
-        self, conv: ChatConversation, *, speaker: str, text: str
+        self,
+        conv: ChatConversation,
+        *,
+        speaker: str,
+        text: str,
+        skip_games: set[str] | frozenset[str] = frozenset(),
     ) -> list[dict[str, Any]]:
         hits: list[dict[str, Any]] = []
         for attr in ("taboo_trap", "secret_capsule"):
+            if attr in skip_games:
+                continue
             game = getattr(self, attr, None)
             if game is None:
                 continue
@@ -4631,6 +4667,14 @@ class GameCompanionPlugin(Star):
             if events:
                 hits.extend(events)
         return hits
+
+    def _bot_inspect_skip_set(self, event: Any) -> set[str]:
+        skip: set[str] = set()
+        if self._event_get_extra(event, "_cg_taboo_skip_bot_inspect", False):
+            skip.add("taboo_trap")
+        if self._event_get_extra(event, "_cg_capsule_skip_bot_inspect", False):
+            skip.add("secret_capsule")
+        return skip
 
     @staticmethod
     def _format_passive_chat_game_notices(hits: list[Mapping[str, Any]]) -> list[str]:
@@ -4771,6 +4815,31 @@ class GameCompanionPlugin(Star):
                     ]
                     blocks.append("\n".join(lines))
 
+        # 3. Active taboo_trap round reminder (strictly spoiler-free: NEVER reveals bot_word!)
+        taboo = getattr(self, "taboo_trap", None)
+        if taboo is not None and not self._event_get_extra(
+            event, "_cg_taboo_skip_bot_inspect", False
+        ):
+            allowed, _ = taboo.check_allowed(conv)
+            if allowed and taboo.has_active_round(conv):
+                try:
+                    b_round = (taboo.bot_view(conv) or {}).get("active_round") or {}
+                except Exception:
+                    b_round = {}
+                if isinstance(b_round, dict) and b_round.get("status") == "active":
+                    target_user_word = str(b_round.get("user_word") or "").strip()
+                    if target_user_word:
+                        blocks.append(
+                            "\n".join(
+                                [
+                                    "<game_companion_active_taboo_trap>",
+                                    f"【系统状态·禁词地雷进行中】对方的禁词是「{target_user_word}」（你的禁词已暗箱封存，你看不到）；"
+                                    "请自然闲聊并巧妙引导对方说出这个词，绝对不要直接说出或剧透这个词。",
+                                    "</game_companion_active_taboo_trap>",
+                                ]
+                            )
+                        )
+
         return blocks
 
     @filter.on_llm_request(priority=-10)
@@ -4786,29 +4855,31 @@ class GameCompanionPlugin(Star):
         if not msg_text or msg_text[0] in {"/", "／", "!", "！"}:
             return
 
-        # 1. Inject spoiler-free pending interactive state (e.g. command/Admin sealed boxes)
+        # 1. Passive triggers for active taboo traps & secret capsules FIRST so a
+        # round detonated by this message does not also inject an "in-progress" hint.
+        if self._has_passive_chat_game_watch(conv):
+            hits = self._inspect_passive_chat_games(conv, speaker="user", text=msg_text)
+            notices = self._format_passive_chat_game_notices(hits)
+            if notices:
+                existing = list(
+                    self._event_get_extra(event, "_cg_user_notices", []) or []
+                )
+                existing.extend(notices)
+                self._event_set_extra(event, "_cg_user_notices", existing)
+                block = "\n".join(
+                    [
+                        "<game_companion_chat_game_event>",
+                        "纯聊天互动刚刚被动触发（系统会自动附带确定性结果卡，请用日常人设自然接话互动，勿重复照念卡片全文）：",
+                        *notices,
+                        "</game_companion_chat_game_event>",
+                    ]
+                )
+                self._append_temp_user_part(req, block)
+
+        # 2. Inject spoiler-free pending interactive state (e.g. command/Admin sealed boxes,
+        # waiting telepathy rounds, or still-active taboo rounds)
         for pending_block in self._build_active_chat_game_prompt_hints(conv, event):
             self._append_temp_user_part(req, pending_block)
-
-        # 2. Passive triggers for active taboo traps & secret capsules
-        if not self._has_passive_chat_game_watch(conv):
-            return
-        hits = self._inspect_passive_chat_games(conv, speaker="user", text=msg_text)
-        notices = self._format_passive_chat_game_notices(hits)
-        if not notices:
-            return
-        existing = list(self._event_get_extra(event, "_cg_user_notices", []) or [])
-        existing.extend(notices)
-        self._event_set_extra(event, "_cg_user_notices", existing)
-        block = "\n".join(
-            [
-                "<game_companion_chat_game_event>",
-                "纯聊天互动刚刚被动触发（系统会自动附带确定性结果卡，请用日常人设自然接话互动，勿重复照念卡片全文）：",
-                *notices,
-                "</game_companion_chat_game_event>",
-            ]
-        )
-        self._append_temp_user_part(req, block)
 
     @filter.on_llm_response(priority=-20)
     async def on_chat_games_llm_response(
@@ -4823,7 +4894,10 @@ class GameCompanionPlugin(Star):
             conv = ChatConversation.from_event(event)
             if self._has_passive_chat_game_watch(conv):
                 hits = self._inspect_passive_chat_games(
-                    conv, speaker="bot", text=bot_text
+                    conv,
+                    speaker="bot",
+                    text=bot_text,
+                    skip_games=self._bot_inspect_skip_set(event),
                 )
                 notices = self._format_passive_chat_game_notices(hits)
                 if notices:
@@ -4863,7 +4937,10 @@ class GameCompanionPlugin(Star):
                 conv = ChatConversation.from_event(event)
                 if self._has_passive_chat_game_watch(conv):
                     hits = self._inspect_passive_chat_games(
-                        conv, speaker="bot", text=bot_text
+                        conv,
+                        speaker="bot",
+                        text=bot_text,
+                        skip_games=self._bot_inspect_skip_set(event),
                     )
                     notices = self._format_passive_chat_game_notices(hits)
                     if notices:

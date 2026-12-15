@@ -66,8 +66,8 @@ BUILTIN_TABOO_WORDS: tuple[dict[str, Any], ...] = (
     {"id": "tw_feel", "word": "感觉", "category": "filler", "builtin": True, "enabled": True},
     {"id": "tw_should", "word": "应该", "category": "filler", "builtin": True, "enabled": True},
     {"id": "tw_seems", "word": "好像", "category": "filler", "builtin": True, "enabled": True},
-    {"id": "tw_not", "word": "不是", "category": "filler", "builtin": True, "enabled": True},
-    {"id": "tw_just", "word": "就是", "category": "filler", "builtin": True, "enabled": True},
+    {"id": "tw_indeed", "word": "确实", "category": "filler", "builtin": True, "enabled": True},
+    {"id": "tw_however", "word": "不过", "category": "filler", "builtin": True, "enabled": True},
     # 日常起居 (12)
     {"id": "tw_sleep", "word": "睡觉", "category": "daily", "builtin": True, "enabled": True},
     {"id": "tw_eat", "word": "吃饭", "category": "daily", "builtin": True, "enabled": True},

@@ -1085,3 +1085,75 @@ async def test_game_menu_ui_card_and_text_include_dedicated_chat_games_box(
     assert "双向惊喜盲盒" in text
     assert "暗号惊喜胶囊" in text
     assert "纯对话已关闭：禁词地雷" in text
+
+
+@pytest.mark.asyncio
+async def test_taboo_start_turn_never_self_detonates_and_shows_user_bot_word_card(
+    tmp_path: Path,
+) -> None:
+    from astrbot_plugin_game_companion.taboo_trap import BUILTIN_TABOO_WORDS
+
+    plugin = _make_full_plugin(tmp_path)
+    # Verify hair-trigger substring traps ("不是" / "就是") are no longer in built-in words
+    builtin_words = {item["word"] for item in BUILTIN_TABOO_WORDS}
+    assert "不是" not in builtin_words
+    assert "就是" not in builtin_words
+
+    ev = _FakeEvent(message_str="要不试试禁词？")
+    start_raw = await plugin.chat_game_tool(ev, game="taboo_trap", action="start")
+    start_data = json.loads(start_raw)
+    assert start_data["ok"] is True
+    assert start_data["bot_word_sealed"] is True
+    assert "bot_word" not in start_data
+
+    # Extract actual bot_word from user_view (invisible to Bot!)
+    conv = _conv_private_a()
+    u_round = plugin.taboo_trap.user_view(conv)["active_round"]
+    bot_word = u_round["bot_word"]
+    user_word = start_data["user_word"]
+    assert bot_word and user_word and bot_word != user_word
+
+    # Turn 0 opening announcement contains bot_word -> MUST NOT self-detonate!
+    llm_res = MessageEventResult().message(f"好呀，禁词地雷开起来啦，今天{bot_word}聊聊吧！")
+    llm_res.result_content_type = ResultContentType.LLM_RESULT
+    ev._result = llm_res
+    await plugin.on_chat_games_llm_response(
+        ev,
+        SimpleNamespace(
+            completion_text=f"好呀，禁词地雷开起来啦，今天{bot_word}聊聊吧！",
+            tools_call_name=[],
+        ),
+    )
+    await plugin.on_chat_games_decorating_result(ev)
+    assert plugin.taboo_trap.has_active_round(conv) is True  # still active, NOT detonated!
+    final_text = llm_res.get_plain_text()
+    assert "禁词地雷引爆" not in final_text
+    # Post-history user-only card shows Bot's taboo word to the user (and NEVER user_word!)
+    assert f"【{bot_word}】" in final_text
+    assert user_word not in final_text
+
+    # Turn 1 (next real turn): Bot saying bot_word DOES detonate normally!
+    ev2 = _FakeEvent(message_str="嗯嗯走起，聊聊周末安排")
+    req2 = SimpleNamespace(system_prompt="SYS", extra_user_content_parts=[])
+    await plugin.on_chat_games_llm_request(ev2, req2)
+    # Turn 1 prompt hint reminds Bot of user_word ONLY, never bot_word
+    assert req2.extra_user_content_parts
+    p0 = req2.extra_user_content_parts[0]
+    hint_text = (p0 if isinstance(p0, dict) else p0.model_dump_for_context())["text"]
+    assert user_word in hint_text
+    assert bot_word not in hint_text
+
+    res2 = MessageEventResult().message(f"那我顺嘴说个{bot_word}试试")
+    res2.result_content_type = ResultContentType.LLM_RESULT
+    ev2._result = res2
+    await plugin.on_chat_games_llm_response(
+        ev2,
+        SimpleNamespace(
+            completion_text=f"那我顺嘴说个{bot_word}试试",
+            tools_call_name=[],
+        ),
+    )
+    await plugin.on_chat_games_decorating_result(ev2)
+    assert plugin.taboo_trap.has_active_round(conv) is False
+    assert "禁词地雷引爆" in res2.get_plain_text()
+    assert bot_word in res2.get_plain_text()
