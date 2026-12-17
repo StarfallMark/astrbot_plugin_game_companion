@@ -1666,6 +1666,99 @@ class RoomManager:
             room.touch()
         await self._emit("player_confirmed", room, {})
 
+    _CLASSIC_SIDE_GAME_TYPES: frozenset[str] = frozenset(
+        {"gomoku", "xiangqi", "tictactoe", "othello", "connect4"}
+    )
+
+    @classmethod
+    def _normalize_classic_side(cls, game_type: str, side: str) -> str:
+        """Normalize a classic board game's first/second side token (empty if unrecognized)."""
+        raw = str(side or "").strip().lower()
+        if not raw or game_type not in cls._CLASSIC_SIDE_GAME_TYPES:
+            return ""
+        if raw in {"random", "rand"}:
+            return "random"
+        if game_type in {"gomoku", "othello"}:
+            if raw in {"human_black", "human_first", "black", "first", "human"}:
+                return "human_black"
+            if raw in {
+                "bot_black",
+                "bot_first",
+                "human_white",
+                "white",
+                "second",
+                "bot",
+            }:
+                return "bot_black"
+            return ""
+        if game_type == "xiangqi":
+            if raw in {"human_red", "human_first", "red", "first", "human"}:
+                return "human_red"
+            if raw in {
+                "human_black",
+                "bot_red",
+                "bot_first",
+                "black",
+                "second",
+                "bot",
+            }:
+                return "human_black"
+            return ""
+        if game_type == "tictactoe":
+            if raw in {"human_x", "human_first", "x", "first", "human"}:
+                return "human_x"
+            if raw in {"human_o", "bot_x", "bot_first", "o", "second", "bot"}:
+                return "human_o"
+            return ""
+        if game_type == "connect4":
+            if raw in {
+                "human_red",
+                "human_black",
+                "human_first",
+                "red",
+                "first",
+                "human",
+            }:
+                return "human_red"
+            if raw in {
+                "bot_red",
+                "bot_black",
+                "human_yellow",
+                "bot_first",
+                "yellow",
+                "second",
+                "bot",
+            }:
+                return "bot_red"
+            return ""
+        return ""
+
+    @classmethod
+    def _classic_side_note(cls, game_type: str, normalized_side: str) -> str:
+        if not normalized_side:
+            return ""
+        if normalized_side == "random":
+            return "随机先手"
+        if normalized_side in {"bot_black", "bot_red", "human_o"} or (
+            game_type == "xiangqi" and normalized_side == "human_black"
+        ):
+            return "Bot 先手"
+        return "我先手"
+
+    @staticmethod
+    def _classic_game_is_bot_first(game: Any) -> bool:
+        if isinstance(game, XiangqiGame):
+            return game.human_side != XIANGQI_RED
+        if isinstance(game, GomokuGame):
+            return game.human_color != BLACK
+        if isinstance(game, TicTacToeGame):
+            return game.human_mark != TICTACTOE_X
+        if isinstance(game, OthelloGame):
+            return game.human_color != OTHELLO_BLACK
+        if isinstance(game, Connect4Game):
+            return game.human_color != CONNECT4_RED
+        return False
+
     async def start_game(
         self,
         room: GameRoom,
@@ -1689,11 +1782,12 @@ class RoomManager:
                 raise ValueError("当前房间状态不能开始新对局")
             if not visitor.is_bot_guest:
                 room.consecutive_bot_chats = 0
+            room.pending_rematch_side = ""
             if room.game_type == "xiangqi":
                 engine = self._require_xiangqi_engine()
-                normalized_side = str(side or "human_red").strip().lower()
-                if normalized_side not in {"human_red", "human_black", "random"}:
-                    normalized_side = "human_red"
+                normalized_side = (
+                    self._normalize_classic_side("xiangqi", side) or "human_red"
+                )
                 if normalized_side == "random":
                     normalized_side = secrets.choice(("human_red", "human_black"))
                 human_side = (
@@ -1706,9 +1800,9 @@ class RoomManager:
                 )
                 side_label = "红" if human_side == XIANGQI_RED else "黑"
             elif room.game_type == "gomoku":
-                normalized_side = str(side or "human_black").strip().lower()
-                if normalized_side not in {"human_black", "bot_black", "random"}:
-                    normalized_side = "human_black"
+                normalized_side = (
+                    self._normalize_classic_side("gomoku", side) or "human_black"
+                )
                 if normalized_side == "random":
                     normalized_side = secrets.choice(("human_black", "bot_black"))
                 human_color = BLACK if normalized_side == "human_black" else WHITE
@@ -1717,9 +1811,9 @@ class RoomManager:
                 )
                 side_label = "黑" if human_color == BLACK else "白"
             elif room.game_type == "tictactoe":
-                normalized_side = str(side or "human_x").strip().lower()
-                if normalized_side not in {"human_x", "human_o", "random"}:
-                    normalized_side = "human_x"
+                normalized_side = (
+                    self._normalize_classic_side("tictactoe", side) or "human_x"
+                )
                 if normalized_side == "random":
                     normalized_side = secrets.choice(("human_x", "human_o"))
                 human_mark = (
@@ -1730,9 +1824,9 @@ class RoomManager:
                 )
                 side_label = "X" if human_mark == TICTACTOE_X else "O"
             elif room.game_type == "othello":
-                normalized_side = str(side or "human_black").strip().lower()
-                if normalized_side not in {"human_black", "bot_black", "random"}:
-                    normalized_side = "human_black"
+                normalized_side = (
+                    self._normalize_classic_side("othello", side) or "human_black"
+                )
                 if normalized_side == "random":
                     normalized_side = secrets.choice(("human_black", "bot_black"))
                 human_color = (
@@ -1745,13 +1839,9 @@ class RoomManager:
                 )
                 side_label = "黑" if human_color == OTHELLO_BLACK else "白"
             elif room.game_type == "connect4":
-                normalized_side = str(side or "human_red").strip().lower()
-                if normalized_side == "human_black":
-                    normalized_side = "human_red"
-                elif normalized_side == "bot_black":
-                    normalized_side = "bot_red"
-                if normalized_side not in {"human_red", "bot_red", "random"}:
-                    normalized_side = "human_red"
+                normalized_side = (
+                    self._normalize_classic_side("connect4", side) or "human_red"
+                )
                 if normalized_side == "random":
                     normalized_side = secrets.choice(("human_red", "bot_red"))
                 human_color = (
@@ -2232,6 +2322,117 @@ class RoomManager:
         await self._emit("game_started", room, {})
         if self._is_bot_turn(room):
             await self._bot_turn(room)
+
+    async def switch_opening_side(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        side: str,
+    ) -> dict[str, Any]:
+        """Switch first/second player side before move 1 on classic board games."""
+        self.require_game_enabled(room.game_type)
+        if room.game_type not in self._CLASSIC_SIDE_GAME_TYPES:
+            raise ValueError("当前游戏不支持切换开局先后手")
+        normalized_side = self._normalize_classic_side(room.game_type, side)
+        if not normalized_side:
+            raise ValueError("无效的先后手选项")
+        if room.status == "setup":
+            await self.start_game(room, visitor_token, normalized_side)
+            return {
+                "switched": True,
+                "started": True,
+                "bot_first": self._classic_game_is_bot_first(room.game),
+            }
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if room.multiplayer.enabled:
+                raise ValueError("多人房间暂不支持开局后切换先后手")
+            if visitor.token != room.player_token:
+                raise PermissionError("只有当前玩家可以切换先后手")
+            if room.status != "active" or room.game is None or room.game.finished:
+                raise ValueError("当前状态不能直接切换先后手，可在再来一局时选择")
+            move_count = (
+                len(room.game.moves)
+                if isinstance(room.game, XiangqiGame)
+                else len(getattr(room.game, "history", ()))
+            )
+            if move_count > 0:
+                raise ValueError("本局已经落子，请在本局结束后通过再来一局切换先后手")
+            if self._game_is_bot_turn(room.game):
+                raise ValueError("Bot 正在先手落子，请稍候")
+            if not visitor.is_bot_guest:
+                room.consecutive_bot_chats = 0
+            room.pending_rematch_side = ""
+            resolved = normalized_side
+            if room.game_type == "xiangqi":
+                engine = self._require_xiangqi_engine()
+                if resolved == "random":
+                    resolved = secrets.choice(("human_red", "human_black"))
+                human_side = XIANGQI_RED if resolved == "human_red" else XIANGQI_BLACK
+                room.game = await XiangqiGame.create(
+                    engine, human_side=human_side, difficulty=room.difficulty
+                )
+                side_label = "红" if human_side == XIANGQI_RED else "黑"
+            elif room.game_type == "gomoku":
+                if resolved == "random":
+                    resolved = secrets.choice(("human_black", "bot_black"))
+                human_color = BLACK if resolved == "human_black" else WHITE
+                room.game = GomokuGame(
+                    human_color=human_color, difficulty=room.difficulty
+                )
+                side_label = "黑" if human_color == BLACK else "白"
+            elif room.game_type == "tictactoe":
+                if resolved == "random":
+                    resolved = secrets.choice(("human_x", "human_o"))
+                human_mark = (
+                    TICTACTOE_X if resolved == "human_x" else TICTACTOE_NOUGHT
+                )
+                room.game = TicTacToeGame(
+                    human_mark=human_mark, difficulty=room.difficulty
+                )
+                side_label = "X" if human_mark == TICTACTOE_X else "O"
+            elif room.game_type == "othello":
+                if resolved == "random":
+                    resolved = secrets.choice(("human_black", "bot_black"))
+                human_color = (
+                    OTHELLO_BLACK if resolved == "human_black" else OTHELLO_WHITE
+                )
+                room.game = OthelloGame(
+                    human_color=human_color, difficulty=room.difficulty
+                )
+                side_label = "黑" if human_color == OTHELLO_BLACK else "白"
+            else:
+                if resolved == "random":
+                    resolved = secrets.choice(("human_red", "bot_red"))
+                human_color = (
+                    CONNECT4_RED if resolved == "human_red" else CONNECT4_YELLOW
+                )
+                room.game = Connect4Game(
+                    human_color=human_color, difficulty=room.difficulty
+                )
+                side_label = "红" if human_color == CONNECT4_RED else "黄"
+            bot_first = self._classic_game_is_bot_first(room.game)
+            first_actor = "Bot" if bot_first else "玩家"
+            room.round_start_message_id = room.next_message_id
+            room.add_message(
+                "system",
+                f"已切换先后手：玩家执{side_label}，由{first_actor}先行。",
+            )
+            self._reset_turn_deadline(room)
+            room.touch()
+        await self._emit(
+            "game_started",
+            room,
+            {"side_switched": True, "bot_first": bot_first},
+        )
+        if self._is_bot_turn(room):
+            await self._bot_turn(room)
+        return {
+            "switched": True,
+            "started": False,
+            "bot_first": bot_first,
+            "side_label": side_label,
+        }
 
     async def player_move(
         self,
@@ -4524,11 +4725,13 @@ class RoomManager:
         room: GameRoom,
         visitor_token: str,
         *,
+        side: str = "",
         record_message: bool = True,
         request_text: str = "",
     ) -> None:
         """Put a finished room into a Bot-decided rematch request state."""
         self.require_game_enabled(room.game_type)
+        normalized_side = self._normalize_classic_side(room.game_type, side)
         async with room.lock:
             visitor = self._visitor(room, visitor_token)
             if room.game_type in MULTIPLAYER_LOBBY_GAMES and room.multiplayer.enabled:
@@ -4545,16 +4748,22 @@ class RoomManager:
             if room.status != "finished":
                 raise ValueError("当前还不能申请再来一局")
             room.status = "rematch_pending"
+            room.pending_rematch_side = normalized_side
             room.touch()
             if record_message:
+                side_note = self._classic_side_note(room.game_type, normalized_side)
+                control_text = (
+                    f"想再来一局（{side_note}）。" if side_note else "想再来一局。"
+                )
                 room.add_message(
-                    "user", "想再来一局。", visitor=visitor, message_type="control"
+                    "user", control_text, visitor=visitor, message_type="control"
                 )
         await self._emit(
             "rematch_requested",
             room,
             {
                 "visitor_token": visitor_token,
+                "side": normalized_side,
                 "request_text": str(request_text or "想再来一局。").strip()[:240],
             },
         )
@@ -4583,7 +4792,7 @@ class RoomManager:
         return True
 
     async def restart_finished_game(
-        self, room: GameRoom, *, difficulty: Difficulty
+        self, room: GameRoom, *, difficulty: Difficulty, side: str = ""
     ) -> None:
         """Start another game in the same room, preserving its player and score."""
         self.require_game_enabled(room.game_type)
@@ -4593,6 +4802,12 @@ class RoomManager:
             if room.status not in {"finished", "rematch_pending"} or room.game is None:
                 raise ValueError("当前对局尚未结束，不能直接再来一局")
             room.difficulty = difficulty
+            requested_side = self._normalize_classic_side(
+                room.game_type,
+                str(side or getattr(room, "pending_rematch_side", "") or ""),
+            )
+            room.pending_rematch_side = ""
+            side_switched = False
             generation_requested = (
                 isinstance(room.game, TurtleSoupGame)
                 and room.turtle_soup_mode == "bot_host"
@@ -4606,7 +4821,19 @@ class RoomManager:
                 )
                 side_label = ""
             elif isinstance(room.game, XiangqiGame):
-                human_side = room.game.human_side
+                prev_side = room.game.human_side
+                if requested_side:
+                    resolved = (
+                        secrets.choice(("human_red", "human_black"))
+                        if requested_side == "random"
+                        else requested_side
+                    )
+                    human_side = (
+                        XIANGQI_RED if resolved == "human_red" else XIANGQI_BLACK
+                    )
+                    side_switched = human_side != prev_side
+                else:
+                    human_side = prev_side
                 room.game = await XiangqiGame.create(
                     self._require_xiangqi_engine(),
                     human_side=human_side,
@@ -4614,21 +4841,67 @@ class RoomManager:
                 )
                 side_label = "红" if human_side == XIANGQI_RED else "黑"
             elif isinstance(room.game, GomokuGame):
-                human_color = room.game.human_color
+                prev_color = room.game.human_color
+                if requested_side:
+                    resolved = (
+                        secrets.choice(("human_black", "bot_black"))
+                        if requested_side == "random"
+                        else requested_side
+                    )
+                    human_color = BLACK if resolved == "human_black" else WHITE
+                    side_switched = human_color != prev_color
+                else:
+                    human_color = prev_color
                 room.game = GomokuGame(human_color=human_color, difficulty=difficulty)
                 side_label = "黑" if human_color == BLACK else "白"
             elif isinstance(room.game, TicTacToeGame):
-                human_mark = room.game.human_mark
+                prev_mark = room.game.human_mark
+                if requested_side:
+                    resolved = (
+                        secrets.choice(("human_x", "human_o"))
+                        if requested_side == "random"
+                        else requested_side
+                    )
+                    human_mark = (
+                        TICTACTOE_X if resolved == "human_x" else TICTACTOE_NOUGHT
+                    )
+                    side_switched = human_mark != prev_mark
+                else:
+                    human_mark = prev_mark
                 room.game = TicTacToeGame(human_mark=human_mark, difficulty=difficulty)
                 side_label = "X" if human_mark == TICTACTOE_X else "O"
             elif isinstance(room.game, OthelloGame):
-                human_color = room.game.human_color
+                prev_color = room.game.human_color
+                if requested_side:
+                    resolved = (
+                        secrets.choice(("human_black", "bot_black"))
+                        if requested_side == "random"
+                        else requested_side
+                    )
+                    human_color = (
+                        OTHELLO_BLACK if resolved == "human_black" else OTHELLO_WHITE
+                    )
+                    side_switched = human_color != prev_color
+                else:
+                    human_color = prev_color
                 room.game = OthelloGame(
                     human_color=human_color, difficulty=difficulty
                 )
                 side_label = "黑" if human_color == OTHELLO_BLACK else "白"
             elif isinstance(room.game, Connect4Game):
-                human_color = room.game.human_color
+                prev_color = room.game.human_color
+                if requested_side:
+                    resolved = (
+                        secrets.choice(("human_red", "bot_red"))
+                        if requested_side == "random"
+                        else requested_side
+                    )
+                    human_color = (
+                        CONNECT4_RED if resolved == "human_red" else CONNECT4_YELLOW
+                    )
+                    side_switched = human_color != prev_color
+                else:
+                    human_color = prev_color
                 room.game = Connect4Game(
                     human_color=human_color, difficulty=difficulty
                 )
@@ -5088,9 +5361,15 @@ class RoomManager:
             elif isinstance(room.game, V15_GAME_CLASSES):
                 room.add_message("system", self._v15_start_message(room.game))
             else:
+                first_actor = (
+                    "Bot 先手"
+                    if self._classic_game_is_bot_first(room.game)
+                    else "玩家先手"
+                )
+                side_prefix = f"玩家执{side_label}（{first_actor}）" if side_switched else f"玩家继续执{side_label}"
                 room.add_message(
                     "system",
-                    f"新对局开始，玩家继续执{side_label}，Bot 使用{self._difficulty_label(difficulty)}棋力。",
+                    f"新对局开始，{side_prefix}，Bot 使用{self._difficulty_label(difficulty)}棋力。",
                 )
             self._reset_turn_deadline(room)
         if generation_requested:
@@ -5455,6 +5734,7 @@ class RoomManager:
                 raise ValueError("当前对局尚未结束，需要明确放弃本局后才能切换游戏")
             previous = room.game_type
             room.game_type = game_type
+            room.pending_rematch_side = ""
             room.recent_unlocked_badges.clear()
             room.party_defaults = self._party_defaults_dict()
             self._configure_multiplayer(room)
@@ -6131,6 +6411,8 @@ class RoomManager:
                         *V15_GAME_CLASSES,
                     ),
                 ):
+                    return
+                if not self._game_is_bot_turn(game):
                     return
                 if isinstance(game, XiangqiGame):
                     try:

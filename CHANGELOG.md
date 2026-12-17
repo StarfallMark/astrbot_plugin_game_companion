@@ -2,6 +2,18 @@
 
 本文件记录星光游戏伴侣各版本中用户可感知的重要变化。
 
+## 0.19.3 - 2026-12-17
+
+### 陪伴插件 CEP 移动端游戏注册 + 五子棋及经典棋类 Bot 先手与切换修复
+
+- **对接 `private_companion` CEP 总线移动端游戏 Provider（`main.py`，采纳自 #12 / #11）**：
+  - 在 `initialize()` 与 `_watchdog()` 中自动检测并注册 `GameCompanionExtensionAPI` 到陪伴插件的 `register_mobile_game_provider`（`priority=60`、`namespace="game_companion"`，支持热重载自动重绑），并在 `terminate()` 自动注销；未安装或旧版陪伴插件完全 fail-open、零侵入；
+  - 修复 `server_enabled = False` 时因 `list_mobile_game_providers()` 仅返回活跃项而每 15 秒误判重复注册的问题，并缓存旧版不支持接口的实例减少重复探测。
+- **修复五子棋（及象棋/井字棋/黑白棋/四子棋）无法切换 Bot 先手（`models.py`, `room_manager.py`, `server.py`, `main.py`, `web/app.js`, `web/app.css`）**：
+  - **开局第 0 手实时切换**：新增 `RoomManager.switch_opening_side` 与 `POST /api/room/{access_token}/switch-side`；开局尚未落子时（含手机端自动开局与默认入座），席位区保留 `我先手 / Bot先手 / 随机` 选项，点击 **Bot先手** 即刻切换执白并由 Bot 秒落黑子天元（H8）；
+  - **终局再来一局生效**：新增 `GameRoom.pending_rematch_side`，`POST /rematch` 透传并记录所选先后手，`restart_finished_game` 按所选先后手开新局并立刻触发 Bot 先行；
+  - **房间聊天自然切换**：WebUI 聊天支持“你先手 / Bot先手 / 换你先手 / 我先手 / 随机先手 / 换边 / 再来一局你先手”等指令，且对局落子后的日常闲聊不误触发。
+
 ## 0.19.2 - 2026-12-15
 
 ### 修复「禁词地雷」开局当轮 Bot 自爆与未向用户展示 Bot 禁词的问题

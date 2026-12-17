@@ -2393,6 +2393,43 @@
     context.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
+  const CLASSIC_SIDE_GAMES = ["gomoku", "xiangqi", "tictactoe", "othello", "connect4"];
+
+  function isClassicSideGame(type) {
+    return CLASSIC_SIDE_GAMES.includes(type);
+  }
+
+  function currentRoomSideValue(r) {
+    if (!r?.game || !isClassicSideGame(r.game_type)) return "";
+    if (r.game_type === "xiangqi") {
+      return r.game.human_side === "black" ? "human_black" : "human_red";
+    }
+    if (r.game_type === "tictactoe") {
+      return Number(r.game.human_mark) === 2 ? "human_o" : "human_x";
+    }
+    if (r.game_type === "connect4") {
+      return Number(r.game.human_color) === 2 ? "bot_red" : "human_red";
+    }
+    return Number(r.game.human_color) === 2 ? "bot_black" : "human_black";
+  }
+
+  function applySelectedSide(sideValue) {
+    const buttons = Array.from(document.querySelectorAll("[data-side]"));
+    if (!buttons.length) return;
+    const valid = buttons.some((btn) => btn.dataset.side === sideValue);
+    selectedSide = valid ? sideValue : (buttons[0].dataset.side || "human_black");
+    buttons.forEach((button) => {
+      button.classList.toggle("is-active", button.dataset.side === selectedSide);
+    });
+  }
+
+  function canSwitchOpeningSide(r) {
+    if (!r || !isClassicSideGame(r.game_type)) return false;
+    if (!r.is_player || r.multiplayer_enabled) return false;
+    if (r.status !== "active" || !r.game || r.game.finished) return false;
+    return Number(r.game.move_count || 0) === 0;
+  }
+
   function syncGameUi() {
     if (!room) return;
     const xiangqi = room.game_type === "xiangqi";
@@ -2714,12 +2751,12 @@
     } else if (connect4) {
       values = [["human_red", "我执红（先）"], ["bot_red", "Bot先手"], ["random", "随机"]];
     }
-    selectedSide = values[0][0];
     buttons.forEach((button, index) => {
       button.dataset.side = values[index][0];
       button.textContent = values[index][1];
-      button.classList.toggle("is-active", index === 0);
     });
+    const activeSide = currentRoomSideValue(room) || values[0][0];
+    applySelectedSide(activeSide);
     syncDrawState();
     updateBrushPreview();
   }
@@ -2987,15 +3024,19 @@
 
     badge.textContent = room.is_player ? "玩家席" : "观众席";
     badge.className = `seat-badge ${room.is_player ? "player" : ""}`;
+    const openingSideSwitchable = canSwitchOpeningSide(room);
     sideChoice.hidden = ["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)
-      || ["liars_dice", "battleship", "mastermind", "twenty_questions"].includes(room.game_type)
-      || ["fate_roulette", "ludo", "liars_bar", "old_maid", "custom_board", "truth_or_dare"].includes(room.game_type)
-      || V7_COOP_GAMES.includes(room.game_type)
-      || V9_GAMES.includes(room.game_type)
-      || V10_GAMES.includes(room.game_type)
-      || V13_GAMES.includes(room.game_type)
-      || V15_GAMES.includes(room.game_type)
-      || !(["waiting", "setup", "finished"].includes(room.status));
+      || !isClassicSideGame(room.game_type)
+      || !(["waiting", "setup", "finished"].includes(room.status) || openingSideSwitchable);
+    document.querySelectorAll("[data-side]").forEach((btn) => {
+      btn.disabled = busy;
+    });
+    if (openingSideSwitchable && !busy) {
+      const liveSide = currentRoomSideValue(room);
+      if (liveSide && selectedSide !== liveSide) {
+        applySelectedSide(liveSide);
+      }
+    }
     action.hidden = false;
     action.disabled = busy;
     if (leaveSeatBtn) {
@@ -3149,14 +3190,18 @@
         : room.game_type === "twenty_questions"
         ? ["rotate-ccw", "申请再来一题"]
         : ["rotate-ccw", "申请再来一局"];
-      note.textContent = `${botDisplayName()} 会结合当前人格决定是否接受。`;
+      note.textContent = isClassicSideGame(room.game_type)
+        ? `${botDisplayName()} 会结合当前人格决定是否接受；上方可先切换下局先后手。`
+        : `${botDisplayName()} 会结合当前人格决定是否接受。`;
     } else if (room.status === "rematch_pending") {
       nextActionSpec = ["loader-circle", "等待 Bot 回应"];
       action.disabled = true;
       note.textContent = "";
     } else {
       action.hidden = true;
-      note.textContent = room.player_confirmed ? "身份已确认，祝你对局愉快。" : "请先在 QQ 中绑定页面令牌。";
+      note.textContent = openingSideSwitchable
+        ? "尚未落子，点击上方可立刻切换先后手（选 Bot 先手将由 Bot 立刻先落子）。"
+        : room.player_confirmed ? "身份已确认，祝你对局愉快。" : "请先在 QQ 中绑定页面令牌。";
     }
 
     if (nextActionSpec) {
@@ -6812,7 +6857,10 @@
       } else if (room.status === "setup") {
         await request("POST", "start", { visitor_token: visitorToken, side: selectedSide, ...extraStart });
       } else if (room.status === "finished") {
-        await request("POST", "rematch", { visitor_token: visitorToken });
+        const rematchBody = isClassicSideGame(room.game_type)
+          ? { visitor_token: visitorToken, side: selectedSide }
+          : { visitor_token: visitorToken };
+        await request("POST", "rematch", rematchBody);
       }
       await loadState();
     } catch (error) {
@@ -6820,6 +6868,40 @@
     } finally {
       busy = false;
       renderSeat();
+    }
+  }
+
+  async function switchOpeningSide(nextSide) {
+    if (busy || !room || !canSwitchOpeningSide(room)) return;
+    busy = true;
+    renderSeat();
+    renderTurn();
+    try {
+      const data = await request("POST", "switch-side", {
+        visitor_token: visitorToken,
+        side: nextSide,
+      });
+      if (data?.room) {
+        setRoom(data.room);
+      } else {
+        await loadState();
+      }
+      const liveSide = currentRoomSideValue(room);
+      if (liveSide) applySelectedSide(liveSide);
+      render();
+      if (room?.game_type === "gomoku" && Array.isArray(room?.game?.last_move)) {
+        const [r, c] = room.game.last_move;
+        animateGomokuDrops([{ row: r, column: c }]);
+      }
+      showToast(data?.bot_first ? "已切换为 Bot 先手" : "本局由你先手");
+    } catch (error) {
+      const liveSide = currentRoomSideValue(room);
+      if (liveSide) applySelectedSide(liveSide);
+      showToast(error?.message || "切换先后手失败");
+    } finally {
+      busy = false;
+      renderSeat();
+      renderTurn();
     }
   }
 
@@ -7452,10 +7534,15 @@
 
   document.querySelectorAll("[data-side]").forEach((button) => {
     button.addEventListener("click", () => {
-      selectedSide = button.dataset.side;
-      document.querySelectorAll("[data-side]").forEach((item) => {
-        item.classList.toggle("is-active", item === button);
-      });
+      if (busy) return;
+      const nextSide = button.dataset.side || "";
+      applySelectedSide(nextSide);
+      if (canSwitchOpeningSide(room)) {
+        const liveSide = currentRoomSideValue(room);
+        if (nextSide === "random" || (nextSide && nextSide !== liveSide)) {
+          switchOpeningSide(nextSide);
+        }
+      }
     });
   });
   document.querySelectorAll("[data-room-view]").forEach((button) => {

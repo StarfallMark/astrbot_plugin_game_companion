@@ -158,6 +158,9 @@ class GameRoomServer:
         )
         app.router.add_post("/api/room/{access_token}/claim", self._claim)
         app.router.add_post("/api/room/{access_token}/start", self._start_game)
+        app.router.add_post(
+            "/api/room/{access_token}/switch-side", self._switch_side
+        )
         app.router.add_post("/api/room/{access_token}/move", self._move)
         app.router.add_post("/api/room/{access_token}/dice/action", self._dice_action)
         app.router.add_post(
@@ -564,6 +567,21 @@ class GameRoomServer:
         )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
 
+    async def _switch_side(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self.manager.require_visitor_identity(room, visitor_token)
+        result = await self.manager.switch_opening_side(
+            room,
+            visitor_token,
+            str(payload.get("side") or ""),
+        )
+        return self._response(
+            {**result, "room": self._room_snapshot(room, visitor_token)}
+        )
+
     async def _move(self, request: web.Request) -> web.Response:
         self._require_origin(request)
         room = self._room(request)
@@ -589,7 +607,11 @@ class GameRoomServer:
         room = self._room(request)
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
-        await self.manager.request_rematch(room, visitor_token)
+        await self.manager.request_rematch(
+            room,
+            visitor_token,
+            side=str(payload.get("side") or ""),
+        )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
 
     async def _chat(self, request: web.Request) -> web.Response:

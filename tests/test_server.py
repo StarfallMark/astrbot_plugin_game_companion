@@ -421,3 +421,78 @@ async def test_pig_dice_endpoint_never_accepts_a_client_supplied_roll(
     game = payload["data"]["room"]["game"]
     assert game["last_roll"] == 5
     assert game["turn_total"] == 5
+
+
+@pytest.mark.asyncio
+async def test_gomoku_switch_side_and_rematch_side_http_endpoints(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fast_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "astrbot_plugin_game_companion.room_manager.asyncio.sleep", fast_sleep
+    )
+    server = make_server(0)
+    room = await server.manager.create_room(
+        source="private",
+        session_id="aiocqhttp:private:10001",
+        platform="aiocqhttp",
+        group_id="",
+        creator_qq="10001",
+        creator_name="创建者",
+        admin_room=False,
+        game_type="gomoku",
+        difficulty="easy",
+    )
+    visitor = await server.manager.join(room)
+    await server.manager.bind_visitor_identity(
+        session_id=room.session_id,
+        identity_token=visitor.binding_token,
+        qq="10001",
+        display_name="创建者",
+    )
+    await server.manager.claim_and_start(room, visitor.token, "human_black")
+    assert room.game is not None
+    assert room.game.human_color == 1
+    assert room.game.history == []
+
+    async with TestClient(TestServer(server._build_app())) as client:
+        origin = str(client.make_url("/")).rstrip("/")
+        # 1. Opening switch-side to Bot-first before move 1
+        resp = await client.post(
+            f"/api/room/{room.access_token}/switch-side",
+            json={"visitor_token": visitor.token, "side": "bot_black"},
+            headers={"Origin": origin},
+        )
+        data = await resp.json()
+        assert resp.status == 200
+        assert data["data"]["bot_first"] is True
+        game = data["data"]["room"]["game"]
+        assert game["human_color"] == 2
+        assert game["bot_color"] == 1
+        assert game["move_count"] == 1
+        assert game["last_move"] == [7, 7]
+        assert game["turn"] == 2
+
+        # 2. Switch-side after a stone is placed is rejected with 400
+        resp_mid = await client.post(
+            f"/api/room/{room.access_token}/switch-side",
+            json={"visitor_token": visitor.token, "side": "human_black"},
+            headers={"Origin": origin},
+        )
+        assert resp_mid.status == 400
+
+        # 3. Rematch endpoint preserves selected side for restart_finished_game
+        room.status = "finished"
+        resp_rematch = await client.post(
+            f"/api/room/{room.access_token}/rematch",
+            json={"visitor_token": visitor.token, "side": "human_black"},
+            headers={"Origin": origin},
+        )
+        assert resp_rematch.status == 200
+        assert room.pending_rematch_side == "human_black"
+        await server.manager.restart_finished_game(room, difficulty="easy")
+        assert room.game is not None
+        assert room.game.human_color == 1
+        assert room.game.history == []

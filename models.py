@@ -513,6 +513,7 @@ class GameRoom:
         }
     )
     party_defaults: dict[str, Any] = field(default_factory=dict)
+    pending_rematch_side: str = ""
     turtle_soup_stats: TurtleSoupStats = field(default_factory=TurtleSoupStats)
     turtle_soup_recent_signatures: list[str] = field(default_factory=list)
     twenty_questions_recent_answers: list[str] = field(default_factory=list)

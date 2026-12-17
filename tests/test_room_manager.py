@@ -735,3 +735,87 @@ async def test_blackjack_action_resolves_at_once_when_remaining_players_are_offl
     assert room.status == "finished"
     assert room.game.hands[second.number].status == "stand"
     assert room.game.results == {first.number: "win", second.number: "loss"}
+
+
+@pytest.mark.asyncio
+async def test_gomoku_bot_first_opening_switch_and_rematch_side_change(
+    monkeypatch,
+) -> None:
+    from astrbot_plugin_game_companion.gomoku import BLACK, WHITE
+    from astrbot_plugin_game_companion.main import GameCompanionPlugin
+
+    async def fast_sleep(_delay: float) -> None:
+        return None
+
+    monkeypatch.setattr("astrbot_plugin_game_companion.room_manager.asyncio.sleep", fast_sleep)
+
+    # 1. Direct Bot-first start places opening black stone immediately
+    manager = RoomManager(max_private_rooms=2)
+    room_direct = await create_room(manager, source="private", creator="10001")
+    v_direct = await manager.join(room_direct)
+    await manager.claim_and_start(room_direct, v_direct.token, "bot_black")
+    assert room_direct.game is not None
+    assert room_direct.game.human_color == WHITE
+    assert room_direct.game.bot_color == BLACK
+    assert len(room_direct.game.history) == 1
+    assert room_direct.game.history[0] == (7, 7, BLACK)
+    assert room_direct.game.turn == WHITE
+
+    # 2. Switching to Bot-first before move 1 (e.g. mobile auto-start) immediately lets Bot open
+    room = await create_room(manager, source="private", creator="10002")
+    visitor = await manager.join(room)
+    await manager.claim_and_start(room, visitor.token, "human_black")
+    assert room.game is not None
+    assert room.game.human_color == BLACK
+    assert room.game.history == []
+
+    res = await manager.switch_opening_side(room, visitor.token, "bot_black")
+    assert res["switched"] is True
+    assert res["bot_first"] is True
+    assert room.game.human_color == WHITE
+    assert len(room.game.history) == 1
+    assert room.game.history[0] == (7, 7, BLACK)
+    assert room.game.turn == WHITE
+
+    # Once a stone is on the board, mid-game opening switch is rejected
+    with pytest.raises(ValueError, match="已经落子"):
+        await manager.switch_opening_side(room, visitor.token, "human_black")
+
+    # 3. Rematch honors requested side (Bot-first -> Human-first -> Bot-first)
+    room.status = "finished"
+    await manager.request_rematch(room, visitor.token, side="human_black")
+    assert room.pending_rematch_side == "human_black"
+    await manager.restart_finished_game(room, difficulty="normal")
+    assert room.status == "active"
+    assert room.game.human_color == BLACK
+    assert room.game.history == []
+    assert room.pending_rematch_side == ""
+
+    room.status = "finished"
+    await manager.request_rematch(room, visitor.token, side="bot_black")
+    assert room.pending_rematch_side == "bot_black"
+    await manager.restart_finished_game(room, difficulty="normal")
+    assert room.status == "active"
+    assert room.game.human_color == WHITE
+    assert len(room.game.history) == 1
+    assert room.game.history[0] == (7, 7, BLACK)
+    assert room.game.turn == WHITE
+
+    # 4. WebUI chat intent detection for switching sides & rematch side
+    action, opts = GameCompanionPlugin._room_chat_action(room, "再来一局，你先手")
+    assert action == "rematch"
+    assert opts == {"side": "bot_black"}
+
+    # Mid-game casual mention after move 1 does NOT hijack normal chat
+    action_casual, _ = GameCompanionPlugin._room_chat_action(room, "你先手好猛啊")
+    assert action_casual == ""
+
+    # Before move 1 (or finished), natural side request triggers switch_side
+    room.game.history.clear()
+    action_open, opts_open = GameCompanionPlugin._room_chat_action(room, "这局你先手吧")
+    assert action_open == "switch_side"
+    assert opts_open == {"side": "bot_black"}
+
+    action_swap, opts_swap = GameCompanionPlugin._room_chat_action(room, "换边吧")
+    assert action_swap == "switch_side"
+    assert opts_swap == {"side": "human_black"}

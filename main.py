@@ -233,7 +233,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.19.2"
+PLUGIN_VERSION = "0.19.3"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -1301,11 +1301,13 @@ class GameCompanionExtensionAPI:
         game_type: str,
         *,
         via_mobile_gateway: bool = False,
+        side: str = "",
     ) -> dict[str, Any]:
         return await self._plugin.mobile_create_room(
             user_id,
             game_type,
             via_mobile_gateway=via_mobile_gateway,
+            side=side,
         )
 
     async def mobile_rematch_room(
@@ -1315,12 +1317,14 @@ class GameCompanionExtensionAPI:
         *,
         force: bool = False,
         via_mobile_gateway: bool = False,
+        side: str = "",
     ) -> dict[str, Any]:
         return await self._plugin.mobile_rematch_room(
             user_id,
             room_id,
             force=force,
             via_mobile_gateway=via_mobile_gateway,
+            side=side,
         )
 
     def local_base_url(self) -> str:
@@ -1783,6 +1787,10 @@ class GameCompanionPlugin(Star):
         self._companion_invite_api: Any | None = None
         self._companion_invite_unsupported_api: Any | None = None
         self._next_companion_registration_at = 0.0
+        self._mobile_game_provider_api: Any | None = None
+        self._mobile_game_provider_unsupported_api: Any | None = None
+        self._mobile_game_provider_token = ""
+        self._next_mobile_game_reg_at = 0.0
         self._settings_lock = asyncio.Lock()
         self.extension_api = GameCompanionExtensionAPI(self)
         self._register_page_api()
@@ -1831,6 +1839,7 @@ class GameCompanionPlugin(Star):
         game_type: str,
         *,
         via_mobile_gateway: bool = False,
+        side: str = "",
     ) -> dict[str, Any]:
         """Create a game room for a paired phone user and return its WebUI URL."""
         normalized_user = str(user_id or "").strip()[:120]
@@ -1874,7 +1883,9 @@ class GameCompanionPlugin(Star):
                     selected_game,
                     force=True,
                 )
-                await self.manager.start_game(room, visitor_token, "human_black")
+                await self.manager.start_game(
+                    room, visitor_token, str(side or "human_black")
+                )
         else:
             if selected_game == "xiangqi":
                 await self.xiangqi_engine.ensure_ready()
@@ -1905,7 +1916,9 @@ class GameCompanionPlugin(Star):
                 normalized_user,
                 allow_non_numeric=True,
             )
-            await self.manager.start_game(room, visitor.token, "human_black")
+            await self.manager.start_game(
+                room, visitor.token, str(side or "human_black")
+            )
             visitor_token = visitor.token
 
         url = (
@@ -1934,6 +1947,7 @@ class GameCompanionPlugin(Star):
         *,
         force: bool = False,
         via_mobile_gateway: bool = False,
+        side: str = "",
     ) -> dict[str, Any]:
         """Start another round in a paired phone user's strictly scoped mobile room."""
         normalized_user = str(user_id or "").strip()[:120]
@@ -1979,7 +1993,9 @@ class GameCompanionPlugin(Star):
                 session_id=session_id,
                 game_type=game_type,
             )
-            await self.manager.restart_finished_game(room, difficulty=difficulty)
+            await self.manager.restart_finished_game(
+                room, difficulty=difficulty, side=side
+            )
             if via_mobile_gateway:
                 if not self.room_server.running:
                     await self.room_server.start()
@@ -2006,6 +2022,7 @@ class GameCompanionPlugin(Star):
             normalized_user,
             game_type,
             via_mobile_gateway=via_mobile_gateway,
+            side=side,
         )
         return {
             "rematched": True,
@@ -2055,6 +2072,7 @@ class GameCompanionPlugin(Star):
         """Start only the in-memory watchdog; the port opens lazily on demand."""
         self._watchdog_task = asyncio.create_task(self._watchdog())
         self._register_companion_invite_ability()
+        self._register_companion_mobile_game_provider()
         logger.info(
             "[GameCompanion] 游戏伴侣已加载；房间服务将在首次创建房间时按需启动"
         )
@@ -2062,6 +2080,7 @@ class GameCompanionPlugin(Star):
     async def terminate(self) -> None:
         """Invalidate every room and stop only plugin-owned resources."""
         _PASSIVE_CHAT_GAME_PLUGINS.discard(self)
+        self._unregister_companion_mobile_game_provider()
         self._unregister_companion_invite_ability()
         if self._watchdog_task is not None:
             self._watchdog_task.cancel()
@@ -7599,10 +7618,31 @@ class GameCompanionPlugin(Star):
                     await self.manager.request_rematch(
                         room,
                         visitor.token,
+                        side=str(options.get("side") or ""),
                         record_message=False,
                         request_text=cleaned,
                     )
                     return {"action": action, "reply": ""}
+                elif action == "switch_side":
+                    target_side = str(options.get("side") or "")
+                    if room.status == "setup":
+                        await self.manager.start_game(room, visitor.token, target_side)
+                        return {"action": action, "reply": ""}
+                    if room.status == "finished":
+                        await self.manager.request_rematch(
+                            room,
+                            visitor.token,
+                            side=target_side,
+                            record_message=False,
+                            request_text=cleaned,
+                        )
+                        return {"action": "rematch", "reply": ""}
+                    if room.status == "active":
+                        await self.manager.switch_opening_side(
+                            room, visitor.token, target_side
+                        )
+                        return {"action": action, "reply": ""}
+                    reply = "请先点击左侧「加入对局」进入玩家席，再选择先后手开局。"
                 elif action == "undo":
                     accepted, reply = await self._decide_ui_undo(room, visitor)
                     if accepted:
@@ -9132,6 +9172,90 @@ class GameCompanionPlugin(Star):
         return options
 
     @classmethod
+    def _extract_classic_side_intent(cls, room: GameRoom, normalized: str) -> str:
+        """Extract first/second side switch intent for classic 2-player board games."""
+        game_type = room.game_type
+        if game_type not in {"gomoku", "xiangqi", "tictactoe", "othello", "connect4"}:
+            return ""
+        if any(word in normalized for word in ("随机先手", "随机先后手", "随机执子")):
+            return "random"
+        bot_side = {
+            "gomoku": "bot_black",
+            "othello": "bot_black",
+            "xiangqi": "human_black",
+            "tictactoe": "human_o",
+            "connect4": "bot_red",
+        }[game_type]
+        human_side = {
+            "gomoku": "human_black",
+            "othello": "human_black",
+            "xiangqi": "human_red",
+            "tictactoe": "human_x",
+            "connect4": "human_red",
+        }[game_type]
+        if any(
+            word in normalized
+            for word in (
+                "你先手",
+                "bot先手",
+                "让bot先手",
+                "让你先手",
+                "换你先手",
+                "换bot先手",
+                "你先下",
+                "你先走",
+                "你先行",
+                "bot先下",
+                "bot先走",
+                "bot先行",
+                "我后手",
+                "我走后手",
+                "你来先手",
+            )
+        ):
+            return bot_side
+        if any(
+            word in normalized
+            for word in (
+                "我先手",
+                "换我先手",
+                "让我先手",
+                "我先下",
+                "我先走",
+                "我先行",
+                "你后手",
+                "bot后手",
+                "我来先手",
+            )
+        ):
+            return human_side
+        if game_type in {"gomoku", "othello"}:
+            if any(word in normalized for word in ("我执白", "你执黑", "bot执黑", "我拿白", "你拿黑")):
+                return bot_side
+            if any(word in normalized for word in ("我执黑", "你执白", "bot执白", "我拿黑", "你拿白")):
+                return human_side
+        elif game_type == "xiangqi":
+            if any(word in normalized for word in ("我执黑", "你执红", "bot执红", "我拿黑", "你拿红")):
+                return bot_side
+            if any(word in normalized for word in ("我执红", "你执黑", "bot执黑", "我拿红", "你拿黑")):
+                return human_side
+        elif game_type == "tictactoe":
+            if any(word in normalized for word in ("我执o", "你执x", "bot执x")):
+                return bot_side
+            if any(word in normalized for word in ("我执x", "你执o", "bot执o")):
+                return human_side
+        elif game_type == "connect4":
+            if any(word in normalized for word in ("我执黄", "你执红", "bot执红")):
+                return bot_side
+            if any(word in normalized for word in ("我执红", "你执黄", "bot执黄")):
+                return human_side
+        if any(word in normalized for word in ("换边", "换先手", "交换先后手", "互换先后手")):
+            if room.game is not None and RoomManager._classic_game_is_bot_first(room.game):
+                return human_side
+            return bot_side
+        return ""
+
+    @classmethod
     def _room_chat_action(
         cls, room: GameRoom, text: str
     ) -> tuple[str, dict[str, Any]]:
@@ -9197,7 +9321,8 @@ class GameCompanionPlugin(Star):
                 if chosen_type == room.game_type and any(
                     word in normalized for word in ("再来一局", "再玩一局", "下一局")
                 ):
-                    return "rematch", {}
+                    side_opt = cls._extract_classic_side_intent(room, normalized)
+                    return "rematch", ({"side": side_opt} if side_opt else {})
                 return "switch_game", cls._switch_game_options(chosen_type, raw_lower)
 
         if room.game_type == "turtle_soup" and any(
@@ -9222,8 +9347,36 @@ class GameCompanionPlugin(Star):
                 else "bot_host"
             )
             return "switch_20q_mode", {"twenty_questions_mode": tq_mode}
+        side_intent = cls._extract_classic_side_intent(room, normalized)
         if any(word in normalized for word in ("再来一局", "再来一题", "再玩一局", "重新开一局", "下一局")):
-            return "rematch", {}
+            return "rematch", ({"side": side_intent} if side_intent else {})
+        if side_intent:
+            game = room.game
+            move_count = (
+                len(game.moves)
+                if isinstance(game, XiangqiGame)
+                else len(getattr(game, "history", ()))
+                if game is not None
+                else 0
+            )
+            explicit_switch = any(
+                cue in normalized
+                for cue in (
+                    "换边",
+                    "换先手",
+                    "交换先后手",
+                    "互换先后手",
+                    "换你先",
+                    "换bot先",
+                    "换我先",
+                    "切到",
+                    "切换",
+                )
+            )
+            if room.status in {"setup", "finished"} or (
+                room.status == "active" and (move_count == 0 or explicit_switch)
+            ):
+                return "switch_side", {"side": side_intent}
         if any(word in normalized for word in ("悔棋", "撤回上一步", "撤销上一步")):
             return "undo", {}
         if normalized in {"暂停", "先暂停", "暂停一下", "暂停游戏"}:
@@ -12045,6 +12198,88 @@ class GameCompanionPlugin(Star):
             except Exception as exc:
                 logger.debug("[GameCompanion] 注销陪伴主动邀请失败: %s", exc)
 
+    def _register_companion_mobile_game_provider(self) -> bool:
+        """Register GameCompanionExtensionAPI into private_companion CEP mobile_game_providers."""
+        now = time.monotonic()
+        next_at = float(getattr(self, "_next_mobile_game_reg_at", 0.0) or 0.0)
+        if now < next_at:
+            return bool(getattr(self, "_mobile_game_provider_token", ""))
+        self._next_mobile_game_reg_at = now + 15
+        api = self._private_companion_api()
+        if api is None:
+            self._mobile_game_provider_api = None
+            self._mobile_game_provider_unsupported_api = None
+            self._mobile_game_provider_token = ""
+            return False
+        if api is getattr(self, "_mobile_game_provider_unsupported_api", None):
+            return False
+        prev_api = getattr(self, "_mobile_game_provider_api", None)
+        prev_tok = str(getattr(self, "_mobile_game_provider_token", "") or "")
+        if api is prev_api and prev_tok:
+            # list_mobile_game_providers() only returns currently active entries
+            # (where is_active() is True). When server_enabled is False, keep the
+            # existing registration instead of re-registering every 15 seconds.
+            if not bool(getattr(self, "server_enabled", False)):
+                return True
+            lister = getattr(api, "list_mobile_game_providers", None)
+            if not callable(lister):
+                return True
+            try:
+                for item in lister() or ():
+                    if isinstance(item, tuple) and item:
+                        pid = item[0]
+                    elif isinstance(item, str):
+                        pid = item
+                    else:
+                        pid = getattr(item, "provider_id", "")
+                    if pid == PLUGIN_NAME:
+                        return True
+            except Exception:
+                return True
+        registrar = getattr(api, "register_mobile_game_provider", None)
+        if not callable(registrar):
+            self._mobile_game_provider_unsupported_api = api
+            return False
+        if prev_api is not None and prev_api is not api:
+            self._unregister_companion_mobile_game_provider()
+        try:
+            tok = registrar(
+                PLUGIN_NAME,
+                self.extension_api,
+                priority=60,
+                is_active=lambda: bool(getattr(self, "server_enabled", False)),
+                namespace="game_companion",
+            )
+        except Exception as exc:
+            logger.debug("[GameCompanion] 注册 CEP 移动端游戏 Provider 失败: %s", exc)
+            return False
+        if tok:
+            self._mobile_game_provider_api = api
+            self._mobile_game_provider_unsupported_api = None
+            self._mobile_game_provider_token = str(tok)
+            logger.info(
+                "[GameCompanion] 已向陪伴插件 CEP 总线注册移动端游戏 Provider (token=%s)",
+                str(tok)[:12],
+            )
+            return True
+        return False
+
+    def _unregister_companion_mobile_game_provider(self) -> None:
+        api = getattr(self, "_mobile_game_provider_api", None)
+        tok = str(getattr(self, "_mobile_game_provider_token", "") or "")
+        self._mobile_game_provider_api = None
+        self._mobile_game_provider_unsupported_api = None
+        self._mobile_game_provider_token = ""
+        self._next_mobile_game_reg_at = 0.0
+        if api is None or not tok:
+            return
+        unreg = getattr(api, "unregister_mobile_game_provider", None)
+        if callable(unreg):
+            try:
+                unreg(tok)
+            except Exception as exc:
+                logger.debug("[GameCompanion] 注销 CEP 移动端游戏 Provider 失败: %s", exc)
+
     def _companion_invite_available(self, context: dict[str, Any]) -> bool:
         if not (
             self.companion_invites_enabled
@@ -12169,6 +12404,7 @@ class GameCompanionPlugin(Star):
                 self._prune_expired_private_results()
                 self._schedule_tunnel_recovery()
                 self._register_companion_invite_ability()
+                self._register_companion_mobile_game_provider()
         except asyncio.CancelledError:
             raise
 

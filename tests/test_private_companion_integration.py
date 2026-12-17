@@ -408,3 +408,110 @@ async def test_memory_companion_v26_star_discovery_and_attribution_fields() -> N
     plugin.context = SimpleNamespace(get_all_stars=lambda: [star, star])
     assert plugin._memory_bridge() is None
     assert plugin._memory_bridge_record()[2] == "conflict"
+
+
+def test_cep_mobile_game_provider_register_reload_inactive_and_unregister() -> None:
+    from astrbot_plugin_game_companion.main import GameCompanionExtensionAPI
+
+    class FakeCEPBusAPI:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+            self.entries: dict[str, dict[str, object]] = {}
+            self.register_calls = 0
+            self.unregistered: list[str] = []
+
+        def register_mobile_game_provider(
+            self,
+            provider_id: str,
+            provider: object,
+            *,
+            priority: int = 50,
+            is_active=None,
+            namespace: str | None = None,
+        ) -> str:
+            self.register_calls += 1
+            tok = f"game:{provider_id}:{self.tag}:{self.register_calls}"
+            self.entries[tok] = {
+                "provider_id": provider_id,
+                "provider": provider,
+                "priority": priority,
+                "is_active": is_active,
+                "namespace": namespace,
+            }
+            return tok
+
+        def unregister_mobile_game_provider(self, token_or_id: str) -> bool:
+            self.unregistered.append(token_or_id)
+            return self.entries.pop(token_or_id, None) is not None
+
+        def list_mobile_game_providers(self) -> list[tuple[str, object]]:
+            out: list[tuple[str, object]] = []
+            for entry in self.entries.values():
+                fn = entry["is_active"]
+                if callable(fn) and not fn():
+                    continue
+                out.append((str(entry["provider_id"]), entry["provider"]))
+            return out
+
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.server_enabled = True
+    plugin.extension_api = GameCompanionExtensionAPI(plugin)
+    plugin._mobile_game_provider_api = None
+    plugin._mobile_game_provider_unsupported_api = None
+    plugin._mobile_game_provider_token = ""
+    plugin._next_mobile_game_reg_at = 0.0
+
+    # 1. Fail-open when companion plugin is missing
+    plugin._private_companion_api = lambda: None  # type: ignore[method-assign]
+    assert plugin._register_companion_mobile_game_provider() is False
+
+    # 2. Fail-open & cache unsupported older companion plugin
+    old_api = SimpleNamespace(api_version="1.0")
+    plugin._next_mobile_game_reg_at = 0.0
+    plugin._private_companion_api = lambda: old_api  # type: ignore[method-assign]
+    assert plugin._register_companion_mobile_game_provider() is False
+    assert plugin._mobile_game_provider_unsupported_api is old_api
+
+    # 3. Register on CEP v1/v2 companion API
+    bus1 = FakeCEPBusAPI("bus1")
+    plugin._next_mobile_game_reg_at = 0.0
+    plugin._private_companion_api = lambda: bus1  # type: ignore[method-assign]
+    assert plugin._register_companion_mobile_game_provider() is True
+    assert bus1.register_calls == 1
+    assert len(bus1.list_mobile_game_providers()) == 1
+    tok1 = plugin._mobile_game_provider_token
+    assert bus1.entries[tok1]["priority"] == 60
+    assert bus1.entries[tok1]["namespace"] == "game_companion"
+    assert bus1.entries[tok1]["provider"] is plugin.extension_api
+
+    # 4. Disabling server_enabled makes active_providers() empty, but MUST NOT
+    # trigger a 15s re-registration loop.
+    plugin.server_enabled = False
+    assert bus1.list_mobile_game_providers() == []
+    plugin._next_mobile_game_reg_at = 0.0
+    assert plugin._register_companion_mobile_game_provider() is True
+    assert bus1.register_calls == 1
+
+    # 5. Re-enabling server_enabled restores visibility; if bus cleared entries, re-register.
+    plugin.server_enabled = True
+    assert len(bus1.list_mobile_game_providers()) == 1
+    bus1.entries.clear()
+    plugin._next_mobile_game_reg_at = 0.0
+    assert plugin._register_companion_mobile_game_provider() is True
+    assert bus1.register_calls == 2
+
+    # 6. Companion plugin hot-reload produces a new API instance -> unregister old & bind new
+    bus2 = FakeCEPBusAPI("bus2")
+    old_tok = plugin._mobile_game_provider_token
+    plugin._next_mobile_game_reg_at = 0.0
+    plugin._private_companion_api = lambda: bus2  # type: ignore[method-assign]
+    assert plugin._register_companion_mobile_game_provider() is True
+    assert old_tok in bus1.unregistered
+    assert bus2.register_calls == 1
+    tok2 = plugin._mobile_game_provider_token
+
+    # 7. Unregister on terminate cleanly removes token from active bus
+    plugin._unregister_companion_mobile_game_provider()
+    assert tok2 in bus2.unregistered
+    assert plugin._mobile_game_provider_token == ""
+    assert plugin._mobile_game_provider_api is None

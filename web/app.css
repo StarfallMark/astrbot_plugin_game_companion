@@ -2996,6 +2996,7 @@ h1 {
 }
 
 .side-choice button:hover { color: var(--gc-text); }
+.side-choice button:disabled { opacity: 0.55; cursor: not-allowed; }
 .side-choice button.is-active {
   background: var(--gc-surface-strong);
   color: var(--gc-text);
