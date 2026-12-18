@@ -397,7 +397,7 @@ async def test_web_chat_switch_parser_phrasings_negation_and_all_25_games(
         "我不会下中国象棋",
         "刚刚玩五子棋太刺激了",
         "象棋真难啊",
-        "换个游戏，玩军棋",
+        "换个游戏，玩不存在的奇幻棋",
         "today 玩得很开心",
     )
     for phrase in must_stay_chat:

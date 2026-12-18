@@ -92,80 +92,184 @@
     ["carcassonne", "星界卡卡颂"],
     ["starlight_court", "星穹荒诞法庭"],
     ["mini_trpg", "10回合微跑团"],
+    // v0.20.0 Constellations LXIII - XCIV (32 new WebUI games)
+    ["jungle_chess", "斗兽棋"],
+    ["dark_xiangqi", "象棋翻翻棋"],
+    ["luzhanqi", "军棋"],
+    ["chinese_checkers", "中国跳棋"],
+    ["quoridor", "步步为营"],
+    ["mancala", "播棋"],
+    ["dots_boxes", "点格棋"],
+    ["rummikub", "拉密"],
+    ["jaipur", "斋浦尔"],
+    ["lost_cities", "失落的城市"],
+    ["hanamikoji", "花见小路"],
+    ["yahtzee", "快艇骰子"],
+    ["starlight_duel", "星穹双城对决"],
+    ["paodekuai", "跑得快"],
+    ["hearts", "红心大战"],
+    ["sevens", "憋七"],
+    ["six_nimmt", "谁是牛头王"],
+    ["coup", "政变"],
+    ["skull", "骷髅玫瑰"],
+    ["diamant", "星窟探险"],
+    ["tetris_vs", "星穹俄罗斯方块对战"],
+    ["air_hockey", "霓虹空气曲棍球"],
+    ["bubble_bobble", "星晶泡泡龙对决"],
+    ["match3_duel", "星穹三消对战"],
+    ["neon_snake", "光轮贪吃蛇"],
+    ["starlight_zuma", "星轨祖玛"],
+    ["memory_duel", "技能记忆翻牌"],
+    ["handle_idiom", "汉兜成语"],
+    ["nonogram", "星图数织"],
+    ["mirror_escape", "星穹镜像密室"],
+    ["fake_artist", "伪装画家"],
+    ["starlight_dixit", "星穹画语"],
+  ];
+
+  const DIRECTORY_CATEGORY_ORDER = [
+    "chess",
+    "duel",
+    "cards",
+    "party",
+    "arcade",
+    "coop",
+    "economy",
+    "deduction",
   ];
 
   const categoryLabels = {
-    board: "棋类对战",
-    strategy: "博弈策略",
-    deduction: "推理互动",
-    party: "派对自定义",
-    coop: "双人协作",
-    multiplayer: "多人派对",
+    chess: "经典棋类",
+    duel: "双人桌游",
+    cards: "经典牌局",
+    party: "派对综艺",
+    arcade: "视觉街机",
+    coop: "协作肉鸽",
+    economy: "经济版图",
+    deduction: "推理解谜",
+  };
+
+  const categoryIcons = {
+    chess: "crown",
+    duel: "swords",
+    cards: "spade",
+    party: "party-popper",
+    arcade: "gamepad-2",
+    coop: "shield",
+    economy: "landmark",
+    deduction: "search",
   };
 
   const gameMeta = {
-    gomoku: { label: "五子棋", icon: "grid-3x3", category: "board" },
-    xiangqi: { label: "中国象棋", icon: "crown", category: "board" },
-    tictactoe: { label: "井字棋", icon: "grid-2x2", category: "board" },
-    othello: { label: "黑白棋", icon: "circle-dot", category: "board" },
-    connect4: { label: "四子棋", icon: "grip", category: "board" },
-    ludo: { label: "飞行棋", icon: "plane", category: "board" },
-    liars_dice: { label: "大话骰", icon: "dices", category: "strategy" },
-    battleship: { label: "海战棋", icon: "radar", category: "strategy" },
-    pig_dice: { label: "贪心骰子", icon: "dice-5", category: "strategy" },
-    blackjack: { label: "二十一点", icon: "spade", category: "strategy" },
-    fate_roulette: { label: "命运轮盘", icon: "crosshair", category: "strategy" },
-    liars_bar: { label: "骗子酒馆", icon: "wine", category: "strategy" },
-    mastermind: { label: "珠玑妙算", icon: "gem", category: "deduction" },
-    turtle_soup: { label: "海龟汤", icon: "help-circle", category: "deduction" },
-    twenty_questions: { label: "20问", icon: "message-circle-question", category: "deduction" },
-    draw_guess: { label: "你画我猜", icon: "palette", category: "deduction" },
-    old_maid: { label: "抽鬼牌", icon: "ghost", category: "party" },
-    custom_board: { label: "自定义冒险棋", icon: "map", category: "party" },
-    truth_or_dare: { label: "真心话大冒险", icon: "heart", category: "party" },
-    hanabi: { label: "烟花协奏", icon: "party-popper", category: "coop" },
-    bomb_defusal: { label: "双人拆弹", icon: "bomb", category: "coop" },
-    boss_raid: { label: "秘境共斗", icon: "swords", category: "coop" },
-    coop_minesweeper: { label: "协力扫雷", icon: "flag", category: "coop" },
-    codenames_duet: { label: "双人代号", icon: "fingerprint", category: "coop" },
-    the_mind: { label: "心灵感应", icon: "brain", category: "coop" },
-    laser_chess: { label: "星镜折射", icon: "zap", category: "board" },
-    azul: { label: "琉璃花窗", icon: "gem", category: "strategy" },
-    chain_reaction: { label: "量子链爆", icon: "atom", category: "strategy" },
-    tsuro: { label: "星河航道", icon: "orbit", category: "board" },
-    peggle: { label: "星辉弹珠", icon: "star", category: "party" },
-    werewolf: { label: "月影狼人杀", icon: "moon", category: "multiplayer" },
-    avalon: { label: "阿瓦隆", icon: "shield", category: "multiplayer" },
-    undercover: { label: "谁是卧底", icon: "eye-off", category: "multiplayer" },
-    uno: { label: "霓虹UNO", icon: "flame", category: "multiplayer" },
-    draw_relay: { label: "灵魂画手传声筒", icon: "brush", category: "multiplayer" },
-    texas_holdem: { label: "星曜德州扑克", icon: "spade", category: "multiplayer" },
-    chess: { label: "国际象棋", icon: "crown", category: "board" },
-    go: { label: "迷你围棋", icon: "circle-dot", category: "board" },
-    hive: { label: "昆虫棋", icon: "hexagon", category: "board" },
-    game_2048: { label: "星穹2048", icon: "grid-2x2", category: "party" },
-    doudizhu: { label: "斗地主", icon: "spade", category: "multiplayer" },
-    mahjong: { label: "星穹麻将", icon: "layout-grid", category: "multiplayer" },
-    splendor: { label: "璀璨宝石", icon: "gem", category: "strategy" },
-    love_letter: { label: "星穹密信", icon: "mail", category: "deduction" },
-    da_vinci_code: { label: "达芬奇密码", icon: "key-round", category: "deduction" },
-    exploding_kittens: { label: "超新星炸弹猫", icon: "flame", category: "party" },
-    wavelength: { label: "星盘波长", icon: "compass", category: "party" },
-    micro_mystery: { label: "迷你搜证推理", icon: "search", category: "deduction" },
-    planet_merge: { label: "行星大合成", icon: "orbit", category: "party" },
-    word_connections: { label: "星穹连词", icon: "link-2", category: "deduction" },
-    starlight_echo: { label: "星盘回响", icon: "music", category: "party" },
-    starlight_rhythm: { label: "星轨节拍", icon: "disc-3", category: "party" },
-    spire_climb: { label: "星穹爬塔", icon: "mountain", category: "coop" },
-    starlight_auction: { label: "星穹拍卖行", icon: "gavel", category: "strategy" },
-    mini_monopoly: { label: "迷你星际大富翁", icon: "landmark", category: "strategy" },
-    starlight_settlers: { label: "星海拓荒", icon: "compass", category: "strategy" },
-    auto_battler: { label: "星穹迷你自走棋", icon: "swords", category: "strategy" },
-    starlight_chase: { label: "星海追凶", icon: "footprints", category: "deduction" },
-    blokus: { label: "星界拼砖", icon: "blocks", category: "board" },
-    carcassonne: { label: "星界卡卡颂", icon: "castle", category: "board" },
-    starlight_court: { label: "星穹荒诞法庭", icon: "scale", category: "multiplayer" },
-    mini_trpg: { label: "10回合微跑团", icon: "scroll-text", category: "multiplayer" },
+    // 1. 经典棋类 (chess, 18)
+    gomoku: { label: "五子棋", icon: "grid-3x3", category: "chess", aliases: ["五子棋", "连珠", "五子连珠", "gobang"], tags: ["棋类", "双人", "1v1", "经典"], summary: "15×15 纵横连五，步步攻防的经典黑白棋局。" },
+    xiangqi: { label: "中国象棋", icon: "crown", category: "chess", aliases: ["象棋", "中国象棋", "楚河汉界", "pikafish"], tags: ["棋类", "双人", "传统", "国粹"], summary: "楚河汉界车马炮纵横驰骋，支持 Pikafish 专业棋力引擎。" },
+    tictactoe: { label: "井字棋", icon: "grid-2x2", category: "chess", aliases: ["井字棋", "圈叉棋", "三子棋", "ox"], tags: ["棋类", "双人", "快节奏", "上手快"], summary: "3×3 极简三连对决，随时开一局的轻快热身棋。" },
+    othello: { label: "黑白棋", icon: "circle-dot", category: "chess", aliases: ["黑白棋", "奥赛罗", "翻转棋", "reversi"], tags: ["棋类", "双人", "翻转", "策略"], summary: "8×8 夹子翻转风云突变，占角控边逆转乾坤。" },
+    connect4: { label: "四子棋", icon: "grip", category: "chess", aliases: ["四子棋", "立体四子棋", "重力四子棋"], tags: ["棋类", "双人", "连线", "轻策略"], summary: "重力下落叠子成四，纵横斜线抢占先机。" },
+    ludo: { label: "飞行棋", icon: "plane", category: "chess", aliases: ["飞行棋", "航空棋", "童年飞行棋"], tags: ["棋类", "童年", "骰子", "休闲"], summary: "掷骰起飞、同色跳跃与叠机撞返，童年经典复刻。" },
+    laser_chess: { label: "星镜折射", icon: "zap", category: "chess", aliases: ["激光棋", "折射棋", "星镜折射", "khet"], tags: ["棋类", "双人", "激光", "烧脑"], summary: "旋转棱镜折射光束，巧设光路精准击破敌方星核。" },
+    tsuro: { label: "星河航道", icon: "orbit", category: "chess", aliases: ["通路棋", "星河航道", "航道棋"], tags: ["棋类", "双人", "拼图", "优雅"], summary: "拼接蜿蜒星轨瓦片，在交错航线中避开边界留到最后。" },
+    chess: { label: "国际象棋", icon: "crown", category: "chess", aliases: ["国际象棋", "西洋棋", "chess"], tags: ["棋类", "双人", "经典", "深度"], summary: "64 格王后车马象兵完整规则，含王车易位与升变。" },
+    go: { label: "迷你围棋", icon: "circle-dot", category: "chess", aliases: ["围棋", "迷你围棋", "9路围棋", "13路围棋"], tags: ["棋类", "双人", "传统", "策略"], summary: "9路/13路星穹手谈，提子打劫与数目决胜。" },
+    hive: { label: "昆虫棋", icon: "hexagon", category: "chess", aliases: ["昆虫棋", "蜂巢棋", "六角昆虫棋"], tags: ["棋类", "双人", "抽象棋", "无棋盘"], summary: "无棋盘六角虫群博弈，率先六面合围对手蜂后即胜。" },
+    jungle_chess: { label: "斗兽棋", icon: "paw-print", category: "chess", aliases: ["斗兽棋", "兽棋", "动物棋", "十二兽棋", "象狮虎豹", "doushouqi"], tags: ["棋类", "双人", "1v1", "传统", "童年", "策略"], summary: "9×7 河道兽穴，象狮虎豹狼狗猫鼠食物链克制与狮虎跳河。" },
+    dark_xiangqi: { label: "象棋翻翻棋", icon: "layers", category: "chess", aliases: ["象棋翻翻棋", "翻翻棋", "暗棋", "象棋暗棋", "盲棋", "半盘象棋", "banqi"], tags: ["棋类", "双人", "1v1", "暗棋", "快节奏"], summary: "4×8 暗棋半盘，首翻定红黑，兵卒克帅将、炮可隔子远击。" },
+    luzhanqi: { label: "军棋", icon: "shield", category: "chess", aliases: ["军棋", "陆战棋", "军旗", "翻翻军棋", "暗棋军棋", "stratego"], tags: ["棋类", "双人", "1v1", "暗棋", "军事", "童年"], summary: "12×5 铁路行营，暗棋侦察、工兵排雷直夺敌方军旗。" },
+    chinese_checkers: { label: "中国跳棋", icon: "star", category: "chess", aliases: ["中国跳棋", "跳棋", "玻璃球跳棋", "六角跳棋", "弹珠跳棋", "halma"], tags: ["棋类", "多人", "双人", "童年", "家庭"], summary: "121 孔六角星盘，2-6 人连环搭桥飞跳先入对角星巢。" },
+    quoridor: { label: "步步为营", icon: "blocks", category: "chess", aliases: ["步步为营", "围墙棋", "挡板棋", "迷宫围堵", "筑墙棋"], tags: ["棋类", "双人", "1v1", "抽象棋", "烧脑"], summary: "9×9 迷宫筑墙，十道星墙封路绕行与越子借跳先抵彼岸。" },
+    mancala: { label: "播棋", icon: "circle-dashed", category: "chess", aliases: ["播棋", "播种棋", "非洲播棋", "卡拉棋", "分豆棋", "曼卡拉", "kalah"], tags: ["棋类", "双人", "1v1", "抽象棋", "计算"], summary: "2×6 星坑播种，尾子入库连动与空坑对侧截胡满仓决胜。" },
+    dots_boxes: { label: "点格棋", icon: "grid-3x3", category: "chess", aliases: ["点格棋", "圈地棋", "连点成格", "点线棋", "格子棋"], tags: ["棋类", "双人", "1v1", "纸笔", "烧脑"], summary: "星点连线封格连走，布下长链与双交叉陷阱收割满盘星格。" },
+
+    // 2. 双人桌游 (duel, 14)
+    battleship: { label: "海战棋", icon: "radar", category: "duel", aliases: ["海战棋", "战舰棋", "潜艇战"], tags: ["桌游", "双人", "盲射", "策略"], summary: "隐蔽布阵与声呐坐标齐射，抢先击沉敌方全舰队。" },
+    azul: { label: "琉璃花窗", icon: "gem", category: "duel", aliases: ["花砖物语", "琉璃花窗", "瓷砖桌游"], tags: ["桌游", "双人", "德策", "拿取"], summary: "工坊挑砖拼砌琉璃星窗，连横纵贯与满色加成计分。" },
+    chain_reaction: { label: "量子链爆", icon: "atom", category: "duel", aliases: ["量子链爆", "链式反应", "原子爆炸"], tags: ["桌游", "双人", "爽快", "翻盘"], summary: "临界充能引爆全屏连锁同化，一步反杀全场能量球。" },
+    pig_dice: { label: "贪心骰子", icon: "dice-5", category: "duel", aliases: ["贪心骰子", "猪骰子", "风险骰"], tags: ["桌游", "双人", "骰子", "博弈"], summary: "见好就收还是孤注一掷？掷出 1 点归零的心跳压注。" },
+    liars_dice: { label: "大话骰", icon: "dices", category: "duel", aliases: ["大话骰", "吹牛骰", "摇骰子"], tags: ["桌游", "双人", "吹牛", "心理"], summary: "暗盅摇骰叫点加码，1 点百搭虚实交锋果断劈盅。" },
+    fate_roulette: { label: "命运轮盘", icon: "crosshair", category: "duel", aliases: ["命运轮盘", "恶魔轮盘", "俄罗斯轮盘"], tags: ["桌游", "双人", "道具", "博弈"], summary: "实弹空弹概率推演与道具奇招，心跳拉满的轮盘对决。" },
+    blokus: { label: "星界拼砖", icon: "blocks", category: "duel", aliases: ["格格不入", "角斗士棋", "星界拼砖"], tags: ["桌游", "双人", "空间", "策略"], summary: "21 块多格星砖角对角延展抢地盘，卡位封锁寸土必争。" },
+    auto_battler: { label: "星穹迷你自走棋", icon: "swords", category: "duel", aliases: ["自走棋", "迷你自走棋", "羁绊战棋"], tags: ["桌游", "双人", "构筑", "羁绊"], summary: "刷商店升星凑羁绊排阵自动激战，轻快爽局自走棋。" },
+    rummikub: { label: "拉密", icon: "layout-grid", category: "duel", aliases: ["拉密", "拉密数字牌", "以色列麻将", "数字麻将", "魔力桥", "rummy"], tags: ["桌游", "多人", "双人", "数字", "烧脑", "家庭"], summary: "106 块数字砖，破冰 30 分与全场自由拆牌重组率先清手。" },
+    jaipur: { label: "斋浦尔", icon: "store", category: "duel", aliases: ["斋浦尔", "斋普尔", "骆驼商队", "印度集市"], tags: ["桌游", "双人", "1v1", "卡牌", "商贸"], summary: "星市商贸博弈，骆驼换货与三四五连售红利三局两胜。" },
+    lost_cities: { label: "失落的城市", icon: "compass", category: "duel", aliases: ["失落的城市", "失落之城", "遗迹探险"], tags: ["桌游", "双人", "1v1", "卡牌", "风险管理"], summary: "五大遗迹升序探险，加倍投资卡与 20 分启动成本豪赌。" },
+    hanamikoji: { label: "花见小路", icon: "flower-2", category: "duel", aliases: ["花见小路", "花见", "星灵花魁", "艺伎小路"], tags: ["桌游", "双人", "1v1", "心理博弈", "快节奏"], summary: "七位星灵花魁，密藏、弃二、赠一留二与分堆心理暗战。" },
+    yahtzee: { label: "快艇骰子", icon: "dices", category: "duel", aliases: ["快艇骰子", "快艇", "游艇骰子", "五骰子", "雅兹骰子", "yacht"], tags: ["桌游", "双人", "1v1", "骰子", "休闲"], summary: "五骰三掷 13 轮计分表，冲刺上区 63 分红利与五同快艇。" },
+    starlight_duel: { label: "星穹双城对决", icon: "castle", category: "duel", aliases: ["星穹双城对决", "双城对决", "七大奇迹对决", "七大奇迹", "7 wonders duel"], tags: ["桌游", "双人", "1v1", "德策", "文明", "烧脑"], summary: "三纪元金字塔选牌，军事拔河、六大科技符号与星光奇观三路争胜。" },
+
+    // 3. 经典牌局 (cards, 11)
+    blackjack: { label: "二十一点", icon: "spade", category: "cards", aliases: ["21点", "二十一点", "黑杰克"], tags: ["扑克", "卡牌", "经典", "博弈"], summary: "要牌停牌加倍分牌，紧贴 21 点却绝不爆牌的经典牌局。" },
+    liars_bar: { label: "骗子酒馆", icon: "wine", category: "cards", aliases: ["骗子酒馆", "说谎酒馆", "吹牛牌"], tags: ["扑克", "卡牌", "吹牛", "刺激"], summary: "暗出目标牌面质疑拆穿，输家扣响左轮扳机的心跳牌局。" },
+    old_maid: { label: "抽鬼牌", icon: "ghost", category: "cards", aliases: ["抽鬼牌", "抽乌龟", "潜乌龟"], tags: ["扑克", "卡牌", "休闲", "双人"], summary: "配对弃牌互抽盲牌，千万别把最后那张小丑鬼牌留在手里。" },
+    uno: { label: "霓虹UNO", icon: "flame", category: "cards", aliases: ["uno", "乌诺", "霓虹uno"], tags: ["卡牌", "多人", "派对", "叠加"], summary: "同色同数变色反转与 +2/+4 叠加狂欢，抢先喊 UNO 清牌。" },
+    texas_holdem: { label: "星曜德州扑克", icon: "spade", category: "cards", aliases: ["德州扑克", "德扑", "holdem", "梭哈"], tags: ["扑克", "卡牌", "多人", "心理"], summary: "翻牌转牌河牌全套下注加注全下，多席位星曜筹码对决。" },
+    doudizhu: { label: "斗地主", icon: "spade", category: "cards", aliases: ["斗地主", "三人斗地主", "抢地主"], tags: ["扑克", "卡牌", "国民", "多人"], summary: "经典三人抢地主，炸弹王炸飞机连对一爽到底。" },
+    mahjong: { label: "星穹麻将", icon: "layout-grid", category: "cards", aliases: ["麻将", "星穹麻将", "国标麻将", "二人麻将"], tags: ["麻将", "牌局", "多人", "国民"], summary: "吃碰杠胡番种齐全，支持双人速战与四人满桌搓麻。" },
+    exploding_kittens: { label: "超新星炸弹猫", icon: "flame", category: "cards", aliases: ["炸弹猫", "爆炸猫", "超新星炸弹猫"], tags: ["卡牌", "派对", "欢乐", "策略"], summary: "透视洗牌跳过拆弹与嫁祸攻击，把炸弹猫精准塞给下一家。" },
+    paodekuai: { label: "跑得快", icon: "zap", category: "cards", aliases: ["跑得快", "关牌", "争上游", "锄大地", "pdk"], tags: ["扑克", "卡牌", "多人", "快节奏", "国民"], summary: "三人 48 张极速跑牌，黑桃 3 先手、有大必管、报单顶大与炸弹加分。" },
+    hearts: { label: "红心大战", icon: "heart", category: "cards", aliases: ["红心大战", "拱猪", "红桃大战", "黑桃皇后"], tags: ["扑克", "卡牌", "多人", "经典", "心理博弈"], summary: "四人 52 张避分墩牌，开局传三牌躲避红心与黑桃 Q，或逆天猪羊变色全收。" },
+    sevens: { label: "憋七", icon: "layers", category: "cards", aliases: ["憋七", "排七", "接竹竿七", "接七", "扑克接龙", "fantan"], tags: ["扑克", "卡牌", "多人", "轻策略", "聚会"], summary: "黑桃 7 起手四花色双向接龙，控牌卡位逼迫对手扣大牌罚分。" },
+
+    // 4. 派对综艺 (party, 16)
+    werewolf: { label: "月影狼人杀", icon: "moon", category: "party", aliases: ["狼人杀", "月影狼人杀", "预女猎"], tags: ["派对", "多人", "社交推理", "发言"], summary: "6人速局与 9人标准局，天黑闭眼睁眼发言票决狼人。" },
+    avalon: { label: "阿瓦隆", icon: "shield", category: "party", aliases: ["阿瓦隆", "抵抗组织", "梅林派西"], tags: ["派对", "多人", "阵营", "推理"], summary: "梅林暗引好人做任务，刺客终局寻剑一击定胜负。" },
+    undercover: { label: "谁是卧底", icon: "eye-off", category: "party", aliases: ["谁是卧底", "卧底", "猜词派对"], tags: ["派对", "多人", "文字", "欢乐"], summary: "似是而非的词语描述与犀利投票，隐藏身份或揪出卧底。" },
+    draw_relay: { label: "灵魂画手传声筒", icon: "brush", category: "party", aliases: ["传声筒", "你画我猜接龙", "gartic"], tags: ["派对", "多人", "画画", "爆笑"], summary: "画一笔猜一句层层跑偏，终局全景相册笑到停不下来。" },
+    custom_board: { label: "自定义冒险棋", icon: "map", category: "party", aliases: ["冒险棋", "大富翁自定义", "情侣棋", "飞行冒险棋"], tags: ["派对", "自定义", "掷骰", "互动"], summary: "自由定制格子事件与奖励惩罚，专属双人奇遇冒险棋盘。" },
+    truth_or_dare: { label: "真心话大冒险", icon: "heart", category: "party", aliases: ["真心话", "大冒险", "破冰转盘"], tags: ["派对", "破冰", "聊天", "自定义"], summary: "轻松破冰到轻甜心动多档题库，支持自定义题目与安全档位。" },
+    wavelength: { label: "星盘波长", icon: "compass", category: "party", aliases: ["波长", "星盘波长", "默契刻度"], tags: ["派对", "默契", "创意", "猜刻度"], summary: "用一句神来之笔的线索描述光谱位置，测试灵魂同频度。" },
+    starlight_court: { label: "星穹荒诞法庭", icon: "scale", category: "party", aliases: ["荒诞法庭", "星穹法庭", "辩论派对"], tags: ["派对", "多人", "整活", "角色扮演"], summary: "离谱案情当庭对峙举证申辩，陪审团一锤定音谁最有理。" },
+    mini_trpg: { label: "10回合微跑团", icon: "scroll-text", category: "party", aliases: ["跑团", "微跑团", "trpg", "dnd", "coc"], tags: ["派对", "多人", "剧情", "掷骰"], summary: "10 回合精炼奇幻/悬疑跑团，属性检定与分支结局一气呵成。" },
+    draw_guess: { label: "你画我猜", icon: "palette", category: "party", aliases: ["你画我猜", "画画猜词", "视觉猜画"], tags: ["派对", "画画", "多模态", "互动"], summary: "随手涂鸦由多模态视觉模型实时看图猜词，趣味满分。" },
+    six_nimmt: { label: "谁是牛头王", icon: "flame", category: "party", aliases: ["谁是牛头王", "牛头王", "6nimmt", "take 5"], tags: ["派对", "聚会", "卡牌", "多人", "欢乐"], summary: "2-8 人同步暗出 104 张牛头牌，踩中第六张全行吞牛头爆雷。" },
+    coup: { label: "政变", icon: "crown", category: "party", aliases: ["政变", "宫廷政变", "星穹政变"], tags: ["派对", "聚会", "卡牌", "吹牛", "心理博弈"], summary: "2-6 人宫廷吹牛暗战，公爵刺客船长大使质疑反制与十币政变。" },
+    skull: { label: "骷髅玫瑰", icon: "skull", category: "party", aliases: ["骷髅玫瑰", "骷髅与玫瑰", "玫瑰骷髅"], tags: ["派对", "聚会", "桌游", "吹牛", "破冰"], summary: "2-6 人极简心理叫价，三玫一骷盲翻赌胆，翻出玫瑰得胜遇骷损牌。" },
+    diamant: { label: "星窟探险", icon: "gem", category: "party", aliases: ["星窟探险", "印加宝藏", "印加黄金", "钻石探险", "incan gold"], tags: ["派对", "聚会", "桌游", "风险管理", "欢乐"], summary: "2-6 人五轮贪心探宝，同步抉择见好就收独吞圣物或撞双险归零。" },
+    fake_artist: { label: "伪装画家", icon: "pen-tool", category: "party", aliases: ["伪装画家", "假画家", "纽约伪装画家", "一笔共画", "画画卧底"], tags: ["派对", "聚会", "画画", "涂鸦", "推理", "多人"], summary: "3-6 人每人一笔共绘主题，揪出不知题词的潜伏画师或反杀猜词。" },
+    starlight_dixit: { label: "星穹画语", icon: "image", category: "party", aliases: ["星穹画语", "画语", "只言片语", "说书人", "妙语说书人", "dixit"], tags: ["派对", "聚会", "脑洞", "创意", "卡牌", "治愈"], summary: "3-6 人 64 张星象意境牌，诗意线索与混淆视听投票恰到好处得分。" },
+
+    // 5. 视觉街机 (arcade, 12)
+    peggle: { label: "星辉弹珠", icon: "star", category: "arcade", aliases: ["幻幻球", "弹珠", "星辉弹珠", "打砖块"], tags: ["街机", "物理", "弹射", "解压"], summary: "精准瞄准抛物线弹射星钉，连消狂热清场爽感爆棚。" },
+    game_2048: { label: "星穹2048", icon: "grid-2x2", category: "arcade", aliases: ["2048", "数字合成", "星穹2048"], tags: ["街机", "益智", "合成", "单人"], summary: "滑动合并倍增星能方块，冲刺 2048 与更高星穹纪录。" },
+    planet_merge: { label: "行星大合成", icon: "orbit", category: "arcade", aliases: ["合成大西瓜", "大西瓜", "行星大合成"], tags: ["街机", "物理", "合成", "解压"], summary: "物理下落碰撞逐级合成星体，一路合出耀眼恒星。" },
+    starlight_echo: { label: "星盘回响", icon: "music", category: "arcade", aliases: ["记忆音符", "西蒙说", "星盘回响"], tags: ["街机", "音乐", "记忆", "反应"], summary: "聆听星盘光音序列逐层加码复现，挑战瞬时听觉记忆极限。" },
+    starlight_rhythm: { label: "星轨节拍", icon: "disc-3", category: "arcade", aliases: ["音游", "节奏大师", "星轨节拍", "下落式音游"], tags: ["街机", "音乐", "节奏", "连击"], summary: "四轨星光音符随拍下落，精准踩点打出满连 Perfect。" },
+    tetris_vs: { label: "星穹俄罗斯方块对战", icon: "blocks", category: "arcade", aliases: ["星穹俄罗斯方块对战", "俄罗斯方块对战", "俄罗斯方块", "俄方块", "tetris"], tags: ["街机", "实时", "双人", "单人", "消除", "竞技"], summary: "7-Bag 双屏竞技对战，T-Spin 与连消互攻垃圾行，支持 40 行单人竞速。" },
+    air_hockey: { label: "霓虹空气曲棍球", icon: "target", category: "arcade", aliases: ["霓虹空气曲棍球", "空气曲棍球", "桌上冰球", "冰球对战", "气垫球"], tags: ["街机", "实时", "物理", "反应", "双人", "爽快"], summary: "60fps 霓虹物理冰球台，高速贴墙折射抽射 7 球决胜。" },
+    bubble_bobble: { label: "星晶泡泡龙对决", icon: "sparkles", category: "arcade", aliases: ["星晶泡泡龙对决", "泡泡龙对决", "泡泡龙", "泡泡射击", "puzzle bobble"], tags: ["街机", "消除", "弹射", "双人", "单人", "解压"], summary: "六角蜂窝折射发射三连爆破，悬空雪崩坠落向对手倾泻压力泡。" },
+    match3_duel: { label: "星穹三消对战", icon: "gem", category: "arcade", aliases: ["星穹三消对战", "三消对战", "宝石三消", "消消乐对战", "消消乐", "match3"], tags: ["街机", "消除", "双人", "1v1", "RPG", "解压"], summary: "8×8 共享宝石盘实时攻防，四消连动蓄蓝释放新星爆破技能。" },
+    neon_snake: { label: "光轮贪吃蛇", icon: "zap", category: "arcade", aliases: ["光轮贪吃蛇", "贪吃蛇对战", "霓虹贪吃蛇", "贪吃蛇", "光轮摩托", "tron", "snake"], tags: ["街机", "双人", "1v1", "实时", "反应", "经典"], summary: "20×16 霓虹光轨场，五局三胜抢食黄金星果与光尾围堵封杀。" },
+    starlight_zuma: { label: "星轨祖玛", icon: "orbit", category: "arcade", aliases: ["星轨祖玛", "星光祖玛", "祖玛", "祖玛消除", "zuma"], tags: ["街机", "消除", "弹珠", "双人", "单人", "解压"], summary: "螺旋星轨精准嵌射，触发磁吸回退连锁爆破守卫星穹黑洞。" },
+    memory_duel: { label: "技能记忆翻牌", icon: "brain", category: "arcade", aliases: ["技能记忆翻牌", "记忆翻牌", "翻牌配对", "对对碰", "连连翻", "memory match"], tags: ["街机", "记忆", "双人", "1v1", "休闲", "轻策略"], summary: "6×6 十八星象配对连击加分，巧用星视偷窥、星云洗牌与双倍星辉。" },
+
+    // 6. 协作肉鸽 (coop, 8)
+    hanabi: { label: "烟花协奏", icon: "party-popper", category: "coop", aliases: ["烟花", "花花火", "烟花协奏"], tags: ["协作", "合作", "双人", "卡牌", "推理"], summary: "只能看见对方手牌，巧用有限提示齐心燃放 25 分满格星穹烟花。" },
+    bomb_defusal: { label: "双人拆弹", icon: "bomb", category: "coop", aliases: ["拆弹", "保持通话炸弹不炸", "ktane"], tags: ["协作", "合作", "双人", "限时", "沟通"], summary: "一读手册一剪线，倒计时下默契配合破解多重拆弹模块。" },
+    boss_raid: { label: "秘境共斗", icon: "swords", category: "coop", aliases: ["共斗", "打boss", "秘境共斗", "副本"], tags: ["协作", "合作", "肉鸽", "RPG"], summary: "三关星穹首领连战，蓄满羁绊共鸣技合力讨伐强敌。" },
+    coop_minesweeper: { label: "协力扫雷", icon: "flag", category: "coop", aliases: ["扫雷", "双人扫雷", "协力扫雷"], tags: ["协作", "合作", "解谜", "经典"], summary: "共享雷区标旗排险，携护盾默契推理清空全部安全星格。" },
+    codenames_duet: { label: "双人代号", icon: "fingerprint", category: "coop", aliases: ["行动代号", "双人代号", "codenames"], tags: ["协作", "合作", "联想", "文字"], summary: "双向互给关键词串联 25 张特工词卡，避开杀手全员接头。" },
+    the_mind: { label: "心灵感应", icon: "brain", category: "coop", aliases: ["心灵感应", "心有灵犀", "the mind"], tags: ["协作", "合作", "默契", "数字"], summary: "禁言凭直觉按升序默契打出所有手牌，挑战灵魂同步率。" },
+    spire_climb: { label: "星穹爬塔", icon: "mountain", category: "coop", aliases: ["杀戮尖塔", "爬塔", "卡牌肉鸽", "roguelike"], tags: ["协作", "肉鸽", "DBG", "构筑"], summary: "肉鸽卡牌构筑逐层攀登星塔，遗物联动击败塔顶守望者。" },
+    mirror_escape: { label: "星穹镜像密室", icon: "door-open", category: "coop", aliases: ["星穹镜像密室", "镜像密室", "双人密室", "密室逃脱", "we were here"], tags: ["解谜", "密室", "逃生", "合作", "协作", "双人"], summary: "双人非对称协作解谜，领航员星图蓝图配合操作员机关三关逃生。" },
+
+    // 7. 经济版图 (economy, 5)
+    splendor: { label: "璀璨宝石", icon: "gem", category: "economy", aliases: ["璀璨宝石", "宝石商人", "splendor"], tags: ["经济", "桌游", "德策", "引擎构筑"], summary: "收集五色星晶筹码购入矿脉发展卡，吸引贵族率先冲刺 15 分。" },
+    starlight_auction: { label: "星穹拍卖行", icon: "gavel", category: "economy", aliases: ["拍卖行", "现代艺术", "拍卖桌游"], tags: ["经济", "拍卖", "心理", "竞价"], summary: "明拍暗标心理叫价抢拍星界稀世藏品，低买高卖赚取差价。" },
+    mini_monopoly: { label: "迷你星际大富翁", icon: "landmark", category: "economy", aliases: ["大富翁", "地产大亨", "强手棋", "monopoly"], tags: ["经济", "地产", "掷骰", "经典"], summary: "买地建站收过路费叠加星际机遇卡，笑傲银河地产版图。" },
+    starlight_settlers: { label: "星海拓荒", icon: "compass", category: "economy", aliases: ["卡坦岛", "星海拓荒", "catan", "资源交易"], tags: ["经济", "版图", "资源", "建设"], summary: "六角星域产出资源拓路建城，运筹版图率先凑齐胜利点数。" },
+    carcassonne: { label: "星界卡卡颂", icon: "castle", category: "economy", aliases: ["卡卡颂", "星界卡卡颂", "拼图版图"], tags: ["经济", "版图", "拼图", "工人放置"], summary: "逐片拼出星城道路与修道院，落子星徒圈地争抢终局大城。" },
+
+    // 8. 推理解谜 (deduction, 10)
+    mastermind: { label: "珠玑妙算", icon: "gem", category: "deduction", aliases: ["珠玑妙算", "猜密码", "密码破译"], tags: ["推理", "解谜", "逻辑", "密码"], summary: "依据黑白位置与颜色反馈逐步排除，在限定步数内破译密匙。" },
+    turtle_soup: { label: "海龟汤", icon: "help-circle", category: "deduction", aliases: ["海龟汤", "情境推理", "水平思考"], tags: ["推理", "文字", "对话", "烧脑"], summary: "通过「是/否/无关」抽丝剥茧还原离奇汤面背后的完整真相。" },
+    twenty_questions: { label: "20问", icon: "message-circle-question", category: "deduction", aliases: ["20问", "二十问", "猜物"], tags: ["推理", "文字", "问答", "互动"], summary: "20 次是非追问锁定神秘事物，热度条实时反馈逼近程度。" },
+    love_letter: { label: "星穹密信", icon: "mail", category: "deduction", aliases: ["情书", "星穹密信", "love letter"], tags: ["推理", "卡牌", "心理", "快节奏"], summary: "16 张宫廷角色极简推理，一抽一打暗算身份送达星穹密信。" },
+    da_vinci_code: { label: "达芬奇密码", icon: "key-round", category: "deduction", aliases: ["达芬奇密码", "黑白数字牌", "猜数字牌"], tags: ["推理", "数字", "逻辑", "经典"], summary: "黑白升序暗牌严谨逻辑推导，精准点破对手全部隐藏数字。" },
+    micro_mystery: { label: "迷你搜证推理", icon: "search", category: "deduction", aliases: ["剧本杀", "迷你搜证", "探案推理"], tags: ["推理", "搜证", "盘问", "剧情"], summary: "搜查现场线索并盘问 AI 嫌疑人，指认真凶还原作案手法。" },
+    word_connections: { label: "星穹连词", icon: "link-2", category: "deduction", aliases: ["连词", "connections", "词组归类"], tags: ["推理", "文字", "联想", "解谜"], summary: "从 16 个词卡中洞察四组暗藏主题脉络，零失误完美归类。" },
+    starlight_chase: { label: "星海追凶", icon: "footprints", category: "deduction", aliases: ["苏格兰场", "白教堂", "追凶", "猫鼠追逐"], tags: ["推理", "追踪", "地图", "心理"], summary: "非对称星图隐匿潜行与交通线索围堵，步步紧逼锁定怪盗。" },
+    handle_idiom: { label: "汉兜成语", icon: "type", category: "deduction", aliases: ["汉兜成语", "汉兜", "汉字wordle", "成语wordle", "猜成语", "拼音猜成语", "wordle"], tags: ["解谜", "文字", "成语", "推理", "双人", "单人"], summary: "四字成语融合字形、声母、韵母与声调四维提示，10 步竞速猜谜。" },
+    nonogram: { label: "星图数织", icon: "grid-3x3", category: "deduction", aliases: ["星图数织", "数织", "逻辑绘图", "绘图方块", "picross", "griddlers"], tags: ["解谜", "像素", "推理", "单人", "双人", "协作"], summary: "依据行列数字线索逻辑填色，在 5×5 至 10×10 网格点亮像素星画。" },
   };
 
   let rooms = [];
@@ -189,6 +293,8 @@
   let searchQuery = "";
   let activeSettingsFilter = "all";
   let settingsSearchQuery = "";
+  let lastLuckyGameType = "";
+  let luckyHighlightTimer = 0;
   let activeModelsFilter = "all";
   let modelsSearchQuery = "";
   let memorySnapshot = null;
@@ -518,11 +624,40 @@
   }
 
   function gameCategory(gameType) {
-    return gameMeta[gameType]?.category || "board";
+    return gameMeta[gameType]?.category || "chess";
   }
 
   function gameCategoryLabel(gameType) {
     return categoryLabels[gameCategory(gameType)] || "其他";
+  }
+
+  function gameSearchTerms(gameType) {
+    const meta = gameMeta[gameType];
+    if (!meta) return "";
+    return [
+      meta.label || "",
+      meta.category || "",
+      categoryLabels[meta.category] || "",
+      meta.summary || "",
+      ...(Array.isArray(meta.aliases) ? meta.aliases : []),
+      ...(Array.isArray(meta.tags) ? meta.tags : []),
+    ].join(" ");
+  }
+
+  function updateDirectorySummaryCounts() {
+    const webCount = gameSettings.length > 0 ? gameSettings.length : gameOptions.length;
+    const chatCatalog = chatGamesSnapshot ? getCatalogList(chatGamesSnapshot) : [];
+    const chatCount = chatCatalog.length > 0
+      ? chatCatalog.length
+      : (Number.isFinite(Number(chatGamesSnapshot?.total_count)) && Number(chatGamesSnapshot.total_count) > 0
+        ? Number(chatGamesSnapshot.total_count)
+        : 13);
+    const total = webCount + chatCount;
+    const text = `${total} 款游戏 · ${webCount} 房间 + ${chatCount} 日常`;
+    const headerPill = document.getElementById("directorySummaryPill");
+    if (headerPill) headerPill.textContent = text;
+    const settingsPill = document.getElementById("settingsDirectorySummary");
+    if (settingsPill) settingsPill.textContent = text;
   }
 
   function limitLabel(value) {
@@ -870,7 +1005,7 @@
         : "";
       return `${board}${score}${shots}${cores}`;
     }
-    const modernProgress = room.v15_progress || room.v13_progress;
+    const modernProgress = room.v20_progress || room.v15_progress || room.v13_progress;
     if (modernProgress) {
       const roundText = Number(modernProgress.round) > 0 ? `第 ${modernProgress.round} 轮` : "";
       const movesText = Number.isFinite(modernProgress.move_count) && Number(modernProgress.move_count) > 0
@@ -2743,12 +2878,14 @@
     const counts = {
       all: list.length,
       custom: 0,
-      board: 0,
-      strategy: 0,
-      deduction: 0,
+      chess: 0,
+      duel: 0,
+      cards: 0,
       party: 0,
+      arcade: 0,
       coop: 0,
-      multiplayer: 0,
+      economy: 0,
+      deduction: 0,
     };
     list.forEach((game) => {
       const cat = gameCategory(game.game_type);
@@ -2787,7 +2924,7 @@
         gameType,
         game?.label || "",
         game?.description || "",
-        gameCategoryLabel(gameType),
+        gameSearchTerms(gameType),
         pid,
         providerLabel(pid),
         effective.badgeText,
@@ -2976,7 +3113,7 @@
         head.className = "game-model-head";
 
         const badge = document.createElement("span");
-        badge.className = `game-badge game-${game.game_type}`;
+        badge.className = `game-badge cat-${gameCategory(game.game_type)} game-${game.game_type}`;
         badge.setAttribute("aria-hidden", "true");
         setIconContent(badge, gameIcon(game.game_type));
 
@@ -3244,133 +3381,158 @@
     const grid = document.getElementById("gameSettingsGrid");
     grid.replaceChildren();
 
+    const byCategory = new Map();
+    DIRECTORY_CATEGORY_ORDER.forEach((cat) => byCategory.set(cat, []));
     gameSettings.forEach((game) => {
-      const card = document.createElement("article");
-      card.className = `game-setting-card ${game.enabled ? "enabled" : "disabled"}`;
-      card.dataset.game = game.game_type;
-
-      const header = document.createElement("header");
-      const headLeft = document.createElement("div");
-      headLeft.className = "game-setting-head";
-
-      const badge = document.createElement("span");
-      badge.className = `game-badge game-${game.game_type}`;
-      badge.setAttribute("aria-hidden", "true");
-      setIconContent(badge, gameIcon(game.game_type));
-      headLeft.appendChild(badge);
-
-      const identity = document.createElement("div");
-      const titleRow = document.createElement("div");
-      titleRow.className = "game-setting-title-row";
-      const providerField = (game.fields || []).find((f) => f.key === "provider_id");
-      const currentPid = String(providerField?.value || "").trim();
-      const modelTagText = currentPid === forceMainValue
-        ? "无 · 主模型"
-        : (currentPid ? `✦ ${currentPid}` : "");
-      const modelTag = createText("span", modelTagText, "game-model-tag");
-      modelTag.hidden = !modelTagText;
-      if (modelTagText) {
-        modelTag.title = currentPid === forceMainValue
-          ? "已在「模型配置」中强制回退对话主模型"
-          : `已在「模型配置」中指定专属模型：${providerLabel(currentPid)}`;
-      }
-      titleRow.append(
-        createText("h3", game.label),
-        createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
-        modelTag,
-      );
-      identity.append(titleRow);
-      identity.append(createText("p", game.description));
-      headLeft.appendChild(identity);
-
-      const toggle = document.createElement("label");
-      toggle.className = "game-toggle";
-      const enabled = document.createElement("input");
-      enabled.type = "checkbox";
-      enabled.checked = Boolean(game.enabled);
-      enabled.dataset.game = game.game_type;
-      enabled.dataset.setting = "enabled";
-      enabled.dataset.type = "bool";
-      enabled.addEventListener("change", () => {
-        card.classList.toggle("enabled", enabled.checked);
-        card.classList.toggle("disabled", !enabled.checked);
-        toggle.querySelector("strong").textContent = enabled.checked ? "已开启" : "已关闭";
-        updateSettingsDirtyState();
-      });
-      toggle.append(
-        enabled,
-        createText("span", "", "switch-track"),
-        createText("strong", enabled.checked ? "已开启" : "已关闭"),
-      );
-      header.append(headLeft, toggle);
-      card.appendChild(header);
-
-      const ruleFields = (game.fields || []).filter((field) => field.type !== "provider");
-      const fields = document.createElement("div");
-      fields.className = "setting-fields";
-      ruleFields.forEach((field) => fields.appendChild(settingInput(game, field)));
-      if (!ruleFields.length) {
-        const empty = document.createElement("p");
-        empty.className = "no-settings";
-        setIconContent(
-          empty,
-          "sparkles",
-          "此游戏暂无额外规则参数；如需指定专属 AI 模型请前往「模型配置」页。",
-        );
-        fields.appendChild(empty);
-      }
-      card.appendChild(fields);
-
-      const cardFooter = document.createElement("div");
-      cardFooter.className = "setting-card-footer";
-      cardFooter.appendChild(createText("span", "", "card-dirty-note"));
-
-      const reset = document.createElement("button");
-      reset.type = "button";
-      reset.className = "text-button";
-      setIconContent(reset, "rotate-ccw", "恢复本游戏默认值");
-      reset.addEventListener("click", () => resetGameSettings(game.game_type));
-      cardFooter.appendChild(reset);
-
-      card.appendChild(cardFooter);
-      grid.appendChild(card);
+      const cat = gameCategory(game.game_type);
+      if (!byCategory.has(cat)) byCategory.set(cat, []);
+      byCategory.get(cat).push(game);
     });
+
+    byCategory.forEach((groupGames, cat) => {
+      if (!groupGames.length) return;
+      const heading = document.createElement("div");
+      heading.className = "game-category-heading";
+      heading.dataset.categoryHeading = cat;
+
+      const headingLeft = document.createElement("div");
+      headingLeft.className = "game-category-heading-left";
+      const headingIcon = document.createElement("span");
+      headingIcon.className = `game-category-icon cat-${cat}`;
+      headingIcon.setAttribute("aria-hidden", "true");
+      headingIcon.appendChild(createLucideIcon(categoryIcons[cat] || "gamepad-2"));
+      headingLeft.append(
+        headingIcon,
+        createText("span", categoryLabels[cat] || cat, "game-category-heading-title"),
+      );
+
+      const headingCount = createText("span", `${groupGames.length} 款`, "game-category-heading-count");
+      headingCount.dataset.categoryHeadingCount = cat;
+      heading.append(headingLeft, headingCount);
+      grid.appendChild(heading);
+
+      groupGames.forEach((game) => {
+        const card = document.createElement("article");
+        card.className = `game-setting-card ${game.enabled ? "enabled" : "disabled"}`;
+        card.dataset.game = game.game_type;
+        card.dataset.category = cat;
+
+        const header = document.createElement("header");
+        const headLeft = document.createElement("div");
+        headLeft.className = "game-setting-head";
+
+        const badge = document.createElement("span");
+        badge.className = `game-badge cat-${cat} game-${game.game_type}`;
+        badge.setAttribute("aria-hidden", "true");
+        setIconContent(badge, gameIcon(game.game_type));
+        headLeft.appendChild(badge);
+
+        const identity = document.createElement("div");
+        const titleRow = document.createElement("div");
+        titleRow.className = "game-setting-title-row";
+        const providerField = (game.fields || []).find((f) => f.key === "provider_id");
+        const currentPid = String(providerField?.value || "").trim();
+        const modelTagText = currentPid === forceMainValue
+          ? "无 · 主模型"
+          : (currentPid ? `✦ ${currentPid}` : "");
+        const modelTag = createText("span", modelTagText, "game-model-tag");
+        modelTag.hidden = !modelTagText;
+        if (modelTagText) {
+          modelTag.title = currentPid === forceMainValue
+            ? "已在「模型配置」中强制回退对话主模型"
+            : `已在「模型配置」中指定专属模型：${providerLabel(currentPid)}`;
+        }
+        titleRow.append(
+          createText("h3", game.label),
+          createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
+          createText("span", game.game_type, "game-id-tag"),
+          modelTag,
+        );
+        identity.append(titleRow);
+        identity.append(createText("p", game.description || gameMeta[game.game_type]?.summary || ""));
+        headLeft.appendChild(identity);
+
+        const toggle = document.createElement("label");
+        toggle.className = "game-toggle";
+        const enabled = document.createElement("input");
+        enabled.type = "checkbox";
+        enabled.checked = Boolean(game.enabled);
+        enabled.dataset.game = game.game_type;
+        enabled.dataset.setting = "enabled";
+        enabled.dataset.type = "bool";
+        enabled.addEventListener("change", () => {
+          card.classList.toggle("enabled", enabled.checked);
+          card.classList.toggle("disabled", !enabled.checked);
+          toggle.querySelector("strong").textContent = enabled.checked ? "已开启" : "已关闭";
+          updateSettingsDirtyState();
+        });
+        toggle.append(
+          enabled,
+          createText("span", "", "switch-track"),
+          createText("strong", enabled.checked ? "已开启" : "已关闭"),
+        );
+        header.append(headLeft, toggle);
+        card.appendChild(header);
+
+        const ruleFields = (game.fields || []).filter((field) => field.type !== "provider");
+        const fields = document.createElement("div");
+        fields.className = "setting-fields";
+        ruleFields.forEach((field) => fields.appendChild(settingInput(game, field)));
+        if (!ruleFields.length) {
+          const empty = document.createElement("p");
+          empty.className = "no-settings";
+          setIconContent(
+            empty,
+            "sparkles",
+            "此游戏暂无额外规则参数；如需指定专属 AI 模型请前往「模型配置」页。",
+          );
+          fields.appendChild(empty);
+        }
+        card.appendChild(fields);
+
+        const cardFooter = document.createElement("div");
+        cardFooter.className = "setting-card-footer";
+        cardFooter.appendChild(createText("span", "", "card-dirty-note"));
+
+        const reset = document.createElement("button");
+        reset.type = "button";
+        reset.className = "text-button";
+        setIconContent(reset, "rotate-ccw", "恢复本游戏默认值");
+        reset.addEventListener("click", () => resetGameSettings(game.game_type));
+        cardFooter.appendChild(reset);
+
+        card.appendChild(cardFooter);
+        grid.appendChild(card);
+      });
+    });
+
+    if (settingsSearchInput && gameSettings.length > 0) {
+      settingsSearchInput.placeholder = `搜索 ${gameSettings.length} 款游戏（中文名 / ID / 分类 / 别名标签）…`;
+    }
+    if (modelsSearchInput && gameSettings.length > 0) {
+      modelsSearchInput.placeholder = `搜索 ${gameSettings.length} 款游戏、ID、别名或模型名…`;
+    }
 
     document.getElementById("settingsNotice").textContent = data.notice || "";
     savedSettingsSnapshot = snapshotCurrentSettings();
     updateSettingsDirtyState();
+    updateDirectorySummaryCounts();
     applySettingsVisibility({ animate: animate && (target === "settings" || target === "all") });
     icons();
   }
 
-  function ensureMultiplayerFilterPill() {
-    const container = document.querySelector(".settings-filter-pills");
-    if (!container || container.querySelector('[data-settings-filter="multiplayer"]')) return;
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "filter-pill settings-filter-pill";
-    btn.dataset.settingsFilter = "multiplayer";
-    const sp = document.createElement("span");
-    sp.textContent = categoryLabels.multiplayer || "多人派对";
-    const em = document.createElement("em");
-    em.dataset.settingsCount = "multiplayer";
-    em.textContent = "10";
-    btn.append(sp, em);
-    btn.addEventListener("click", () => setActiveSettingsFilter("multiplayer"));
-    container.appendChild(btn);
-    if (
-      settingsSearchInput &&
-      (settingsSearchInput.placeholder.includes("30")
-        || settingsSearchInput.placeholder.includes("36")
-        || settingsSearchInput.placeholder.includes("48"))
-    ) {
-      settingsSearchInput.placeholder = "筛选 62 款游戏配置…";
-    }
-  }
-
   function updateSettingsFilterCounts() {
-    ensureMultiplayerFilterPill();
-    const counts = { all: gameSettings.length, board: 0, strategy: 0, deduction: 0, party: 0, coop: 0, multiplayer: 0 };
+    const counts = {
+      all: gameSettings.length,
+      chess: 0,
+      duel: 0,
+      cards: 0,
+      party: 0,
+      arcade: 0,
+      coop: 0,
+      economy: 0,
+      deduction: 0,
+    };
     gameSettings.forEach((game) => {
       const cat = gameCategory(game.game_type);
       if (cat in counts) counts[cat] += 1;
@@ -3387,23 +3549,27 @@
     if (!grid) return;
     const query = settingsSearchQuery.trim().toLowerCase();
     let visibleCount = 0;
+    const visibleByCategory = {};
+    const totalByCategory = {};
 
     grid.querySelectorAll(".game-setting-card").forEach((card) => {
       const gameType = card.dataset.game || "";
       const category = gameCategory(gameType);
+      totalByCategory[category] = (totalByCategory[category] || 0) + 1;
       const game = gameSettings.find((item) => item.game_type === gameType);
       const matchesCategory = activeSettingsFilter === "all" || category === activeSettingsFilter;
       const haystack = [
         gameType,
         game?.label || "",
         game?.description || "",
-        gameCategoryLabel(gameType),
+        gameSearchTerms(gameType),
         ...(game?.fields || []).map((f) => `${f.label || ""} ${f.hint || ""}`),
       ].join(" ").toLowerCase();
       const matchesQuery = !query || haystack.includes(query);
       const visible = matchesCategory && matchesQuery;
       card.hidden = !visible;
       if (visible) {
+        visibleByCategory[category] = (visibleByCategory[category] || 0) + 1;
         if (animate && shouldAnimate()) {
           card.classList.remove("is-card-enter");
           for (let i = 1; i <= 13; i += 1) card.classList.remove(`stagger-${i}`);
@@ -3414,11 +3580,152 @@
       }
     });
 
+    grid.querySelectorAll(".game-category-heading").forEach((heading) => {
+      const cat = heading.dataset.categoryHeading || "";
+      const vis = visibleByCategory[cat] || 0;
+      const tot = totalByCategory[cat] || 0;
+      heading.hidden = vis === 0;
+      const countEl = heading.querySelector("[data-category-heading-count]");
+      if (countEl) {
+        countEl.textContent = query ? `命中 ${vis} / ${tot} 款` : `${vis} 款`;
+      }
+    });
+
     grid.hidden = visibleCount === 0;
     grid.classList.toggle("single-card", visibleCount === 1);
     if (settingsFilterEmpty) {
       settingsFilterEmpty.hidden = visibleCount > 0 || gameSettings.length === 0;
     }
+  }
+
+  function highlightLuckyCard(card) {
+    if (!card) return;
+    window.clearTimeout(luckyHighlightTimer);
+    document.querySelectorAll("#gameSettingsGrid .game-setting-card.is-lucky-highlight").forEach((el) => {
+      el.classList.remove("is-lucky-highlight");
+    });
+    void card.offsetWidth;
+    card.classList.add("is-lucky-highlight");
+    card.scrollIntoView({
+      behavior: shouldAnimate() ? "smooth" : "auto",
+      block: "center",
+    });
+    luckyHighlightTimer = window.setTimeout(() => {
+      card.classList.remove("is-lucky-highlight");
+    }, 4800);
+  }
+
+  function renderLuckyPickBanner(game, card, isEnabled) {
+    const banner = document.getElementById("settingsLuckyBanner");
+    if (!banner || !game) return;
+    const cat = gameCategory(game.game_type);
+    const meta = gameMeta[game.game_type] || {};
+    const label = game.label || meta.label || game.game_type;
+    const summary = game.description || meta.summary || "点击下方按钮即可快速定位配置或复制开房指令。";
+    const launchCmd = `/game ${label}`;
+
+    const left = document.createElement("div");
+    left.className = "lucky-pick-main";
+
+    const badge = document.createElement("span");
+    badge.className = `game-badge cat-${cat} game-${game.game_type}`;
+    badge.setAttribute("aria-hidden", "true");
+    setIconContent(badge, gameIcon(game.game_type));
+
+    const copy = document.createElement("div");
+    copy.className = "lucky-pick-copy";
+    const headRow = document.createElement("div");
+    headRow.className = "lucky-pick-head-row";
+    headRow.append(
+      createText("span", "🎲 手气不错 · 随机推荐", "lucky-pick-kicker"),
+      createText("strong", label, "lucky-pick-title"),
+      createText("span", gameCategoryLabel(game.game_type), "game-category-tag"),
+      createText("span", isEnabled ? "已开放" : "当前已关闭", isEnabled ? "cg-pill is-accent" : "cg-pill is-gold"),
+    );
+
+    const desc = createText("p", summary, "lucky-pick-desc");
+    const hintRow = document.createElement("div");
+    hintRow.className = "lucky-pick-hints";
+    hintRow.appendChild(makeChip(`聊天快捷开房：${launchCmd}`));
+    if (Array.isArray(meta.tags) && meta.tags.length > 0) {
+      meta.tags.slice(0, 3).forEach((t) => hintRow.appendChild(makeChip(t)));
+    }
+    copy.append(headRow, desc, hintRow);
+    left.append(badge, copy);
+
+    const actions = document.createElement("div");
+    actions.className = "lucky-pick-actions";
+
+    if (!isEnabled && card) {
+      actions.appendChild(
+        makeCgButton("一键开启", "check", "primary-button compact btn-shimmer", () => {
+          const toggleInput = card.querySelector('[data-setting="enabled"]');
+          if (toggleInput && !toggleInput.checked) {
+            toggleInput.checked = true;
+            toggleInput.dispatchEvent(new Event("change"));
+            renderLuckyPickBanner(game, card, true);
+            showToast(`已勾选开启「${label}」，记得点击右上角「保存配置」生效`, "success");
+          }
+        }),
+      );
+    }
+
+    actions.append(
+      makeCgButton("复制开房指令", "copy", "secondary-button compact", () => {
+        copyText(launchCmd, `已复制开房指令：${launchCmd}`);
+      }),
+      makeCgButton("定位卡片", "compass", "secondary-button compact", () => {
+        highlightLuckyCard(card);
+      }),
+      makeCgButton("再换一个", "dices", "secondary-button compact btn-shimmer", () => {
+        pickLuckySettingsGame();
+      }),
+    );
+
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "icon-button lucky-close-btn";
+    closeBtn.title = "关闭推荐条";
+    closeBtn.setAttribute("aria-label", "关闭推荐条");
+    closeBtn.appendChild(createLucideIcon("x"));
+    closeBtn.addEventListener("click", () => {
+      banner.hidden = true;
+    });
+    actions.appendChild(closeBtn);
+
+    banner.replaceChildren(left, actions);
+    banner.hidden = false;
+    icons();
+  }
+
+  function pickLuckySettingsGame() {
+    const grid = document.getElementById("gameSettingsGrid");
+    if (!grid) return;
+    const visibleCards = [...grid.querySelectorAll(".game-setting-card")].filter((c) => !c.hidden);
+    if (!visibleCards.length) {
+      showToast("当前筛选范围内没有可推荐的游戏，请清空搜索或切换分类", "info");
+      return;
+    }
+    const enabledCards = visibleCards.filter((c) => Boolean(c.querySelector('[data-setting="enabled"]')?.checked));
+    let pool = enabledCards.length > 0 ? enabledCards : visibleCards;
+    if (pool.length > 1 && lastLuckyGameType) {
+      const nonRepeat = pool.filter((c) => c.dataset.game !== lastLuckyGameType);
+      if (nonRepeat.length > 0) pool = nonRepeat;
+    }
+    const chosenCard = pool[Math.floor(Math.random() * pool.length)];
+    const gameType = chosenCard?.dataset.game || "";
+    const game = gameSettings.find((g) => g.game_type === gameType);
+    if (!chosenCard || !game) return;
+    lastLuckyGameType = gameType;
+    const isEnabled = Boolean(chosenCard.querySelector('[data-setting="enabled"]')?.checked);
+    renderLuckyPickBanner(game, chosenCard, isEnabled);
+    highlightLuckyCard(chosenCard);
+    showToast(
+      isEnabled
+        ? `🎲 为你推荐「${game.label}」（发送 /game ${game.label} 即可开房）`
+        : `🎲 当前筛选下全部游戏已关闭，已为你定位「${game.label}」，可一键开启`,
+      "success",
+    );
   }
 
   function setActiveSettingsFilter(filter) {
@@ -4827,6 +5134,24 @@
     if (gid === "secret_capsule") {
       return `已封存 ${st.active_sealed || 0} · 累计解锁 ${st.total_unlocked || 0}`;
     }
+    if (gid === "number_bomb") {
+      return `开局 ${st.total_rounds || 0} · 踩雷 ${st.total_booms || 0} · 进行中 ${st.active_rounds || 0} · 自定义卡 ${st.custom_cards || 0}`;
+    }
+    if (gid === "would_you_rather") {
+      return `开牌 ${st.total_revealed || 0} · 默契 ${st.global_match_rate || 0}% · 进行中 ${st.active_rounds || 0} · 自定义 ${st.custom_dilemmas || 0}`;
+    }
+    if (gid === "idiom_relay") {
+      return `对局 ${st.total_matches || 0} · 最高连击 ${st.best_streak || 0} · 进行中 ${st.active_rounds || 0} · 自定义 ${st.custom_items || 0}`;
+    }
+    if (gid === "story_relay") {
+      return `故事 ${st.total_started || 0} · 完结归档 ${st.total_archives || 0} · 进行中 ${st.active_stories || 0} · 自定义 ${st.custom_items || 0}`;
+    }
+    if (gid === "emoji_charades") {
+      return `开局 ${st.total_rounds || 0} · 猜中 ${st.total_solved || 0} · 进行中 ${st.active_rounds || 0} · 自定义 ${st.custom_puzzles || 0}`;
+    }
+    if (gid === "daily_quest") {
+      return `打卡 ${st.total_completed || 0} · 兑换 ${st.total_redeemed || 0} · 悬赏 ${st.custom_quests || 0} · 奖励 ${st.custom_rewards || 0}`;
+    }
     return game?.tagline || "";
   }
 
@@ -4858,6 +5183,12 @@
     const telepathy = getGameDetail(data, "telepathy_sync");
     const fate = getGameDetail(data, "fate_dice");
     const capsule = getGameDetail(data, "secret_capsule");
+    const numberBomb = getGameDetail(data, "number_bomb");
+    const wyr = getGameDetail(data, "would_you_rather");
+    const idiomRelay = getGameDetail(data, "idiom_relay");
+    const storyRelay = getGameDetail(data, "story_relay");
+    const emojiCharades = getGameDetail(data, "emoji_charades");
+    const dailyQuest = getGameDetail(data, "daily_quest");
 
     const boxSt = box.stats || {};
     const tabooSt = taboo.stats || {};
@@ -4866,6 +5197,20 @@
     const telepathySt = telepathy.stats || {};
     const fateSt = fate.stats || {};
     const capsuleSt = capsule.stats || {};
+    const nbSt = numberBomb.stats || {};
+    const wyrSt = wyr.stats || {};
+    const idiomSt = idiomRelay.stats || {};
+    const storySt = storyRelay.stats || {};
+    const emojiSt = emojiCharades.stats || {};
+    const dqSt = dailyQuest.stats || {};
+
+    const v20Interactions =
+      (nbSt.total_rounds || 0)
+      + (wyrSt.total_rounds || 0)
+      + (idiomSt.total_matches || 0)
+      + (storySt.total_started || 0)
+      + (emojiSt.total_rounds || 0)
+      + (dqSt.total_completed || 0);
 
     const totalInteractions =
       (boxSt.total_opened || 0)
@@ -4874,13 +5219,31 @@
       + (fortuneSt.total_draws || 0)
       + (telepathySt.total_rounds || 0)
       + (fateSt.total_rolls || 0)
-      + (capsuleSt.total_sealed || 0);
+      + (capsuleSt.total_sealed || 0)
+      + v20Interactions;
+
+    const v20Active =
+      (nbSt.active_rounds || 0)
+      + (wyrSt.active_rounds || 0)
+      + (idiomSt.active_rounds || 0)
+      + (storySt.active_stories || 0)
+      + (emojiSt.active_rounds || 0);
 
     const activeTotal =
       (boxSt.active_batches || 0)
       + (tabooSt.active_rounds || 0)
       + (telepathySt.active_rounds || 0)
-      + (capsuleSt.active_sealed || 0);
+      + (capsuleSt.active_sealed || 0)
+      + v20Active;
+
+    const v20CustomTotal =
+      (nbSt.custom_cards || 0)
+      + (wyrSt.custom_dilemmas || 0)
+      + (idiomSt.custom_items || 0)
+      + (storySt.custom_items || 0)
+      + (emojiSt.custom_puzzles || 0)
+      + (dqSt.custom_quests || 0)
+      + (dqSt.custom_rewards || 0);
 
     const customTotal =
       (boxSt.custom_pools || 0)
@@ -4889,12 +5252,14 @@
       + (couponSt.custom_coupons || 0)
       + (fortuneSt.custom_slips || 0)
       + (telepathySt.custom_prompts || 0)
-      + (fateSt.custom_events || 0);
+      + (fateSt.custom_events || 0)
+      + v20CustomTotal;
 
     const tabCg = document.getElementById("tabChatGamesCount");
     if (tabCg) tabCg.textContent = `${enabledGames}/${totalGames}`;
     const pill = document.getElementById("cgSummaryPill");
     if (pill) pill.textContent = `${totalGames} 个已注册玩法 · ${enabledGames} 个启用 · ${privateConvs.length} 个近期私聊`;
+    updateDirectorySummaryCounts();
 
     const setText = (id, value) => {
       const el = document.getElementById(id);
@@ -4905,17 +5270,17 @@
     setText("cgOpenedCount", totalInteractions);
     setText(
       "cgSecretSub",
-      `盲盒 ${boxSt.total_opened || 0} · 抽券 ${couponSt.total_draws || 0} · 奇遇签 ${fortuneSt.total_draws || 0} · 投骰 ${fateSt.total_rolls || 0}`,
+      `盲盒 ${boxSt.total_opened || 0} · 抽券 ${couponSt.total_draws || 0} · 奇遇签 ${fortuneSt.total_draws || 0} · 炸弹/接龙/悬赏 ${v20Interactions}`,
     );
     setText("cgBotPickedCount", activeTotal);
     setText(
       "cgUserSealedSub",
-      `盲盒暗箱 ${boxSt.active_batches || 0} · 禁词 ${tabooSt.active_rounds || 0} · 盲答 ${telepathySt.active_rounds || 0} · 胶囊 ${capsuleSt.active_sealed || 0}`,
+      `暗箱 ${boxSt.active_batches || 0} · 禁词 ${tabooSt.active_rounds || 0} · 盲答 ${(telepathySt.active_rounds || 0) + (wyrSt.active_rounds || 0)} · 接龙/猜词/胶囊 ${(idiomSt.active_rounds || 0) + (storySt.active_stories || 0) + (emojiSt.active_rounds || 0) + (nbSt.active_rounds || 0) + (capsuleSt.active_sealed || 0)}`,
     );
     setText("cgPoolCount", customTotal);
     setText(
       "cgPoolSplitSub",
-      `盒池 ${boxSt.custom_pools || 0} · 禁词/惩罚 ${(tabooSt.custom_words || 0) + (tabooSt.custom_penalties || 0)} · 券/签/题/剧情 ${(couponSt.custom_coupons || 0) + (fortuneSt.custom_slips || 0) + (telepathySt.custom_prompts || 0) + (fateSt.custom_events || 0)}`,
+      `盒池 ${boxSt.custom_pools || 0} · 经典词条 ${(tabooSt.custom_words || 0) + (tabooSt.custom_penalties || 0) + (couponSt.custom_coupons || 0) + (fortuneSt.custom_slips || 0) + (telepathySt.custom_prompts || 0) + (fateSt.custom_events || 0)} · v20 创意库 ${v20CustomTotal}`,
     );
 
     // 1. 7-Game Interactive Catalog Grid
@@ -5025,6 +5390,18 @@
       renderFateWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
     } else if (activeChatGameId === "secret_capsule") {
       renderCapsuleWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "number_bomb") {
+      renderNumberBombWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "would_you_rather") {
+      renderWouldYouRatherWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "idiom_relay") {
+      renderIdiomRelayWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "story_relay") {
+      renderStoryRelayWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "emoji_charades") {
+      renderEmojiCharadesWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
+    } else if (activeChatGameId === "daily_quest") {
+      renderDailyQuestWorkbench(dynWrap, activeMeta, detail, recentConvs, privateConvs);
     } else {
       const empty = document.createElement("p");
       empty.className = "cg-empty-note";
@@ -6550,7 +6927,1263 @@
   }
 
   // -------------------------------------------------------------------------
-  // UNIVERSAL CUSTOM ITEM DIALOG (#cgItemDialog) FOR ALL 5 OTHER CUSTOM GAMES
+  // SHARED HELPER: CONVERSATION RESET PANEL FOR V20 CHAT GAMES
+  // -------------------------------------------------------------------------
+  async function confirmAndResetChatSession(gameId, gameName, targetPayload, labelText = "") {
+    const ok = await confirmAction({
+      title: `重置「${gameName}」会话数据`,
+      message: labelText
+        ? `确定清空「${labelText}」在该玩法中的活跃回合与统计记录吗？自定义创意库不受影响。`
+        : `确定重置所选目标会话在「${gameName}」中的活跃回合与记录吗？自定义创意库不受影响。`,
+      label: "确认重置",
+      danger: true,
+    });
+    if (!ok) return null;
+    return runChatGameAction(gameId, "reset_conversation", targetPayload);
+  }
+
+  function buildQuickResetSessionForm(gameId, gameName, pickerKey, recentConvs, extraHint = "") {
+    const formWrap = document.createElement("div");
+    formWrap.className = "cg-action-form";
+    const convPicker = createConversationPicker(pickerKey, recentConvs);
+    const submitRow = document.createElement("div");
+    submitRow.className = "cg-seal-submit-row";
+    const hintText = extraHint || "若某个群聊或私聊卡在半途或想重新计分，可在此一键重置该会话状态（不影响自定义词库）。";
+    const resetBtn = makeCgButton("重置目标会话", "rotate-ccw", "secondary-button danger-ghost", async () => {
+      const target = convPicker.readTarget();
+      if (!target.conversation_key && !target.session_id && !target.group_id) {
+        showToast("请选择或填写要重置的目标会话", "error");
+        return;
+      }
+      resetBtn.disabled = true;
+      try {
+        await confirmAndResetChatSession(gameId, gameName, target);
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+    submitRow.append(createText("span", hintText, "field-hint"), resetBtn);
+    formWrap.append(convPicker.element, submitRow);
+    return formWrap;
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 8: NUMBER BOMB (数字炸弹)
+  // -------------------------------------------------------------------------
+  function renderNumberBombWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "数字炸弹";
+    const configCard = buildGameConfigCard("number_bomb", gameName, detail.config);
+    const st = detail.stats || {};
+    const categories = Array.isArray(detail.categories) ? detail.categories : [];
+    const catMap = {};
+    categories.forEach((c) => {
+      catMap[c.id] = c.label;
+    });
+
+    // Overview & Active Rounds + Session Reset
+    const liveCard = document.createElement("section");
+    liveCard.className = "panel-card cg-section-card";
+    const liveHead = document.createElement("div");
+    liveHead.className = "cg-card-head";
+    const liveTitle = document.createElement("div");
+    liveTitle.append(
+      createText("span", "实时区间监控（管理台全视野）· 活跃回合与会话重置", "eyebrow"),
+      createText("h3", "进行中的数字炸弹 & 近期引爆记录"),
+    );
+    const liveStatsChips = document.createElement("div");
+    liveStatsChips.className = "cg-chip-row";
+    liveStatsChips.append(
+      makeChip(`累计开局 ${st.total_rounds || 0}`),
+      makeChip(`累计报数 ${st.total_guesses || 0}`),
+      makeCgPill(`踩雷 ${st.total_booms || 0}（玩家 ${st.user_booms || 0} / Bot ${st.bot_booms || 0}）`, "gold"),
+    );
+    liveHead.append(liveTitle, liveStatsChips);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+
+    const leftForm = buildQuickResetSessionForm(
+      "number_bomb",
+      gameName,
+      "nb_reset",
+      recentConvs,
+      "可随时清理某个会话的进行中数字炸弹、引爆统计与抽卡去重历史。",
+    );
+
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const rounds = Array.isArray(detail.active_rounds) ? detail.active_rounds : [];
+    listPanel.appendChild(createText("span", `活跃与近期炸弹局（${rounds.length}）`, "cg-sub-label"));
+    const roundsList = document.createElement("div");
+    roundsList.className = "cg-log-list";
+    if (!rounds.length) {
+      roundsList.appendChild(createText("p", "当前暂无数字炸弹对局；在聊天发 /game 炸弹 即可开一局。", "cg-empty-note"));
+    } else {
+      rounds.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const actBtns = document.createElement("div");
+        actBtns.className = "cg-pool-action-btns";
+        if (r.status === "active") {
+          actBtns.appendChild(
+            makeCgButton("取消本轮", "x", "secondary-button compact", () => {
+              runChatGameAction("number_bomb", "cancel_round", { conversation_key: r.conversation_key });
+            }),
+          );
+        }
+        actBtns.appendChild(
+          makeCgButton("重置会话", "rotate-ccw", "secondary-button compact danger-ghost", () => {
+            confirmAndResetChatSession(
+              "number_bomb",
+              gameName,
+              { conversation_key: r.conversation_key },
+              r.conversation_label || r.conversation_key,
+            );
+          }),
+        );
+        rHead.append(createText("span", r.conversation_label || r.conversation_key, "cg-batch-title"), actBtns);
+
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(
+          makeCgPill(r.status === "active" ? "进行中" : "已引爆", r.status === "active" ? "accent" : "danger"),
+        );
+        chips.appendChild(makeCgPill(`安全区间 ${r.low} ~ ${r.high}`, "info"));
+        if (Number.isFinite(Number(r.bomb))) {
+          chips.appendChild(makeCgPill(`暗箱炸弹：${r.bomb}`, "gold"));
+        }
+        const guessCount = Array.isArray(r.guesses) ? r.guesses.length : Number(r.guess_count || 0);
+        chips.appendChild(makeChip(`已报 ${guessCount} 次`));
+        item.append(rHead, chips);
+        if (r.drawn_card?.title || r.drawn_card?.text) {
+          item.appendChild(
+            createText(
+              "p",
+              `引爆方：${r.detonated_by || "未知"} · 彩蛋/惩罚卡「${r.drawn_card.title || ""}」：${r.drawn_card.text || ""}`,
+              "cg-record-body",
+            ),
+          );
+        }
+        roundsList.appendChild(item);
+      });
+    }
+
+    const booms = Array.isArray(detail.recent_booms) ? detail.recent_booms.slice(0, 6) : [];
+    if (booms.length > 0) {
+      listPanel.append(roundsList, createText("span", `近期引爆战报（${booms.length}）`, "cg-sub-label"));
+      const boomList = document.createElement("div");
+      boomList.className = "cg-log-list";
+      booms.forEach((b) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const bHead = document.createElement("div");
+        bHead.className = "cg-batch-head";
+        bHead.append(
+          createText("span", `${b.detonated_by || "玩家"} 踩中炸弹 ${b.bomb}`, "cg-batch-title"),
+          makeChip(b.exploded_at ? formatCgTime(b.exploded_at) : `${b.guess_count || 0} 步`),
+        );
+        const metaLine = createText("div", b.conversation_label || b.conversation_key || "", "cg-batch-meta");
+        item.append(bHead, metaLine);
+        if (b.drawn_card?.text) {
+          item.appendChild(createText("p", `🎴 ${b.drawn_card.title || "彩蛋卡"}：${b.drawn_card.text}`, "cg-record-body"));
+        }
+        boomList.appendChild(item);
+      });
+      listPanel.appendChild(boomList);
+    } else {
+      listPanel.appendChild(roundsList);
+    }
+
+    split.append(leftForm, listPanel);
+    liveCard.append(liveHead, split);
+
+    // Custom Cards Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置 28 张趣味彩蛋/惩罚卡 + 自定义卡片（支持私聊隔离）", "eyebrow"),
+      createText("h3", "自定义彩蛋 / 惩罚卡工坊"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建彩蛋 / 惩罚卡", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("number_bomb_card", null, detail);
+      }),
+    );
+
+    const builtinCards = Array.isArray(detail.builtin_cards)
+      ? detail.builtin_cards
+      : (Array.isArray(detail.builtin_items) ? detail.builtin_items : []);
+    const customCards = Array.isArray(detail.custom_cards)
+      ? detail.custom_cards
+      : (Array.isArray(detail.custom_items) ? detail.custom_items : []);
+
+    const strip = document.createElement("div");
+    strip.className = "cg-builtin-strip";
+    strip.append(
+      createText("span", `内置 ${builtinCards.length || 28} 张卡片（趣味惩罚 / 轻松真心话 / 限时戏精 / 反转彩蛋）。`),
+      makeChip(`自定义 ${customCards.length} 张`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customCards.length) {
+      grid.appendChild(createText("p", "还没有自定义数字炸弹彩蛋/惩罚卡，点击右上角添加（可仅对指定私聊生效）。", "cg-empty-note"));
+    } else {
+      customCards.forEach((c) => {
+        const card = document.createElement("article");
+        card.className = c.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", c.title || "自定义卡片", "cg-pool-name"),
+          makeCgPill(c.category_label || catMap[c.category] || c.category || "自定义", "info"),
+        );
+        const body = createText("p", c.text || "", "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (c.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(c.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("number_bomb_card", c, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("number_bomb", "delete_custom_item", { id: c.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, body, chips, cAct);
+        grid.appendChild(card);
+      });
+    }
+
+    workshopCard.append(wsHead, strip, grid);
+    container.replaceChildren(configCard, liveCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 9: WOULD YOU RATHER (灵魂二选一)
+  // -------------------------------------------------------------------------
+  function renderWouldYouRatherWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "灵魂二选一";
+    const configCard = buildGameConfigCard("would_you_rather", gameName, detail.config);
+    const st = detail.stats || {};
+    const categories = Array.isArray(detail.categories) ? detail.categories : [];
+    const catMap = {};
+    categories.forEach((c) => {
+      catMap[c.id] = c.label;
+    });
+
+    const liveCard = document.createElement("section");
+    liveCard.className = "panel-card cg-section-card";
+    const liveHead = document.createElement("div");
+    liveHead.className = "cg-card-head";
+    const liveTitle = document.createElement("div");
+    liveTitle.append(
+      createText("span", "双向防剧透盲锁同步开牌 · 默契统计与会话重置", "eyebrow"),
+      createText("h3", "活跃盲锁回合 & 近期开牌记录"),
+    );
+    const liveStats = document.createElement("div");
+    liveStats.className = "cg-chip-row";
+    liveStats.append(
+      makeChip(`累计开牌 ${st.total_revealed || 0}`),
+      makeCgPill(`全局默契率 ${st.global_match_rate || 0}%`, "gold"),
+      makeChip(`即兴出题 ${st.total_ad_hoc || 0}`),
+    );
+    liveHead.append(liveTitle, liveStats);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+    const leftForm = buildQuickResetSessionForm(
+      "would_you_rather",
+      gameName,
+      "wyr_reset",
+      recentConvs,
+      "清空指定会话的未开牌二选一回合、连击与默契率统计（不影响自定义题库）。",
+    );
+
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const activeRounds = Array.isArray(detail.active_rounds) ? detail.active_rounds : [];
+    listPanel.appendChild(createText("span", `等待开牌的二选一回合（${activeRounds.length}）`, "cg-sub-label"));
+    const activeList = document.createElement("div");
+    activeList.className = "cg-log-list";
+    if (!activeRounds.length) {
+      activeList.appendChild(createText("p", "当前暂无等待开牌的灵魂二选一回合。", "cg-empty-note"));
+    } else {
+      activeRounds.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("取消", "x", "secondary-button compact", () => {
+            runChatGameAction("would_you_rather", "cancel_round", { conversation_key: r.conversation_key });
+          }),
+          makeCgButton("重置会话", "rotate-ccw", "secondary-button compact danger-ghost", () => {
+            confirmAndResetChatSession(
+              "would_you_rather",
+              gameName,
+              { conversation_key: r.conversation_key },
+              r.conversation_label || r.conversation_key,
+            );
+          }),
+        );
+        rHead.append(createText("span", r.prompt || "灵魂二选一", "cg-batch-title"), btns);
+        const body = createText("p", `A：${r.option_a || ""}  ｜  B：${r.option_b || ""}`, "cg-record-body");
+        const metaLine = createText("div", r.conversation_label || r.conversation_key || "", "cg-batch-meta");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (r.category_label) chips.appendChild(makeChip(r.category_label));
+        chips.appendChild(makeCgPill(r.user_locked ? "用户已盲锁" : "待用户锁选", r.user_locked ? "accent" : ""));
+        chips.appendChild(makeCgPill(r.bot_locked ? "Bot 已盲锁" : "待 Bot 锁选", r.bot_locked ? "gold" : ""));
+        item.append(rHead, body, metaLine, chips);
+        activeList.appendChild(item);
+      });
+    }
+
+    const reveals = Array.isArray(detail.recent_reveals) ? detail.recent_reveals.slice(0, 6) : [];
+    listPanel.append(activeList, createText("span", `近期同步开牌（${reveals.length}）`, "cg-sub-label"));
+    const revealList = document.createElement("div");
+    revealList.className = "cg-log-list";
+    if (!reveals.length) {
+      revealList.appendChild(createText("p", "暂无近期灵魂二选一开牌记录。", "cg-empty-note"));
+    } else {
+      reveals.forEach((rev) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        rHead.append(
+          createText("span", rev.prompt || "灵魂二选一", "cg-batch-title"),
+          makeCgPill(rev.matched ? "默契合拍" : "观点碰撞", rev.matched ? "gold" : "info"),
+        );
+        item.append(
+          rHead,
+          createText("p", `用户选 ${rev.user_choice || "?"} ｜ Bot 选 ${rev.bot_choice || "?"}（A：${rev.option_a || ""} / B：${rev.option_b || ""}）`, "cg-record-body"),
+          createText("div", `${rev.conversation_label || rev.conversation_key || ""}${rev.revealed_at ? ` · ${formatCgTime(rev.revealed_at)}` : ""}`, "cg-batch-meta"),
+        );
+        revealList.appendChild(item);
+      });
+    }
+    listPanel.appendChild(revealList);
+    split.append(leftForm, listPanel);
+    liveCard.append(liveHead, split);
+
+    // Custom Dilemmas Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置 48 道脑洞/日常/心动/荒诞题 + 自定义 A/B 题目（支持私聊专属）", "eyebrow"),
+      createText("h3", "自定义灵魂二选一题库"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建二选一题目", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("wyr_dilemma", null, detail);
+      }),
+    );
+
+    const builtins = Array.isArray(detail.builtin_dilemmas)
+      ? detail.builtin_dilemmas
+      : (Array.isArray(detail.builtin_items) ? detail.builtin_items : []);
+    const customs = Array.isArray(detail.custom_dilemmas)
+      ? detail.custom_dilemmas
+      : (Array.isArray(detail.custom_items) ? detail.custom_items : []);
+
+    const strip = document.createElement("div");
+    strip.className = "cg-builtin-strip";
+    strip.append(
+      createText("span", `内置 ${builtins.length || 48} 道精选二选一（脑洞 / 日常 / 心动 / 荒诞）。`),
+      makeChip(`自定义 ${customs.length} 题`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customs.length) {
+      grid.appendChild(createText("p", "还没有自定义灵魂二选一题目，点击右上角添加（可限定仅指定私聊生效）。", "cg-empty-note"));
+    } else {
+      customs.forEach((d) => {
+        const card = document.createElement("article");
+        card.className = d.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", d.prompt || "灵魂二选一", "cg-pool-name"),
+          makeCgPill(d.category_label || catMap[d.category] || d.category || "脑洞", "info"),
+        );
+        const abBox = document.createElement("div");
+        abBox.className = "cg-wyr-options";
+        abBox.append(
+          createText("div", `A：${d.option_a || ""}`, "cg-wyr-opt"),
+          createText("div", `B：${d.option_b || ""}`, "cg-wyr-opt"),
+        );
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (d.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(d.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("wyr_dilemma", d, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("would_you_rather", "delete_custom_item", { id: d.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, abBox, chips, cAct);
+        grid.appendChild(card);
+      });
+    }
+
+    workshopCard.append(wsHead, strip, grid);
+    container.replaceChildren(configCard, liveCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 10: IDIOM RELAY & FEIHUALING (成语接龙 / 飞花令)
+  // -------------------------------------------------------------------------
+  function renderIdiomRelayWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "成语接龙/飞花令";
+    const configCard = buildGameConfigCard("idiom_relay", gameName, detail.config);
+    const st = detail.stats || {};
+
+    const liveCard = document.createElement("section");
+    liveCard.className = "panel-card cg-section-card";
+    const liveHead = document.createElement("div");
+    liveHead.className = "cg-card-head";
+    const liveTitle = document.createElement("div");
+    liveTitle.append(
+      createText("span", "成语接龙（精准/谐音）+ 诗词飞花令 · 活跃擂台监控", "eyebrow"),
+      createText("h3", "进行中的接龙 / 飞花令 & 会话重置"),
+    );
+    const liveChips = document.createElement("div");
+    liveChips.className = "cg-chip-row";
+    liveChips.append(
+      makeChip(`累计对局 ${st.total_matches || 0}`),
+      makeChip(`成语 ${st.idiom_matches || 0} · 飞花令 ${st.feihualing_matches || 0}`),
+      makeCgPill(`最高连击 ${st.best_streak || 0}`, "gold"),
+    );
+    liveHead.append(liveTitle, liveChips);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+    const leftForm = buildQuickResetSessionForm(
+      "idiom_relay",
+      gameName,
+      "idiom_reset",
+      recentConvs,
+      "清空指定会话的成语接龙/飞花令进行中回合与胜负连击记录（不影响自定义词库）。",
+    );
+
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const rounds = Array.isArray(detail.active_rounds) ? detail.active_rounds : [];
+    listPanel.appendChild(createText("span", `活跃与近期擂台（${rounds.length}）`, "cg-sub-label"));
+    const listWrap = document.createElement("div");
+    listWrap.className = "cg-log-list";
+    if (!rounds.length) {
+      listWrap.appendChild(createText("p", "当前暂无进行中的成语接龙或飞花令。", "cg-empty-note"));
+    } else {
+      rounds.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        if (r.status === "active") {
+          btns.appendChild(
+            makeCgButton("取消本轮", "x", "secondary-button compact", () => {
+              runChatGameAction("idiom_relay", "cancel_round", { conversation_key: r.conversation_key });
+            }),
+          );
+        }
+        btns.appendChild(
+          makeCgButton("重置会话", "rotate-ccw", "secondary-button compact danger-ghost", () => {
+            confirmAndResetChatSession(
+              "idiom_relay",
+              gameName,
+              { conversation_key: r.conversation_key },
+              r.conversation_label || r.conversation_key,
+            );
+          }),
+        );
+        const headline = r.mode === "feihualing"
+          ? `飞花令「${r.theme_keyword || "?"}」字令`
+          : `成语接龙 · 当前「${r.current_idiom || "—"}」`;
+        rHead.append(createText("span", headline, "cg-batch-title"), btns);
+
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(r.mode === "feihualing" ? "飞花令" : "成语接龙", "info"));
+        chips.appendChild(makeCgPill(r.status === "active" ? "对局中" : "已结束", r.status === "active" ? "accent" : ""));
+        if (r.mode === "idiom" && r.required_char) {
+          chips.appendChild(makeCgPill(`需接：${r.required_char}${r.homophone ? "（谐音放水）" : ""}`, "gold"));
+        }
+        const hp = r.hp || {};
+        chips.appendChild(makeChip(`HP 玩家 ${hp.user ?? 3} : Bot ${hp.bot ?? 3}`));
+        chips.appendChild(makeChip(`连击 ${r.streak || 0}`));
+        item.append(rHead, createText("div", r.conversation_label || r.conversation_key || "", "cg-batch-meta"), chips);
+        listWrap.appendChild(item);
+      });
+    }
+    listPanel.appendChild(listWrap);
+    split.append(leftForm, listPanel);
+    liveCard.append(liveHead, split);
+
+    // Dual Workshop: Custom Starter Idioms + Custom Feihualing Themes
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置成语大词库 + 24 主题飞花令 + 私聊专属扩展", "eyebrow"),
+      createText("h3", "自定义起手成语 & 飞花令主题工坊"),
+    );
+    wsHead.appendChild(wsTitle);
+
+    const customIdioms = Array.isArray(detail.custom_idioms)
+      ? detail.custom_idioms
+      : (Array.isArray(detail.custom_items) ? detail.custom_items.filter((i) => i.kind === "idiom") : []);
+    const customThemes = Array.isArray(detail.custom_themes)
+      ? detail.custom_themes
+      : (Array.isArray(detail.custom_items) ? detail.custom_items.filter((i) => i.kind === "theme") : []);
+
+    // Sub 1: Custom Idioms
+    const idiomsSub = document.createElement("div");
+    idiomsSub.className = "cg-sub-workshop";
+    const idiomsBar = document.createElement("div");
+    idiomsBar.className = "cg-builtin-strip";
+    idiomsBar.append(
+      createText("span", `自定义起手成语（内置 ${detail.builtin_idiom_count || 957} 条标准四字成语 · 自定义 ${customIdioms.length} 条）`),
+      makeCgButton("新建自定义成语", "plus", "primary-button compact btn-shimmer", () => {
+        openCgItemDialog("idiom_relay_idiom", null, detail);
+      }),
+    );
+    const idiomsGrid = document.createElement("div");
+    idiomsGrid.className = "cg-items-grid";
+    if (!customIdioms.length) {
+      idiomsGrid.appendChild(createText("p", "还没有自定义起手成语，点击上方按钮添加（可限定仅指定私聊生效）。", "cg-empty-note"));
+    } else {
+      customIdioms.forEach((it) => {
+        const card = document.createElement("article");
+        card.className = it.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", it.idiom || "", "cg-pool-name"),
+          makeChip(it.category || "custom"),
+        );
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (it.first_pinyin || it.last_pinyin) {
+          chips.appendChild(makeCgPill(`${it.first_pinyin || "?"} → ${it.last_pinyin || "?"}`, "info"));
+        }
+        if (it.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(it.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("idiom_relay_idiom", it, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("idiom_relay", "delete_custom_item", { id: it.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, chips, cAct);
+        idiomsGrid.appendChild(card);
+      });
+    }
+    idiomsSub.append(idiomsBar, idiomsGrid);
+
+    // Sub 2: Custom Feihualing Themes
+    const themesSub = document.createElement("div");
+    themesSub.className = "cg-sub-workshop";
+    const themesBar = document.createElement("div");
+    themesBar.className = "cg-builtin-strip";
+    const builtinThemesCount = Array.isArray(detail.builtin_themes) ? detail.builtin_themes.length : 24;
+    themesBar.append(
+      createText("span", `自定义飞花令主题令（内置 ${builtinThemesCount} 个古风诗词主题 · 自定义 ${customThemes.length} 个）`),
+      makeCgButton("新建飞花令主题", "plus", "primary-button compact btn-shimmer", () => {
+        openCgItemDialog("idiom_relay_theme", null, detail);
+      }),
+    );
+    const themesGrid = document.createElement("div");
+    themesGrid.className = "cg-items-grid";
+    if (!customThemes.length) {
+      themesGrid.appendChild(createText("p", "还没有自定义飞花令主题，点击上方按钮添加专属关键字与示例诗句。", "cg-empty-note"));
+    } else {
+      customThemes.forEach((th) => {
+        const card = document.createElement("article");
+        card.className = th.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", th.title || `「${th.keyword}」字令`, "cg-pool-name"),
+          makeCgPill(`关键字：${th.keyword}`, "gold"),
+        );
+        const desc = createText("p", th.description || "", "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        const sampleCount = Array.isArray(th.sample_lines) ? th.sample_lines.length : 0;
+        if (sampleCount > 0) chips.appendChild(makeChip(`${sampleCount} 句示例诗句`));
+        if (th.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(th.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("idiom_relay_theme", th, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("idiom_relay", "delete_custom_item", { id: th.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, desc, chips, cAct);
+        themesGrid.appendChild(card);
+      });
+    }
+    themesSub.append(themesBar, themesGrid);
+
+    workshopCard.append(wsHead, idiomsSub, themesSub);
+    container.replaceChildren(configCard, liveCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 11: STORY RELAY (一句故事接龙)
+  // -------------------------------------------------------------------------
+  function renderStoryRelayWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "一句故事接龙";
+    const configCard = buildGameConfigCard("story_relay", gameName, detail.config);
+    const st = detail.stats || {};
+
+    const liveCard = document.createElement("section");
+    liveCard.className = "panel-card cg-section-card";
+    const liveHead = document.createElement("div");
+    liveHead.className = "cg-card-head";
+    const liveTitle = document.createElement("div");
+    liveTitle.append(
+      createText("span", "一人一句轮流续写 · 终局反转装订归档", "eyebrow"),
+      createText("h3", "进行中的故事接龙 & 近期完结归档"),
+    );
+    const liveChips = document.createElement("div");
+    liveChips.className = "cg-chip-row";
+    liveChips.append(
+      makeChip(`累计开篇 ${st.total_started || 0}`),
+      makeChip(`累计续写 ${st.total_sentences || 0} 句`),
+      makeCgPill(`完结归档 ${st.total_archives || 0} 篇`, "gold"),
+    );
+    liveHead.append(liveTitle, liveChips);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+    const leftForm = buildQuickResetSessionForm(
+      "story_relay",
+      gameName,
+      "sr_reset",
+      recentConvs,
+      "重置将清除该会话进行中的故事草稿与历史归档（不影响自定义题材和开篇库）。",
+    );
+
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const activeStories = Array.isArray(detail.active_stories) ? detail.active_stories : [];
+    listPanel.appendChild(createText("span", `进行中的故事（${activeStories.length}）`, "cg-sub-label"));
+    const activeList = document.createElement("div");
+    activeList.className = "cg-log-list";
+    if (!activeStories.length) {
+      activeList.appendChild(createText("p", "当前没有进行中的故事接龙，在聊天发 /game 故事 即可起笔。", "cg-empty-note"));
+    } else {
+      activeStories.forEach((story) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("取消本篇", "x", "secondary-button compact", () => {
+            runChatGameAction("story_relay", "cancel_story", { conversation_key: story.conversation_key });
+          }),
+          makeCgButton("重置会话", "rotate-ccw", "secondary-button compact danger-ghost", () => {
+            confirmAndResetChatSession(
+              "story_relay",
+              gameName,
+              { conversation_key: story.conversation_key, include_archive: true },
+              story.conversation_label || story.conversation_key,
+            );
+          }),
+        );
+        rHead.append(createText("span", `${story.genre_badge || story.genre || "故事接龙"}`, "cg-batch-title"), btns);
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(`第 ${story.turn_count || 0} / ${story.target_length || 8} 句`, "info"));
+        chips.appendChild(makeCgPill(story.expected_speaker === "bot" ? "待 Bot 续写" : "待玩家续写", "accent"));
+        if (Array.isArray(story.contributors) && story.contributors.length) {
+          chips.appendChild(makeChip(`执笔：${story.contributors.join("、")}`));
+        }
+        item.append(rHead, createText("div", story.conversation_label || story.conversation_key || "", "cg-batch-meta"), chips);
+        activeList.appendChild(item);
+      });
+    }
+
+    const archives = Array.isArray(detail.recent_archives) ? detail.recent_archives.slice(0, 6) : [];
+    listPanel.append(activeList, createText("span", `近期完结归档（${archives.length}）`, "cg-sub-label"));
+    const arcList = document.createElement("div");
+    arcList.className = "cg-log-list";
+    if (!archives.length) {
+      arcList.appendChild(createText("p", "暂无已归档完结故事。", "cg-empty-note"));
+    } else {
+      archives.forEach((arc) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const aHead = document.createElement("div");
+        aHead.className = "cg-batch-head";
+        aHead.append(
+          createText("span", `《${arc.title || "无题怪诞故事"}》`, "cg-batch-title"),
+          makeCgPill(arc.genre_badge || arc.genre || "", "gold"),
+        );
+        item.append(
+          aHead,
+          createText(
+            "div",
+            `${arc.conversation_label || arc.conversation_key || ""} · ${arc.turn_count || 0} 句${arc.completed_at ? ` · ${formatCgTime(arc.completed_at)}` : ""}`,
+            "cg-batch-meta",
+          ),
+        );
+        arcList.appendChild(item);
+      });
+    }
+    listPanel.appendChild(arcList);
+    split.append(leftForm, listPanel);
+    liveCard.append(liveHead, split);
+
+    // Custom Genres & Openers Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置 6 大题材 · 36 个氛围开篇钩子 + 自定义专属题材/开篇", "eyebrow"),
+      createText("h3", "自定义故事题材 & 开篇钩子工坊"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建题材 / 开篇", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("story_relay_opener", null, detail);
+      }),
+    );
+
+    const builtinOpenersCount = Array.isArray(detail.builtin_openers) ? detail.builtin_openers.length : 36;
+    const customItems = Array.isArray(detail.custom_items) ? detail.custom_items : [];
+    const strip = document.createElement("div");
+    strip.className = "cg-builtin-strip";
+    strip.append(
+      createText("span", `内置 ${builtinOpenersCount} 个故事开篇（悬疑探案 / 甜宠日常 / 沙雕离谱 / 克苏鲁低语 / 星际漫游 / 古风奇谈）。`),
+      makeChip(`自定义 ${customItems.length} 条`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customItems.length) {
+      grid.appendChild(createText("p", "还没有自定义故事题材或开篇钩子，点击右上角添加（可限定仅指定私聊触发）。", "cg-empty-note"));
+    } else {
+      customItems.forEach((op) => {
+        const card = document.createElement("article");
+        card.className = op.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", op.title_seed || op.genre || "自定义故事", "cg-pool-name"),
+          makeCgPill(op.badge || op.genre || "自定义", "info"),
+        );
+        const body = createText("p", op.opening || "", "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (op.description) chips.appendChild(makeChip(op.description));
+        if (op.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(op.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("story_relay_opener", op, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("story_relay", "delete_custom_item", { id: op.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, body, chips, cAct);
+        grid.appendChild(card);
+      });
+    }
+
+    workshopCard.append(wsHead, strip, grid);
+    container.replaceChildren(configCard, liveCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 12: EMOJI CHARADES (Emoji 猜词大作战)
+  // -------------------------------------------------------------------------
+  function renderEmojiCharadesWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "Emoji猜词大作战";
+    const configCard = buildGameConfigCard("emoji_charades", gameName, detail.config);
+    const st = detail.stats || {};
+
+    const liveCard = document.createElement("section");
+    liveCard.className = "panel-card cg-section-card";
+    const liveHead = document.createElement("div");
+    liveHead.className = "cg-card-head";
+    const liveTitle = document.createElement("div");
+    liveTitle.append(
+      createText("span", "双向出题猜词（Bot 出题 / 玩家出题 Bot 猜）· 活跃回合监控", "eyebrow"),
+      createText("h3", "进行中的 Emoji 猜词 & 会话重置"),
+    );
+    const liveChips = document.createElement("div");
+    liveChips.className = "cg-chip-row";
+    liveChips.append(
+      makeChip(`累计开局 ${st.total_rounds || 0}`),
+      makeCgPill(`猜中 ${st.total_solved || 0}`, "accent"),
+      makeChip(`玩家出题 ${st.user_hosts_rounds || 0}`),
+    );
+    liveHead.append(liveTitle, liveChips);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+    const leftForm = buildQuickResetSessionForm(
+      "emoji_charades",
+      gameName,
+      "ec_reset",
+      recentConvs,
+      "重置指定会话的 Emoji 猜词回合、积分与历史去重记录（不影响自定义谜题库）。",
+    );
+
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const activeRounds = Array.isArray(detail.active_rounds) ? detail.active_rounds : [];
+    listPanel.appendChild(createText("span", `活跃与近期猜词回合（${activeRounds.length}）`, "cg-sub-label"));
+    const listWrap = document.createElement("div");
+    listWrap.className = "cg-log-list";
+    if (!activeRounds.length) {
+      listWrap.appendChild(createText("p", "当前暂无进行中的 Emoji 猜词回合，发送 /game emoji 即可开题。", "cg-empty-note"));
+    } else {
+      activeRounds.forEach((r) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const rHead = document.createElement("div");
+        rHead.className = "cg-batch-head";
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        if (r.status === "active") {
+          btns.appendChild(
+            makeCgButton("取消本轮", "x", "secondary-button compact", () => {
+              runChatGameAction("emoji_charades", "cancel_round", { conversation_key: r.conversation_key });
+            }),
+          );
+        }
+        btns.appendChild(
+          makeCgButton("重置会话", "rotate-ccw", "secondary-button compact danger-ghost", () => {
+            confirmAndResetChatSession(
+              "emoji_charades",
+              gameName,
+              { conversation_key: r.conversation_key },
+              r.conversation_label || r.conversation_key,
+            );
+          }),
+        );
+        rHead.append(createText("span", r.emojis || "🧩 Emoji 猜词", "cg-batch-title cg-emoji-headline"), btns);
+
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(r.mode === "user_hosts" ? "玩家出题 → Bot 猜" : "Bot 出题 → 玩家猜", "info"));
+        chips.appendChild(makeCgPill(r.status === "active" ? "竞猜中" : (r.status === "solved" ? "已猜中" : "已结束"), r.status === "active" ? "accent" : "gold"));
+        if (r.category) chips.appendChild(makeChip(r.category));
+        if (r.answer) chips.appendChild(makeCgPill(`谜底：${r.answer}`, "gold"));
+        chips.appendChild(makeChip(`尝试 ${r.tries_used || 0}/${r.max_tries || 6}`));
+        item.append(rHead, createText("div", r.conversation_label || r.conversation_key || "", "cg-batch-meta"), chips);
+        listWrap.appendChild(item);
+      });
+    }
+    listPanel.appendChild(listWrap);
+    split.append(leftForm, listPanel);
+    liveCard.append(liveHead, split);
+
+    // Custom Emoji Puzzles Workshop
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "内置 66 道 Emoji 谜题 + 自定义表情串谜题（支持别名与私聊专属）", "eyebrow"),
+      createText("h3", "自定义 Emoji 猜词题库"),
+    );
+    wsHead.append(
+      wsTitle,
+      makeCgButton("新建 Emoji 谜题", "plus", "primary-button btn-shimmer", () => {
+        openCgItemDialog("emoji_charades_puzzle", null, detail);
+      }),
+    );
+
+    const builtins = Array.isArray(detail.builtin_puzzles) ? detail.builtin_puzzles : [];
+    const customs = Array.isArray(detail.custom_puzzles)
+      ? detail.custom_puzzles
+      : (Array.isArray(detail.custom_items) ? detail.custom_items : []);
+    const strip = document.createElement("div");
+    strip.className = "cg-builtin-strip";
+    strip.append(
+      createText("span", `内置 ${builtins.length || 66} 道谜题（电影动漫 / 成语俗语 / 日常美食 / 生活物品 / 动物自然 / 游戏流行）。`),
+      makeChip(`自定义 ${customs.length} 道`),
+    );
+
+    const grid = document.createElement("div");
+    grid.className = "cg-items-grid";
+    if (!customs.length) {
+      grid.appendChild(createText("p", "还没有自定义 Emoji 猜词题目，点击右上角添加（支持专属内部梗与私聊隔离）。", "cg-empty-note"));
+    } else {
+      customs.forEach((p) => {
+        const card = document.createElement("article");
+        card.className = p.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", p.emojis || "", "cg-pool-name cg-emoji-headline"),
+          makeCgPill(p.category || "自定义", "info"),
+        );
+        const ansLine = createText("p", `谜底：${p.answer || ""}${p.hint ? ` · 提示：${p.hint}` : ""}`, "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        (Array.isArray(p.aliases) ? p.aliases : []).forEach((al) => chips.appendChild(makeChip(`别名：${al}`)));
+        if (p.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(p.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("emoji_charades_puzzle", p, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("emoji_charades", "delete_custom_item", { id: p.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, ansLine, chips, cAct);
+        grid.appendChild(card);
+      });
+    }
+
+    workshopCard.append(wsHead, strip, grid);
+    container.replaceChildren(configCard, liveCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // WORKBENCH 13: DAILY QUEST (日常心动悬赏)
+  // -------------------------------------------------------------------------
+  function renderDailyQuestWorkbench(container, meta, detail, recentConvs, privateConvs) {
+    const gameName = meta?.name || "日常心动悬赏";
+    const configCard = buildGameConfigCard("daily_quest", gameName, detail.config);
+    const st = detail.stats || {};
+
+    // Starlight Ledger & Adjust / Reset Card
+    const liveCard = document.createElement("section");
+    liveCard.className = "panel-card cg-section-card";
+    const liveHead = document.createElement("div");
+    liveHead.className = "cg-card-head";
+    const liveTitle = document.createElement("div");
+    liveTitle.append(
+      createText("span", "日常悬赏集星 · 连续打卡 · 星光商店兑换（可联动扭蛋券包）", "eyebrow"),
+      createText("h3", "星光账本调整 & 会话进度总览"),
+    );
+    const liveChips = document.createElement("div");
+    liveChips.className = "cg-chip-row";
+    liveChips.append(
+      makeChip(`领任务 ${st.total_drawn || 0}`),
+      makeCgPill(`已完成 ${st.total_completed || 0}`, "accent"),
+      makeCgPill(`累计星光 ${st.total_stars_earned || 0}★`, "gold"),
+      makeChip(`已兑换 ${st.total_redeemed || 0}`),
+    );
+    liveHead.append(liveTitle, liveChips);
+
+    const split = document.createElement("div");
+    split.className = "cg-split-layout";
+
+    // Left: Adjust Stars + Reset Session
+    const formWrap = document.createElement("div");
+    formWrap.className = "cg-action-form";
+    const convPicker = createConversationPicker("dq_ledger", recentConvs);
+
+    const deltaInput = document.createElement("input");
+    deltaInput.type = "number";
+    deltaInput.min = "-100";
+    deltaInput.max = "100";
+    deltaInput.step = "1";
+    deltaInput.value = "3";
+
+    const reasonInput = document.createElement("input");
+    reasonInput.type = "text";
+    reasonInput.maxLength = 80;
+    reasonInput.placeholder = "例如：周末全勤奖励 / 手动补发星光";
+
+    const adjustRow = document.createElement("div");
+    adjustRow.className = "cg-form-grid";
+    adjustRow.append(
+      makeCgField("星光增减（正数发放 / 负数扣除）", deltaInput),
+      makeCgField("变动原因（可选）", reasonInput),
+    );
+
+    const actionRow = document.createElement("div");
+    actionRow.className = "cg-seal-submit-row";
+    const actionBtns = document.createElement("div");
+    actionBtns.className = "cg-pool-action-btns";
+
+    const adjustBtn = makeCgButton("调整星光", "sparkles", "primary-button compact btn-shimmer", async () => {
+      const target = convPicker.readTarget();
+      const delta = Number.parseInt(deltaInput.value, 10);
+      if (!Number.isFinite(delta) || delta === 0) {
+        showToast("请输入非零整数星光增减值", "error");
+        deltaInput.focus();
+        return;
+      }
+      if (!target.conversation_key && !target.session_id && !target.group_id) {
+        showToast("请选择或输入目标会话", "error");
+        return;
+      }
+      adjustBtn.disabled = true;
+      try {
+        const res = await runChatGameAction("daily_quest", "adjust_stars", {
+          ...target,
+          delta,
+          reason: reasonInput.value.trim() || "管理员星光调整",
+        });
+        if (res) reasonInput.value = "";
+      } finally {
+        adjustBtn.disabled = false;
+      }
+    });
+
+    const resetBtn = makeCgButton("重置会话账本", "rotate-ccw", "secondary-button compact danger-ghost", async () => {
+      const target = convPicker.readTarget();
+      if (!target.conversation_key && !target.session_id && !target.group_id) {
+        showToast("请选择或输入要重置的目标会话", "error");
+        return;
+      }
+      resetBtn.disabled = true;
+      try {
+        await confirmAndResetChatSession("daily_quest", gameName, target);
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+
+    actionBtns.append(adjustBtn, resetBtn);
+    actionRow.append(
+      createText("span", "支持实时发放/扣除会话星光，或重置某会话的悬赏任务与星光账本。", "field-hint"),
+      actionBtns,
+    );
+    formWrap.append(convPicker.element, adjustRow, actionRow);
+
+    // Right: Conversation Ledgers
+    const listPanel = document.createElement("div");
+    listPanel.className = "cg-list-panel";
+    const convs = Array.isArray(detail.conversations) ? detail.conversations : [];
+    listPanel.appendChild(createText("span", `会话星光账本（${convs.length}）`, "cg-sub-label"));
+    const convList = document.createElement("div");
+    convList.className = "cg-log-list";
+    if (!convs.length) {
+      convList.appendChild(createText("p", "暂无日常悬赏打卡记录，聊天发送 /game 悬赏 即可领取今日悬赏。", "cg-empty-note"));
+    } else {
+      convs.slice(0, 10).forEach((c) => {
+        const item = document.createElement("div");
+        item.className = "cg-record-item";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-batch-head";
+        cHead.append(
+          createText("span", c.conversation_label || c.conversation_key, "cg-batch-title"),
+          makeCgButton("重置", "rotate-ccw", "secondary-button compact danger-ghost", () => {
+            confirmAndResetChatSession(
+              "daily_quest",
+              gameName,
+              { conversation_key: c.conversation_key },
+              c.conversation_label || c.conversation_key,
+            );
+          }),
+        );
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(`⭐ ${c.stars || 0} 星光`, "gold"));
+        chips.appendChild(makeChip(`打卡 ${c.stamps || 0} 次`));
+        chips.appendChild(makeChip(`连续 ${c.streak_days || 0} 天（最高 ${c.best_streak_days || 0}）`));
+        const activeQ = Array.isArray(c.active_quests) ? c.active_quests : [];
+        if (activeQ.length > 0) {
+          chips.appendChild(makeCgPill(`进行中 ${activeQ.length} 项`, "accent"));
+        }
+        item.append(cHead, chips);
+        if (activeQ.length > 0) {
+          const names = activeQ.map((q) => `「${q.title || q.description || "悬赏"}」(${q.stars || 1}★)`).join("、");
+          item.appendChild(createText("p", `当前任务：${names}`, "cg-record-body"));
+        }
+        convList.appendChild(item);
+      });
+    }
+    listPanel.appendChild(convList);
+    split.append(formWrap, listPanel);
+    liveCard.append(liveHead, split);
+
+    // Dual Custom Workshop: Quests + Starlight Rewards
+    const workshopCard = document.createElement("section");
+    workshopCard.className = "panel-card cg-section-card";
+    const wsHead = document.createElement("div");
+    wsHead.className = "cg-card-head";
+    const wsTitle = document.createElement("div");
+    wsTitle.append(
+      createText("span", "自定义悬赏任务池 & 星光兑换商店（支持仅指定私聊生效）", "eyebrow"),
+      createText("h3", "自定义悬赏任务 & 星光奖励工坊"),
+    );
+    wsHead.appendChild(wsTitle);
+
+    const customQuests = Array.isArray(detail.custom_quests) ? detail.custom_quests : [];
+    const customRewards = Array.isArray(detail.custom_rewards) ? detail.custom_rewards : [];
+    const builtinQCount = Array.isArray(detail.builtin_quests) ? detail.builtin_quests.length : 28;
+    const builtinRCount = Array.isArray(detail.builtin_rewards) ? detail.builtin_rewards.length : 8;
+
+    // Sub 1: Custom Quests
+    const qSub = document.createElement("div");
+    qSub.className = "cg-sub-workshop";
+    const qBar = document.createElement("div");
+    qBar.className = "cg-builtin-strip";
+    qBar.append(
+      createText("span", `自定义日常悬赏（内置 ${builtinQCount} 项日常悬赏 · 自定义 ${customQuests.length} 项）`),
+      makeCgButton("新建自定义悬赏", "plus", "primary-button compact btn-shimmer", () => {
+        openCgItemDialog("daily_quest_quest", null, detail);
+      }),
+    );
+    const qGrid = document.createElement("div");
+    qGrid.className = "cg-items-grid";
+    if (!customQuests.length) {
+      qGrid.appendChild(createText("p", "还没有自定义日常悬赏任务，点击上方按钮添加专属打卡任务。", "cg-empty-note"));
+    } else {
+      customQuests.forEach((q) => {
+        const card = document.createElement("article");
+        card.className = q.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", q.title || "自定义悬赏", "cg-pool-name"),
+          makeCgPill(`+${q.stars || 2}★`, "gold"),
+        );
+        const body = createText("p", q.description || "", "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        if (q.category) chips.appendChild(makeChip(q.category));
+        if (q.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(q.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("daily_quest_quest", q, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("daily_quest", "delete_custom_quest", { id: q.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, body, chips, cAct);
+        qGrid.appendChild(card);
+      });
+    }
+    qSub.append(qBar, qGrid);
+
+    // Sub 2: Custom Starlight Rewards
+    const rSub = document.createElement("div");
+    rSub.className = "cg-sub-workshop";
+    const rBar = document.createElement("div");
+    rBar.className = "cg-builtin-strip";
+    rBar.append(
+      createText("span", `自定义星光商店奖励（内置 ${builtinRCount} 项星光奖励 · 自定义 ${customRewards.length} 项）`),
+      makeCgButton("新建星光奖励", "plus", "primary-button compact btn-shimmer", () => {
+        openCgItemDialog("daily_quest_reward", null, detail);
+      }),
+    );
+    const rGrid = document.createElement("div");
+    rGrid.className = "cg-items-grid";
+    if (!customRewards.length) {
+      rGrid.appendChild(createText("p", "还没有自定义星光奖励，点击上方按钮定制兑换特权或联动发券奖励。", "cg-empty-note"));
+    } else {
+      const rwTypeMap = { privilege: "特权兑换", coupon: "联动发券", custom: "自定义奖励" };
+      customRewards.forEach((rw) => {
+        const card = document.createElement("article");
+        card.className = rw.enabled !== false ? "cg-item-card" : "cg-item-card is-disabled";
+        const cHead = document.createElement("div");
+        cHead.className = "cg-pool-head";
+        cHead.append(
+          createText("div", rw.name || "星光奖励", "cg-pool-name"),
+          makeCgPill(`消耗 ${rw.cost_stars || 5}★`, "gold"),
+        );
+        const body = createText("p", rw.description || "", "cg-pool-desc");
+        const chips = document.createElement("div");
+        chips.className = "cg-chip-row";
+        chips.appendChild(makeCgPill(rwTypeMap[rw.reward_type] || rw.reward_type || "特权兑换", "info"));
+        if (rw.coupon_hook?.grant_coupon) {
+          chips.appendChild(makeCgPill(`自动发放 ${rarityDisplayLabel(rw.coupon_hook.rarity || "rare")}`, rarityPillVariant(rw.coupon_hook.rarity || "rare")));
+        }
+        if (rw.enabled === false) chips.appendChild(makeChip("已停用"));
+
+        const cAct = document.createElement("div");
+        cAct.className = "cg-pool-actions";
+        cAct.appendChild(makeScopeBadge(rw.private_targets, privateConvs));
+        const btns = document.createElement("div");
+        btns.className = "cg-pool-action-btns";
+        btns.append(
+          makeCgButton("编辑", "pencil", "secondary-button compact", () => openCgItemDialog("daily_quest_reward", rw, detail)),
+          makeCgButton("删除", "trash-2", "secondary-button compact danger-ghost", () => {
+            runChatGameAction("daily_quest", "delete_custom_reward", { id: rw.id });
+          }),
+        );
+        cAct.appendChild(btns);
+        card.append(cHead, body, chips, cAct);
+        rGrid.appendChild(card);
+      });
+    }
+    rSub.append(rBar, rGrid);
+
+    workshopCard.append(wsHead, qSub, rSub);
+    container.replaceChildren(configCard, liveCard, workshopCard);
+  }
+
+  // -------------------------------------------------------------------------
+  // UNIVERSAL CUSTOM ITEM DIALOG (#cgItemDialog) FOR ALL 13 CHAT GAMES
+  // (JS validation only — NEVER sets HTML5 `required` so Cancel/×/Esc/Backdrop
+  //  always close smoothly without validation traps!)
   // -------------------------------------------------------------------------
   function openCgItemDialog(kind, existingItem, detail) {
     const dlg = document.getElementById("cgItemDialog");
@@ -6585,7 +8218,6 @@
       const wordInput = document.createElement("input");
       wordInput.type = "text";
       wordInput.maxLength = 20;
-      wordInput.required = true;
       wordInput.placeholder = "1-20 个字符，如：绝对 / 晚安";
       wordInput.value = existingItem?.word || "";
 
@@ -6642,7 +8274,6 @@
       textInput.className = "cg-textarea";
       textInput.rows = 4;
       textInput.maxLength = 180;
-      textInput.required = true;
       textInput.placeholder = "例如：用撒娇语气认真夸对方三句不重样！";
       textInput.value = existingItem?.text || "";
 
@@ -6671,7 +8302,6 @@
       const nameInput = document.createElement("input");
       nameInput.type = "text";
       nameInput.maxLength = 40;
-      nameInput.required = true;
       nameInput.placeholder = "例如：周末点歌优先券";
       nameInput.value = existingItem?.name || "";
 
@@ -6692,7 +8322,6 @@
       descInput.className = "cg-textarea";
       descInput.rows = 3;
       descInput.maxLength = 200;
-      descInput.required = true;
       descInput.placeholder = "说明亮出这张券后要兑现什么互动效果";
       descInput.value = existingItem?.description || "";
 
@@ -6740,14 +8369,12 @@
       const slipTitleInput = document.createElement("input");
       slipTitleInput.type = "text";
       slipTitleInput.maxLength = 32;
-      slipTitleInput.required = true;
       slipTitleInput.placeholder = "例如：星河糖霜日";
       slipTitleInput.value = existingItem?.title || "";
 
       const poemInput = document.createElement("input");
       poemInput.type = "text";
       poemInput.maxLength = 120;
-      poemInput.required = true;
       poemInput.placeholder = "如：轻风拂过晚云边，今日好事自上门";
       poemInput.value = existingItem?.poem || "";
 
@@ -6767,7 +8394,6 @@
       questInput.className = "cg-textarea";
       questInput.rows = 2;
       questInput.maxLength = 140;
-      questInput.required = true;
       questInput.placeholder = "今天可以一起完成的小互动任务";
       questInput.value = existingItem?.micro_quest || "";
 
@@ -6844,7 +8470,6 @@
       qInput.className = "cg-textarea";
       qInput.rows = 3;
       qInput.maxLength = 200;
-      qInput.required = true;
       qInput.placeholder = "例如：如果突然多出一天假期，最想立刻去做什么？";
       qInput.value = existingItem?.question || "";
 
@@ -6903,7 +8528,6 @@
       const evTitleInput = document.createElement("input");
       evTitleInput.type = "text";
       evTitleInput.maxLength = 48;
-      evTitleInput.required = true;
       evTitleInput.placeholder = "例如：天台意外流星雨";
       evTitleInput.value = existingItem?.title || "";
 
@@ -6911,7 +8535,6 @@
       sceneInput.className = "cg-textarea";
       sceneInput.rows = 3;
       sceneInput.maxLength = 260;
-      sceneInput.required = true;
       sceneInput.placeholder = "描述突发的小场景与转折氛围";
       sceneInput.value = existingItem?.scene || "";
 
@@ -6945,6 +8568,586 @@
             title: evTitle,
             scene,
             hook: hookInput.value.trim(),
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "number_bomb_card") {
+      gameId = "number_bomb";
+      action = "save_custom_item";
+      iconName = "flame";
+      eyebrow = "数字炸弹 · 自定义彩蛋 / 惩罚卡";
+      title = isEdit ? "编辑彩蛋 / 惩罚卡" : "新建彩蛋 / 惩罚卡";
+
+      const cardTitleInput = document.createElement("input");
+      cardTitleInput.type = "text";
+      cardTitleInput.maxLength = 40;
+      cardTitleInput.placeholder = "例如：深夜奶茶欠条（留空自动取正文前 14 字）";
+      cardTitleInput.value = existingItem?.title || "";
+
+      const cats = Array.isArray(detail?.categories) && detail.categories.length
+        ? detail.categories
+        : [
+          { id: "playful", label: "趣味惩罚" },
+          { id: "truth", label: "轻松真心话" },
+          { id: "roleplay", label: "限时戏精" },
+          { id: "lucky", label: "反转彩蛋" },
+          { id: "custom", label: "自定义卡片" },
+        ];
+      const catSel = document.createElement("select");
+      cats.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = c.label;
+        catSel.appendChild(o);
+      });
+      catSel.value = existingItem?.category || "custom";
+
+      const textInput = document.createElement("textarea");
+      textInput.className = "cg-textarea";
+      textInput.rows = 4;
+      textInput.maxLength = 200;
+      textInput.placeholder = "踩中数字炸弹时触发的趣味彩蛋或轻松惩罚内容（至少 2 字）";
+      textInput.value = existingItem?.text || "";
+
+      const enabledToggle = makeCgToggle("启用此彩蛋 / 惩罚卡", existingItem ? existingItem.enabled !== false : true);
+      const row = document.createElement("div");
+      row.className = "cg-form-grid";
+      row.append(makeCgField("卡片标题（可选）", cardTitleInput), makeCgField("卡片分类", catSel));
+      fieldsHost.append(row, makeCgField("彩蛋 / 惩罚卡内容（必填）", textInput), enabledToggle.label);
+
+      readFields = () => {
+        const text = textInput.value.trim();
+        if (text.length < 2) return { ok: false, error: "彩蛋/惩罚卡内容至少需要 2 个字" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            title: cardTitleInput.value.trim(),
+            category: catSel.value || "custom",
+            text,
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "wyr_dilemma") {
+      gameId = "would_you_rather";
+      action = "save_custom_item";
+      iconName = "split";
+      eyebrow = "灵魂二选一 · 自定义题库";
+      title = isEdit ? "编辑自定义二选一题目" : "新建自定义二选一题目";
+
+      const cats = Array.isArray(detail?.categories) && detail.categories.length
+        ? detail.categories
+        : [
+          { id: "brainhole", label: "脑洞" },
+          { id: "daily", label: "日常" },
+          { id: "heartbeat", label: "心动" },
+          { id: "absurd", label: "荒诞" },
+        ];
+      const catSel = document.createElement("select");
+      cats.forEach((c) => {
+        const o = document.createElement("option");
+        o.value = c.id;
+        o.textContent = c.label;
+        catSel.appendChild(o);
+      });
+      catSel.value = existingItem?.category || "brainhole";
+
+      const promptInput = document.createElement("input");
+      promptInput.type = "text";
+      promptInput.maxLength = 160;
+      promptInput.placeholder = "留空默认为「如果只能二选一，你会选？」";
+      promptInput.value = existingItem?.prompt || "";
+
+      const optAInput = document.createElement("textarea");
+      optAInput.className = "cg-textarea";
+      optAInput.rows = 2;
+      optAInput.maxLength = 100;
+      optAInput.placeholder = "例如：永远不用睡觉且精力满格";
+      optAInput.value = existingItem?.option_a || "";
+
+      const optBInput = document.createElement("textarea");
+      optBInput.className = "cg-textarea";
+      optBInput.rows = 2;
+      optBInput.maxLength = 100;
+      optBInput.placeholder = "例如：吃任何美食都绝对不会长胖";
+      optBInput.value = existingItem?.option_b || "";
+
+      const enabledToggle = makeCgToggle("启用此二选一题目", existingItem ? existingItem.enabled !== false : true);
+      const topRow = document.createElement("div");
+      topRow.className = "cg-form-grid";
+      topRow.append(makeCgField("题目分类", catSel), makeCgField("题面引导语（可选）", promptInput));
+      const abRow = document.createElement("div");
+      abRow.className = "cg-form-grid";
+      abRow.append(makeCgField("选项 A（必填）", optAInput), makeCgField("选项 B（必填）", optBInput));
+      fieldsHost.append(topRow, abRow, enabledToggle.label);
+
+      readFields = () => {
+        const option_a = optAInput.value.trim();
+        const option_b = optBInput.value.trim();
+        if (!option_a || !option_b) return { ok: false, error: "选项 A 与选项 B 均不能为空" };
+        if (option_a.toLowerCase() === option_b.toLowerCase()) {
+          return { ok: false, error: "选项 A 与选项 B 不能完全相同" };
+        }
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            category: catSel.value || "brainhole",
+            prompt: promptInput.value.trim() || "如果只能二选一，你会选？",
+            option_a,
+            option_b,
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "idiom_relay_idiom") {
+      gameId = "idiom_relay";
+      action = "save_custom_idiom";
+      iconName = "scroll-text";
+      eyebrow = "成语接龙 · 自定义起手成语";
+      title = isEdit ? "编辑自定义起手成语" : "新建自定义起手成语";
+
+      const idiomInput = document.createElement("input");
+      idiomInput.type = "text";
+      idiomInput.maxLength = 8;
+      idiomInput.placeholder = "4 个纯中文汉字，如：星月交辉";
+      idiomInput.value = existingItem?.idiom || "";
+
+      const firstPyInput = document.createElement("input");
+      firstPyInput.type = "text";
+      firstPyInput.maxLength = 10;
+      firstPyInput.placeholder = "可选，首字无声调拼音如 xing";
+      firstPyInput.value = existingItem?.first_pinyin || "";
+
+      const lastPyInput = document.createElement("input");
+      lastPyInput.type = "text";
+      lastPyInput.maxLength = 10;
+      lastPyInput.placeholder = "可选，尾字无声调拼音如 hui";
+      lastPyInput.value = existingItem?.last_pinyin || "";
+
+      const catInput = document.createElement("input");
+      catInput.type = "text";
+      catInput.maxLength = 24;
+      catInput.placeholder = "默认 custom";
+      catInput.value = existingItem?.category || "custom";
+
+      const enabledToggle = makeCgToggle("启用此自定义成语", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid";
+      row1.append(makeCgField("四字成语（必填）", idiomInput), makeCgField("分类标签（可选）", catInput));
+      const row2 = document.createElement("div");
+      row2.className = "cg-form-grid";
+      row2.append(
+        makeCgField("首字拼音（可选，用于谐音放水）", firstPyInput),
+        makeCgField("尾字拼音（可选，用于谐音放水）", lastPyInput),
+      );
+      fieldsHost.append(row1, row2, enabledToggle.label);
+
+      readFields = () => {
+        const idiom = idiomInput.value.trim();
+        if (!/^[\u4e00-\u9fff]{4}$/.test(idiom)) {
+          return { ok: false, error: "自定义成语必须是 4 个纯中文汉字" };
+        }
+        if (new Set(idiom.split("")).size === 1) {
+          return { ok: false, error: "自定义成语不能由四个完全相同的字组成" };
+        }
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            kind: "idiom",
+            idiom,
+            first_pinyin: firstPyInput.value.trim(),
+            last_pinyin: lastPyInput.value.trim(),
+            category: catInput.value.trim() || "custom",
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "idiom_relay_theme") {
+      gameId = "idiom_relay";
+      action = "save_custom_theme";
+      iconName = "feather";
+      eyebrow = "飞花令 · 自定义诗词主题词";
+      title = isEdit ? "编辑自定义飞花令主题" : "新建自定义飞花令主题";
+
+      const kwInput = document.createElement("input");
+      kwInput.type = "text";
+      kwInput.maxLength = 8;
+      kwInput.placeholder = "1-8 字关键字，如：星 / 糖 / 晚风";
+      kwInput.value = existingItem?.keyword || "";
+
+      const themeTitleInput = document.createElement("input");
+      themeTitleInput.type = "text";
+      themeTitleInput.maxLength = 32;
+      themeTitleInput.placeholder = "可选，留空自动生成「X」字飞花令";
+      themeTitleInput.value = existingItem?.title || "";
+
+      const descInput = document.createElement("input");
+      descInput.type = "text";
+      descInput.maxLength = 120;
+      descInput.placeholder = "可选：简要描述此飞花令主题氛围";
+      descInput.value = existingItem?.description || "";
+
+      const samplesInput = document.createElement("textarea");
+      samplesInput.className = "cg-textarea";
+      samplesInput.rows = 3;
+      samplesInput.maxLength = 600;
+      samplesInput.placeholder = "可选，每行一句包含关键字的示例诗句或文艺短句（最多 8 句）";
+      samplesInput.value = Array.isArray(existingItem?.sample_lines) ? existingItem.sample_lines.join("\n") : "";
+
+      const enabledToggle = makeCgToggle("启用此飞花令主题", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid";
+      row1.append(makeCgField("主题关键字（必填，1-8字）", kwInput), makeCgField("主题名称（可选）", themeTitleInput));
+      fieldsHost.append(
+        row1,
+        makeCgField("主题简介（可选）", descInput),
+        makeCgField("示例诗句（每行一句且须含关键字，可选）", samplesInput),
+        enabledToggle.label,
+      );
+
+      readFields = () => {
+        const keyword = kwInput.value.trim();
+        if (!keyword) return { ok: false, error: "飞花令关键字不能为空" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            kind: "theme",
+            keyword,
+            title: themeTitleInput.value.trim(),
+            description: descInput.value.trim(),
+            sample_lines: samplesInput.value.trim(),
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "story_relay_opener") {
+      gameId = "story_relay";
+      action = "save_custom_item";
+      iconName = "book-open";
+      eyebrow = "一句故事接龙 · 自定义题材与开篇";
+      title = isEdit ? "编辑故事题材 / 开篇" : "新建故事题材 / 开篇";
+
+      const genreInput = document.createElement("input");
+      genreInput.type = "text";
+      genreInput.maxLength = 24;
+      genreInput.placeholder = "可填内置题材（悬疑探案/甜宠日常等）或任意新题材名";
+      genreInput.value = existingItem?.genre || "";
+
+      const quickGenres = document.createElement("div");
+      quickGenres.className = "cg-chip-row";
+      const builtinGenres = Array.isArray(detail?.builtin_genres) && detail.builtin_genres.length
+        ? detail.builtin_genres.map((g) => g.name)
+        : ["悬疑探案", "甜宠日常", "沙雕离谱", "克苏鲁低语", "星际漫游", "古风奇谈"];
+      builtinGenres.forEach((gName) => {
+        const btn = makeCgButton(gName, "", "chip-action-button", () => {
+          genreInput.value = gName;
+        });
+        quickGenres.appendChild(btn);
+      });
+
+      const titleSeedInput = document.createElement("input");
+      titleSeedInput.type = "text";
+      titleSeedInput.maxLength = 32;
+      titleSeedInput.placeholder = "可选，如：凌晨三点的糖果电车";
+      titleSeedInput.value = existingItem?.title_seed || "";
+
+      const badgeInput = document.createElement("input");
+      badgeInput.type = "text";
+      badgeInput.maxLength = 28;
+      badgeInput.placeholder = "可选徽章，如：🌙 午夜奇谭";
+      badgeInput.value = existingItem?.badge || "";
+
+      const openingInput = document.createElement("textarea");
+      openingInput.className = "cg-textarea";
+      openingInput.rows = 4;
+      openingInput.maxLength = 240;
+      openingInput.placeholder = "写一句充满画面感的故事开头（至少 4 个字符）";
+      openingInput.value = existingItem?.opening || "";
+
+      const descInput = document.createElement("input");
+      descInput.type = "text";
+      descInput.maxLength = 120;
+      descInput.placeholder = "可选：新题材的风格简述";
+      descInput.value = existingItem?.description || "";
+
+      const enabledToggle = makeCgToggle("启用此故事开篇", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid";
+      row1.append(makeCgField("题材名称（必填）", genreInput), makeCgField("故事标题种子（可选）", titleSeedInput));
+      const row2 = document.createElement("div");
+      row2.className = "cg-form-grid";
+      row2.append(makeCgField("题材徽章（可选）", badgeInput), makeCgField("题材简述（可选）", descInput));
+      fieldsHost.append(
+        row1,
+        quickGenres,
+        makeCgField("故事开篇第一句（必填，至少 4 字）", openingInput),
+        row2,
+        enabledToggle.label,
+      );
+
+      readFields = () => {
+        const genre = genreInput.value.trim();
+        const opening = openingInput.value.trim();
+        if (!genre) return { ok: false, error: "题材名称不能为空" };
+        if (opening.length < 4) return { ok: false, error: "开篇句子至少需要 4 个字符" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            genre,
+            title_seed: titleSeedInput.value.trim(),
+            badge: badgeInput.value.trim(),
+            opening,
+            description: descInput.value.trim(),
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "emoji_charades_puzzle") {
+      gameId = "emoji_charades";
+      action = "save_custom_item";
+      iconName = "smile";
+      eyebrow = "Emoji 猜词大作战 · 自定义题库";
+      title = isEdit ? "编辑自定义 Emoji 谜题" : "新建自定义 Emoji 谜题";
+
+      const emojisInput = document.createElement("input");
+      emojisInput.type = "text";
+      emojisInput.maxLength = 64;
+      emojisInput.placeholder = "例如：🦁👑🌅 或 🍵🐱📖";
+      emojisInput.value = existingItem?.emojis || "";
+
+      const answerInput = document.createElement("input");
+      answerInput.type = "text";
+      answerInput.maxLength = 48;
+      answerInput.placeholder = "例如：狮子王";
+      answerInput.value = existingItem?.answer || "";
+
+      const cats = Array.isArray(detail?.categories) && detail.categories.length
+        ? detail.categories
+        : ["电影动漫", "成语俗语", "日常美食", "生活物品", "动物自然", "游戏流行", "自定义"];
+      const catSel = document.createElement("select");
+      cats.forEach((c) => {
+        const val = typeof c === "string" ? c : (c.id || c.label || "自定义");
+        const txt = typeof c === "string" ? c : (c.label || c.id || "自定义");
+        const o = document.createElement("option");
+        o.value = val;
+        o.textContent = txt;
+        catSel.appendChild(o);
+      });
+      catSel.value = existingItem?.category || "自定义";
+
+      const aliasesInput = document.createElement("input");
+      aliasesInput.type = "text";
+      aliasesInput.maxLength = 180;
+      aliasesInput.placeholder = "可选，逗号或 | 分隔同义答案，如：The Lion King, 辛巴";
+      aliasesInput.value = Array.isArray(existingItem?.aliases) ? existingItem.aliases.join(", ") : "";
+
+      const hintInput = document.createElement("input");
+      hintInput.type = "text";
+      hintInput.maxLength = 120;
+      hintInput.placeholder = "可选：不含谜底原字的温和提示线索";
+      hintInput.value = existingItem?.hint || "";
+
+      const enabledToggle = makeCgToggle("启用此 Emoji 谜题", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid";
+      row1.append(makeCgField("Emoji 谜面（必填）", emojisInput), makeCgField("谜底答案（必填）", answerInput));
+      const row2 = document.createElement("div");
+      row2.className = "cg-form-grid";
+      row2.append(makeCgField("题目分类", catSel), makeCgField("可接受别名（逗号/|分隔，可选）", aliasesInput));
+      fieldsHost.append(row1, row2, makeCgField("线索提示（可选，避免包含答案字）", hintInput), enabledToggle.label);
+
+      readFields = () => {
+        const emojis = emojisInput.value.trim();
+        const answer = answerInput.value.trim();
+        if (!emojis) return { ok: false, error: "Emoji 谜面不能为空" };
+        if (!answer) return { ok: false, error: "谜底答案不能为空" };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            emojis,
+            answer,
+            category: catSel.value || "自定义",
+            aliases: aliasesInput.value.trim(),
+            hint: hintInput.value.trim(),
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "daily_quest_quest") {
+      gameId = "daily_quest";
+      action = "save_custom_quest";
+      iconName = "award";
+      eyebrow = "日常心动悬赏 · 自定义任务池";
+      title = isEdit ? "编辑自定义悬赏任务" : "新建自定义悬赏任务";
+
+      const qTitleInput = document.createElement("input");
+      qTitleInput.type = "text";
+      qTitleInput.maxLength = 48;
+      qTitleInput.placeholder = "例如：今日晚霞打卡";
+      qTitleInput.value = existingItem?.title || "";
+
+      const cats = Array.isArray(detail?.categories) && detail.categories.length
+        ? detail.categories
+        : ["暖心陪伴", "轻松整活", "元气打卡", "深度聊天", "默契挑战", "自定义"];
+      const catSel = document.createElement("select");
+      cats.forEach((c) => {
+        const val = typeof c === "string" ? c : (c.id || c.label || "自定义");
+        const txt = typeof c === "string" ? c : (c.label || c.id || "自定义");
+        const o = document.createElement("option");
+        o.value = val;
+        o.textContent = txt;
+        catSel.appendChild(o);
+      });
+      catSel.value = existingItem?.category || "自定义";
+
+      const starsInput = document.createElement("input");
+      starsInput.type = "number";
+      starsInput.min = "1";
+      starsInput.max = "5";
+      starsInput.step = "1";
+      starsInput.value = String(existingItem?.stars ?? 2);
+
+      const descInput = document.createElement("textarea");
+      descInput.className = "cg-textarea";
+      descInput.rows = 3;
+      descInput.maxLength = 220;
+      descInput.placeholder = "描述完成这个悬赏任务需要做什么";
+      descInput.value = existingItem?.description || "";
+
+      const enabledToggle = makeCgToggle("启用此自定义悬赏", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid-3";
+      row1.append(
+        makeCgField("悬赏标题（必填）", qTitleInput),
+        makeCgField("任务分类", catSel),
+        makeCgField("奖励星光（1-5★）", starsInput),
+      );
+      fieldsHost.append(row1, makeCgField("任务说明（必填）", descInput), enabledToggle.label);
+
+      readFields = () => {
+        const qTitle = qTitleInput.value.trim();
+        const description = descInput.value.trim();
+        const stars = Number.parseInt(starsInput.value, 10);
+        if (!qTitle && !description) return { ok: false, error: "悬赏标题或任务说明不能同时为空" };
+        if (!Number.isFinite(stars) || stars < 1 || stars > 5) {
+          return { ok: false, error: "奖励星光必须是 1 到 5 之间的整数" };
+        }
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            item_type: "quest",
+            title: qTitle || description.slice(0, 24),
+            description: description || qTitle,
+            category: catSel.value || "自定义",
+            stars,
+            enabled: Boolean(enabledToggle.input.checked),
+          },
+        };
+      };
+    } else if (kind === "daily_quest_reward") {
+      gameId = "daily_quest";
+      action = "save_custom_reward";
+      iconName = "trophy";
+      eyebrow = "日常心动悬赏 · 自定义星光商店奖励";
+      title = isEdit ? "编辑自定义星光奖励" : "新建自定义星光奖励";
+
+      const rwNameInput = document.createElement("input");
+      rwNameInput.type = "text";
+      rwNameInput.maxLength = 48;
+      rwNameInput.placeholder = "例如：专属睡前故事点播权";
+      rwNameInput.value = existingItem?.name || "";
+
+      const costInput = document.createElement("input");
+      costInput.type = "number";
+      costInput.min = "1";
+      costInput.max = "50";
+      costInput.step = "1";
+      costInput.value = String(existingItem?.cost_stars ?? 5);
+
+      const rwTypeSel = document.createElement("select");
+      [
+        ["privilege", "特权兑换 (privilege)"],
+        ["coupon", "联动发扭蛋券 (coupon)"],
+        ["custom", "自定义奖励 (custom)"],
+      ].forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        rwTypeSel.appendChild(o);
+      });
+      rwTypeSel.value = existingItem?.reward_type || "privilege";
+
+      const raritySel = document.createElement("select");
+      [
+        ["common", "常规券 (common)"],
+        ["rare", "稀有券 (rare)"],
+        ["ssr", "SSR 闪卡券 (ssr)"],
+      ].forEach(([v, t]) => {
+        const o = document.createElement("option");
+        o.value = v;
+        o.textContent = t;
+        raritySel.appendChild(o);
+      });
+      raritySel.value = existingItem?.coupon_hook?.rarity || "rare";
+
+      const rarityField = makeCgField("联动发放扭蛋券稀有度", raritySel);
+      const syncCouponField = () => {
+        rarityField.hidden = rwTypeSel.value !== "coupon";
+      };
+      rwTypeSel.addEventListener("change", syncCouponField);
+      syncCouponField();
+
+      const descInput = document.createElement("textarea");
+      descInput.className = "cg-textarea";
+      descInput.rows = 3;
+      descInput.maxLength = 220;
+      descInput.placeholder = "说明花费星光兑换后可享受什么专属特权或惊喜";
+      descInput.value = existingItem?.description || "";
+
+      const enabledToggle = makeCgToggle("启用此星光奖励", existingItem ? existingItem.enabled !== false : true);
+      const row1 = document.createElement("div");
+      row1.className = "cg-form-grid-3";
+      row1.append(
+        makeCgField("奖励名称（必填）", rwNameInput),
+        makeCgField("所需星光（1-50★）", costInput),
+        makeCgField("奖励类型", rwTypeSel),
+      );
+      fieldsHost.append(row1, rarityField, makeCgField("奖励说明（可选）", descInput), enabledToggle.label);
+
+      readFields = () => {
+        const name = rwNameInput.value.trim();
+        const cost_stars = Number.parseInt(costInput.value, 10);
+        if (!name) return { ok: false, error: "自定义奖励名称不能为空" };
+        if (!Number.isFinite(cost_stars) || cost_stars < 1 || cost_stars > 50) {
+          return { ok: false, error: "所需星光必须是 1 到 50 之间的整数" };
+        }
+        const reward_type = rwTypeSel.value || "privilege";
+        const coupon_hook = reward_type === "coupon"
+          ? {
+            grant_coupon: true,
+            coupon_id: existingItem?.coupon_hook?.coupon_id || "",
+            coupon_name: name,
+            rarity: raritySel.value || "rare",
+          }
+          : { grant_coupon: false };
+        return {
+          ok: true,
+          payload: {
+            ...(existingItem?.id ? { id: existingItem.id } : {}),
+            item_type: "reward",
+            name,
+            description: descInput.value.trim() || "专属星光兑换特权奖励",
+            cost_stars,
+            reward_type,
+            coupon_hook,
             enabled: Boolean(enabledToggle.input.checked),
           },
         };
@@ -7648,6 +9851,8 @@
     setActiveSettingsFilter("all");
   });
 
+  document.getElementById("settingsLuckyBtn")?.addEventListener("click", pickLuckySettingsGame);
+
   roomSearchInput.addEventListener("input", () => {
     searchQuery = roomSearchInput.value;
     clearRoomSearchBtn.hidden = !searchQuery;
@@ -7727,8 +9932,16 @@
         }
       });
 
+      if (dlg !== confirmDialog) {
+        dlg.addEventListener("cancel", (event) => {
+          event.preventDefault();
+          closeDialog();
+        });
+      }
+
       const form = dlg.querySelector("form");
       if (form) {
+        form.noValidate = true;
         form.addEventListener("submit", (event) => {
           event.preventDefault();
           const handler = formSubmitHandlers[form.id];
@@ -7882,7 +10095,9 @@
   initPerfMode();
   initTheme();
   initServicesDock();
+  updateDirectorySummaryCounts();
   icons();
   loadRooms({ force: true });
   loadSettings({ animate: false, target: "none", silent: true });
+  loadChatGames({ animate: false, silent: true });
 })();

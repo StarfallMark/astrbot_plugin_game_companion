@@ -289,8 +289,8 @@ async def _setup_multi_lobby(
 def test_v15_62_game_registry_schema_qq_card_starlight_admin_and_csp_contracts(
     tmp_path: Path,
 ) -> None:
-    # 1. Version bumped to 0.19.3 & core counts hit 62 games / 67 badges
-    assert PLUGIN_VERSION == "0.19.3"
+    # 1. Version bumped to 0.20.0 & core counts hit 94 games / 67 badges
+    assert PLUGIN_VERSION == "0.20.0"
     assert V15_DUEL_GAMES == (
         "planet_merge",
         "word_connections",
@@ -311,11 +311,11 @@ def test_v15_62_game_registry_schema_qq_card_starlight_admin_and_csp_contracts(
     )
     assert V15_ALL_GAMES == (*V15_DUEL_GAMES, *V15_MULTI_GAMES)
     assert V15_GAME_TYPES == V15_ALL_GAMES
-    assert len(SUPPORTED_GAMES) == 62
-    assert len(set(SUPPORTED_GAMES)) == 62
-    assert len(GAME_CATALOG) == 62
+    assert len(SUPPORTED_GAMES) == 94
+    assert len(set(SUPPORTED_GAMES)) == 94
+    assert len(GAME_CATALOG) == 94
     assert {item["game_type"] for item in GAME_CATALOG} == set(SUPPORTED_GAMES)
-    assert len(ALL_GAME_TYPES) == 62
+    assert len(ALL_GAME_TYPES) == 94
     assert set(GAME_LABELS) == set(SUPPORTED_GAMES)
     assert len(BADGE_DEFINITIONS) == 67
     badge_ids = {b.id for b in BADGE_DEFINITIONS}
@@ -344,15 +344,17 @@ def test_v15_62_game_registry_schema_qq_card_starlight_admin_and_csp_contracts(
     assert schema["mini_monopoly"]["items"]["max_rounds"]["default"] == 15
     assert schema["starlight_settlers"]["items"]["target_vp"]["default"] == 8
 
-    # 3. QQ Menu Card PNG: exact 31 + 31 = 62 symmetric layout + valid Pillow PNG bytes
-    left_sections = [s for s in MENU_SECTIONS if s["column"] == 0]
-    right_sections = [s for s in MENU_SECTIONS if s["column"] == 1]
-    assert len(left_sections) == 4 and len(right_sections) == 4
-    left_count = sum(len(s["games"]) for s in left_sections)
-    right_count = sum(len(s["games"]) for s in right_sections)
-    assert left_count == 31 and right_count == 31
+    # 3. QQ Menu Card PNG: exact 31 + 31 + 32 = 94 three-column layout + valid Pillow PNG bytes
+    col0_sections = [s for s in MENU_SECTIONS if s["column"] == 0]
+    col1_sections = [s for s in MENU_SECTIONS if s["column"] == 1]
+    col2_sections = [s for s in MENU_SECTIONS if s["column"] == 2]
+    assert len(col0_sections) == 3 and len(col1_sections) == 3 and len(col2_sections) == 3
+    col0_count = sum(len(s["games"]) for s in col0_sections)
+    col1_count = sum(len(s["games"]) for s in col1_sections)
+    col2_count = sum(len(s["games"]) for s in col2_sections)
+    assert col0_count == 31 and col1_count == 31 and col2_count == 32
     listed = [gk for s in MENU_SECTIONS for gk, _lbl, _desc in s["games"]]
-    assert len(listed) == 62
+    assert len(listed) == 94
     assert set(listed) == set(SUPPORTED_GAMES)
 
     png_bytes = render_game_menu_card(
@@ -369,7 +371,7 @@ def test_v15_62_game_registry_schema_qq_card_starlight_admin_and_csp_contracts(
     assert png_bytes is not None and png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
     with Image.open(io.BytesIO(png_bytes)) as img:
         assert img.format == "PNG"
-        assert img.width == 1160
+        assert img.width == 1560
         assert img.height >= 1200
 
     # 4. WebUI assets, strict CSP, node --check, & 62 Starlight constellations/guides
@@ -438,11 +440,11 @@ def test_v15_62_game_registry_schema_qq_card_starlight_admin_and_csp_contracts(
         assert f"{game_type}: C(" in sky_js, f"Missing Starlight constellation: {game_type}"
         assert f"{game_type}: G(" in sky_js, f"Missing Starlight guide: {game_type}"
 
-    # 5. Admin Console 62-game contracts + strict CSP
+    # 5. Admin Console 94-game contracts + strict CSP
     admin_html = (ROOT / "pages" / "游戏管理台" / "index.html").read_text(encoding="utf-8")
     admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(encoding="utf-8")
-    assert "62/62" in admin_html
-    assert "已开放 62 / 62" in admin_html
+    assert "94/94" in admin_html
+    assert "已开放 94 / 94" in admin_html
     assert "https://" not in admin_html
     assert "<script>" not in admin_html
     assert "innerHTML" not in admin_js

@@ -107,7 +107,7 @@ def test_menu_sections_cover_all_supported_games_without_gaps_or_duplicates() ->
     listed = [g_key for sec in MENU_SECTIONS for g_key, _label, _desc in sec["games"]]
     assert len(listed) == len(set(listed)), "Duplicate game key in MENU_SECTIONS"
     assert set(listed) == set(SUPPORTED_GAMES)
-    assert len(listed) == 62
+    assert len(listed) == 94
 
 
 def test_card_renderer_menu_and_rooms_return_valid_pngs() -> None:
@@ -125,7 +125,7 @@ def test_card_renderer_menu_and_rooms_return_valid_pngs() -> None:
     )
     assert menu_png is not None and menu_png[:8] == b"\x89PNG\r\n\x1a\n"
     with Image.open(io.BytesIO(menu_png)) as img:
-        assert img.width == 1160
+        assert img.width == 1560
         assert img.height >= 800
 
     rooms_png = render_rooms_status_card(
@@ -206,7 +206,7 @@ async def test_qq_game_menu_image_text_and_fallback(monkeypatch) -> None:
     txt_res = await _collect(plugin.game_menu(event, mode="文字"))
     assert len(txt_res) == 1
     assert txt_res[0]["kind"] == "plain"
-    assert "游戏伴侣 · 游戏菜单" in txt_res[0]["text"]
+    assert "星光游戏伴侣 · 百星纪元全景图鉴" in txt_res[0]["text"]
     assert "/game 房间" in txt_res[0]["text"]
 
     # Automatic fallback when image renderer returns None
@@ -214,7 +214,7 @@ async def test_qq_game_menu_image_text_and_fallback(monkeypatch) -> None:
     fb_res = await _collect(plugin.game_menu(event))
     assert len(fb_res) == 1
     assert fb_res[0]["kind"] == "plain"
-    assert "游戏伴侣 · 游戏菜单" in fb_res[0]["text"]
+    assert "星光游戏伴侣 · 百星纪元全景图鉴" in fb_res[0]["text"]
 
 
 @pytest.mark.asyncio

@@ -151,8 +151,8 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
         "tsuro",
         "peggle",
     )
-    assert len(SUPPORTED_GAMES) == 62
-    assert len(GAME_CATALOG) == 62
+    assert len(SUPPORTED_GAMES) == 94
+    assert len(GAME_CATALOG) == 94
     assert len(BADGE_DEFINITIONS) == 67
     assert set(SHOWSTOPPER_V9_GAMES).issubset(set(SUPPORTED_GAMES))
     assert set(SHOWSTOPPER_V9_GAMES).issubset(
@@ -220,8 +220,8 @@ def test_v9_registry_aliases_tool_schema_and_admin_console_contracts(
     admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(
         encoding="utf-8"
     )
-    assert "已开放 62 / 62" in admin_html
-    assert "62/62" in admin_html
+    assert "已开放 94 / 94" in admin_html
+    assert "94/94" in admin_html
     assert "https://" not in admin_html
     assert "<script>" not in admin_html
     for key, label, icon in (
@@ -669,7 +669,7 @@ async def test_v9_all_five_games_resign_rematch_and_admin_settings(
 
     # Admin settings round-trip for Peggle & toggling a v9 game
     snap = plugin._game_settings_snapshot()
-    assert len(snap["games"]) == 62
+    assert len(snap["games"]) == 94
     changes = plugin._validated_game_settings(
         {
             "games": {

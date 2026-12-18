@@ -3,10 +3,12 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import contextlib
 import inspect
 import io
 import json
 import math
+import random
 import re
 import socket
 import sys
@@ -43,8 +45,22 @@ from .bot_guest import (
     sanitize_bot_text,
 )
 from .carcassonne import CarcassonneGame
-from .card_renderer import render_game_menu_card, render_rooms_status_card
+from .card_renderer import (
+    CHAT_GAME_MENU_SECTION,
+    MENU_CATEGORIES,
+    MENU_SECTIONS,
+    render_game_menu_card,
+    render_rooms_status_card,
+    resolve_menu_category,
+)
 from .chain_reaction import ChainReactionGame
+from .chat_games import ChatConversation, ChatGameRegistry
+from .chat_games_v20 import (
+    V20_CHAT_GAME_ALIASES,
+    V20_CHAT_GAME_IDS,
+    V20_CHAT_SPECS_BY_ID,
+    create_v20_chat_games,
+)
 from .chess_game import ChessGame
 from .codenames_duet import CodenamesDuetGame
 from .codenames_duet_ai import (
@@ -55,7 +71,6 @@ from .codenames_duet_ai import (
     parse_clue_response as parse_codenames_clue,
     parse_guess_response as parse_codenames_guess,
 )
-from .chat_games import ChatConversation, ChatGameRegistry
 from .connect4 import RED as CONNECT4_RED
 from .connect4 import Connect4Game
 from .coop_minesweeper import CoopMinesweeperGame
@@ -84,6 +99,17 @@ from .exploding_kittens import ExplodingKittensGame
 from .fate_dice import FateDiceGame
 from .fate_roulette import FateRouletteGame
 from .game_2048 import Game2048
+from .games_v20.base import (
+    V20_ALIAS_MAP,
+    V20_ALL_GAMES,
+    V20_DUEL_GAMES,
+    V20_GAME_SPECS,
+    V20_MULTI_GAMES,
+    V20_SPECS_BY_TYPE,
+    V20DuelProtocol,
+    V20MultiProtocol,
+    search_v20_specs,
+)
 from .go_game import GoGame
 from .gomoku import BLACK as GOMOKU_BLACK
 from .gomoku import Difficulty, GomokuGame
@@ -233,7 +259,7 @@ from .xiangqi import RED as XIANGQI_RED
 from .xiangqi import XiangqiGame
 
 PLUGIN_NAME = "astrbot_plugin_game_companion"
-PLUGIN_VERSION = "0.19.3"
+PLUGIN_VERSION = "0.20.0"
 CHAT_GAME_IDS: tuple[str, ...] = (
     "surprise_box",
     "taboo_trap",
@@ -242,6 +268,7 @@ CHAT_GAME_IDS: tuple[str, ...] = (
     "telepathy_sync",
     "fate_dice",
     "secret_capsule",
+    *V20_CHAT_GAME_IDS,
 )
 CHAT_GAME_ALIASES: dict[str, str] = {
     "surprise_box": "surprise_box",
@@ -314,6 +341,20 @@ CHAT_GAME_ALIASES: dict[str, str] = {
     "暗号惊喜胶囊": "secret_capsule",
     "定时胶囊": "secret_capsule",
     "时光胶囊": "secret_capsule",
+    **dict(V20_CHAT_GAME_ALIASES),
+    "bomb": "number_bomb",
+    "numbomb": "number_bomb",
+    "idiom": "idiom_relay",
+    "成语接龙·飞花令": "idiom_relay",
+    "故事": "story_relay",
+    "一句故事": "story_relay",
+    "猜词": "emoji_charades",
+    "emoji出题": "emoji_charades",
+    "charades": "emoji_charades",
+    "悬赏": "daily_quest",
+    "任务": "daily_quest",
+    "每日悬赏": "daily_quest",
+    "星光兑换": "daily_quest",
 }
 _PASSIVE_CHAT_GAME_PLUGINS: weakref.WeakSet[Any] = weakref.WeakSet()
 
@@ -365,7 +406,194 @@ V13_ALL_GAME_TYPES: frozenset[str] = frozenset(V13_ALL_GAMES)
 V15_DUEL_GAME_TYPES: frozenset[str] = frozenset(V15_DUEL_GAMES)
 V15_MULTI_GAME_TYPES: frozenset[str] = frozenset(V15_MULTI_GAMES)
 V15_ALL_GAME_TYPES: frozenset[str] = frozenset(V15_ALL_GAMES)
-MULTIPLAYER_LOBBY_GAME_TYPES: frozenset[str] = frozenset(MULTIPLAYER_LOBBY_GAMES)
+V20_DUEL_GAME_TYPES: frozenset[str] = frozenset(V20_DUEL_GAMES)
+V20_MULTI_GAME_TYPES: frozenset[str] = frozenset(V20_MULTI_GAMES)
+V20_ALL_GAME_TYPES: frozenset[str] = frozenset(V20_ALL_GAMES)
+ALL_WEBUI_GAMES: tuple[str, ...] = tuple(dict.fromkeys((*SUPPORTED_GAMES, *V20_ALL_GAMES)))
+MULTIPLAYER_LOBBY_GAME_TYPES: frozenset[str] = frozenset(
+    (*MULTIPLAYER_LOBBY_GAMES, *V20_MULTI_GAMES)
+)
+
+_RESERVED_GAME_SUBCOMMANDS: frozenset[str] = frozenset(
+    {
+        "游戏菜单",
+        "菜单",
+        "menu",
+        "图鉴",
+        "房间",
+        "运行房间",
+        "当前房间",
+        "rooms",
+        "房间列表",
+        "状态",
+        "战绩",
+        "我的战绩",
+        "成就",
+        "stats",
+        "撤销网页绑定",
+        "撤销浏览器绑定",
+        "撤销受信任浏览器",
+        "切换",
+        "换",
+        "switch",
+        "邀请bot",
+        "联机码",
+        "复盘",
+        "回顾",
+        "战局",
+        "recap",
+        "加入联机",
+        "联机加入",
+        "退出联机",
+        "离开联机",
+        "搜",
+        "找",
+        "搜索",
+        "查找",
+        "search",
+        "find",
+        "随机",
+        "手气不错",
+        "随机开",
+        "随一个",
+        "盲抽",
+        "random",
+        "lucky",
+        "盲盒",
+        "惊喜盲盒",
+        "拆盲盒",
+        "开盲盒",
+        "box",
+        "给bot发盲盒",
+        "送盲盒",
+        "发盲盒",
+        "塞盲盒",
+        "装盲盒",
+        "封盲盒",
+        "禁词",
+        "禁词地雷",
+        "taboo",
+        "埋雷",
+        "给bot埋雷",
+        "扭蛋",
+        "抽券",
+        "gacha",
+        "券包",
+        "我的券包",
+        "pouch",
+        "用券",
+        "兑现",
+        "redeem",
+        "运势",
+        "抽签",
+        "奇遇签",
+        "今日运势",
+        "fortune",
+        "合签",
+        "双人合签",
+        "duo",
+        "默契",
+        "盲答",
+        "心灵感应盲答",
+        "telepathy",
+        "命运骰",
+        "骰子",
+        "抛硬币",
+        "roll",
+        "剧情卡",
+        "突发剧情",
+        "事件卡",
+        "story",
+        "胶囊",
+        "暗号胶囊",
+        "惊喜胶囊",
+        "capsule",
+        "炸弹",
+        "数字炸弹",
+        "猜数字炸弹",
+        "number_bomb",
+        "bomb",
+        "二选一",
+        "灵魂二选一",
+        "灵魂拷问",
+        "wyr",
+        "would_you_rather",
+        "接龙",
+        "成语接龙",
+        "飞花令",
+        "诗词接龙",
+        "idiom",
+        "idiom_relay",
+        "故事",
+        "故事接龙",
+        "一句故事",
+        "一句故事接龙",
+        "story_relay",
+        "emoji",
+        "猜词",
+        "emoji猜词",
+        "emoji出题",
+        "表情猜词",
+        "emoji_charades",
+        "悬赏",
+        "任务",
+        "日常悬赏",
+        "每日悬赏",
+        "心动悬赏",
+        "星光兑换",
+        "daily_quest",
+        "quest",
+    }
+)
+
+_WEBUI_LAUNCH_COMMAND_ALIASES: set[str] = {
+    "开",
+    "开房",
+    "启动",
+    "play",
+    "start",
+    *{
+        tok
+        for spec in V20_GAME_SPECS
+        for alias in (spec.game_type, spec.title_zh, *spec.aliases[:5])
+        if alias
+        for tok in (alias.strip(), re.sub(r"\s+", "", alias))
+        if tok
+        and " " not in tok
+        and tok.lower() not in _RESERVED_GAME_SUBCOMMANDS
+    },
+    *{
+        tok
+        for sec in MENU_SECTIONS
+        for _gk, label, _desc in sec["games"]
+        if label
+        for tok in (label.strip(), re.sub(r"\s+", "", label))
+        if tok
+        and " " not in tok
+        and tok.lower() not in _RESERVED_GAME_SUBCOMMANDS
+    },
+    "五子棋",
+    "象棋",
+    "围棋",
+    "狼人杀",
+    "斗地主",
+    "麻将",
+    "德州扑克",
+    "海龟汤",
+    "你画我猜",
+    "2048",
+    "俄罗斯方块",
+    "汉兜",
+    "数织",
+    "泡泡龙",
+    "贪吃蛇",
+    "祖玛",
+    "三消",
+    "翻翻棋",
+    "跳棋",
+    "牛头王",
+    "只言片语",
+} - {name for name in _RESERVED_GAME_SUBCOMMANDS}
 
 GAME_CATALOG: tuple[dict[str, Any], ...] = (
     {
@@ -1254,6 +1482,17 @@ GAME_CATALOG: tuple[dict[str, Any], ...] = (
             },
         ),
     },
+    *(
+        {
+            "game_type": spec.game_type,
+            "label": spec.title_zh,
+            "description": f"{spec.subtitle_zh}。{spec.tagline_zh}",
+            "category": spec.category,
+            "tags": spec.tags,
+            "fields": (),
+        }
+        for spec in V20_GAME_SPECS
+    ),
 )
 
 
@@ -1490,7 +1729,7 @@ class GameCompanionPlugin(Star):
         )
         self.enabled_games: dict[GameType, bool] = {
             game_type: self._cfg_bool(f"{game_type}.enabled", True)
-            for game_type in SUPPORTED_GAMES
+            for game_type in ALL_WEBUI_GAMES
         }
         raw_default_pid = self._cfg_str("models.default_provider_id", "")
         self.default_game_provider_id = (
@@ -1498,7 +1737,7 @@ class GameCompanionPlugin(Star):
         )
         self.game_provider_ids: dict[GameType, str] = {
             game_type: self._cfg_str(f"{game_type}.provider_id", "")
-            for game_type in SUPPORTED_GAMES
+            for game_type in ALL_WEBUI_GAMES
         }
         self.gomoku_allow_playful_drag = self._cfg_bool(
             "gomoku.allow_playful_drag", False
@@ -1782,6 +2021,10 @@ class GameCompanionPlugin(Star):
             self.secret_capsule,
         ):
             self.chat_games.register(chat_game)
+        for v20_chat_game in create_v20_chat_games(self.data_dir, strict=True):
+            setattr(self, v20_chat_game.descriptor.game_id, v20_chat_game)
+            self.chat_games.register(v20_chat_game)
+        self.chat_game_registry = self.chat_games
         self._apply_chat_games_settings_runtime()
         _PASSIVE_CHAT_GAME_PLUGINS.add(self)
         self._companion_invite_api: Any | None = None
@@ -2121,7 +2364,7 @@ class GameCompanionPlugin(Star):
     async def create_room_tool(self, event: AstrMessageEvent, **kwargs: Any) -> str:
         """仅想玩/切换游戏时调；全部由用户进入 WebUI 后完成。
         Args:
-         game_type(string):gomoku/xiangqi/tictactoe/othello/connect4/liars_dice/battleship/mastermind/twenty_questions/fate_roulette/ludo/liars_bar/old_maid/custom_board/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/turtle_soup/pig_dice/draw_guess/blackjack/werewolf/avalon/undercover/uno/draw_relay/texas_holdem/chess/go/hive/game_2048/doudizhu/mahjong/splendor/love_letter/da_vinci_code/exploding_kittens/wavelength/micro_mystery/planet_merge/word_connections/starlight_echo/starlight_rhythm/spire_climb/starlight_auction/mini_monopoly/starlight_settlers/auto_battler/starlight_chase/blokus/carcassonne/starlight_court/mini_trpg
+         game_type(string):94款中文名或ID:twenty_questions/liars_dice/fate_roulette/truth_or_dare/hanabi/bomb_defusal/boss_raid/coop_minesweeper/codenames_duet/the_mind/laser_chess/azul/chain_reaction/tsuro/peggle/werewolf/avalon/undercover/uno/draw_relay/texas_holdem/chess/go/hive/game_2048/doudizhu/mahjong/splendor/love_letter/da_vinci_code/exploding_kittens/wavelength/micro_mystery/planet_merge/word_connections/starlight_echo/starlight_rhythm/spire_climb/starlight_auction/mini_monopoly/starlight_settlers/auto_battler/starlight_chase/blokus/carcassonne/starlight_court/mini_trpg/斗兽棋/翻翻棋/军棋/跳棋/步步为营/播棋/点格棋/拉密/斋浦尔/失落的城市/花见小路/快艇骰子/双城对决/跑得快/红心大战/憋七/牛头王/政变/骷髅玫瑰/星窟探险/俄罗斯方块/曲棍球/泡泡龙/三消/贪吃蛇/祖玛/记忆翻牌/汉兜/数织/镜像密室/伪装画家/星穹画语等
          difficulty(string):easy/normal/hard
          turtle_soup_mode(string):bot_host/player_host
          admin_room(boolean):管理房true
@@ -2827,6 +3070,325 @@ class GameCompanionPlugin(Star):
                     params.setdefault("box_index", int_val)
                 elif act == "prepare":
                     params.setdefault("count", int_val)
+
+        elif game_id == "number_bomb":
+            act = {
+                "": "status",
+                "开局": "start",
+                "开始": "start",
+                "新开": "start",
+                "猜": "guess",
+                "报数": "guess",
+                "play": "guess",
+                "状态": "status",
+                "取消": "cancel",
+                "结束": "cancel",
+                "卡片": "cards",
+                "惩罚": "cards",
+                "战绩": "history",
+                "记录": "history",
+            }.get(act_raw, act_raw)
+            if act == "start":
+                if tgt:
+                    if tgt_low in {"solo", "单人"}:
+                        params.setdefault("mode", "solo")
+                    elif tgt_low in {"versus", "对战", "双人", "group", "群聊"}:
+                        params.setdefault("mode", "versus")
+                    elif tgt_low in {"bot", "user"}:
+                        params.setdefault("first_turn", tgt_low)
+                    else:
+                        params.setdefault("range_expr", tgt)
+                if txt:
+                    if re.fullmatch(r"\d+\s*[-~～到]\s*\d+|\d+", txt):
+                        params.setdefault("range_expr", txt)
+                    else:
+                        params.setdefault("custom_penalty", txt)
+                if raw_extra:
+                    params.setdefault("custom_penalty", raw_extra)
+                if int_val > 0:
+                    params.setdefault("count", int_val)
+            elif act == "guess":
+                if tgt:
+                    if tgt_low in {"bot", "user"}:
+                        params.setdefault("actor_role", tgt_low)
+                    elif re.fullmatch(r"-?\d+", tgt):
+                        params.setdefault("number", int(tgt))
+                if txt and "number" not in params:
+                    params.setdefault("text", txt)
+                if int_val > 0 and "number" not in params:
+                    params.setdefault("count", int_val)
+
+        elif game_id == "would_you_rather":
+            act = {
+                "": "status",
+                "开局": "start",
+                "抽题": "start",
+                "出题": "start",
+                "开始": "start",
+                "开题并锁答": "start_and_lock",
+                "出题并锁答": "start_and_lock",
+                "start_and_commit": "start_and_lock",
+                "锁答": "lock",
+                "作答": "lock",
+                "盲答": "lock",
+                "commit": "lock",
+                "answer": "lock",
+                "reveal_with_user": "lock_user",
+                "状态": "status",
+                "取消": "cancel",
+                "结束": "cancel",
+                "分类": "categories",
+                "题库": "categories",
+                "战绩": "stats",
+                "统计": "stats",
+            }.get(act_raw, act_raw)
+            if tgt:
+                if tgt_low in {"bot", "user"}:
+                    params.setdefault("side", tgt_low)
+                elif act == "start":
+                    params.setdefault("category", tgt)
+                elif act in {"lock", "lock_bot", "lock_user", "start_and_lock"}:
+                    if tgt_low in {"a", "b"}:
+                        params.setdefault("choice", tgt.upper())
+                    else:
+                        params.setdefault("category" if act == "start_and_lock" else "choice", tgt)
+            if txt:
+                if act == "start":
+                    params.setdefault("ad_hoc_text", txt)
+                else:
+                    params.setdefault("choice", txt)
+            if raw_extra:
+                params.setdefault("reason", raw_extra)
+
+        elif game_id == "idiom_relay":
+            act = {
+                "": "status",
+                "开局": "start",
+                "开始": "start",
+                "新开": "start",
+                "飞花令": "start",
+                "接": "submit",
+                "接龙": "submit",
+                "提交": "submit",
+                "回答": "submit",
+                "answer": "submit",
+                "play": "submit",
+                "跳过": "stall",
+                "卡壳": "stall",
+                "过": "stall",
+                "pass": "stall",
+                "认输": "surrender",
+                "投降": "surrender",
+                "谐音": "toggle_homophone",
+                "提示": "suggest",
+                "建议": "suggest",
+                "主题": "themes",
+                "取消": "cancel",
+                "结束": "cancel",
+                "状态": "status",
+            }.get(act_raw, act_raw)
+            if act_raw == "飞花令":
+                params.setdefault("mode", "feihualing")
+            if act == "start":
+                if tgt:
+                    if tgt_low in {"feihualing", "飞花令", "诗词", "诗词飞花令", "poem"}:
+                        params.setdefault("mode", "feihualing")
+                    elif tgt_low in {"idiom", "成语", "成语接龙"}:
+                        params.setdefault("mode", "idiom")
+                    elif params.get("mode") == "feihualing":
+                        params.setdefault("theme", tgt)
+                    else:
+                        params.setdefault("starter", tgt)
+                if txt:
+                    if params.get("mode") == "feihualing":
+                        params.setdefault("theme", txt)
+                    else:
+                        params.setdefault("starter", txt)
+                if int_val > 0:
+                    params.setdefault("max_hp", int_val)
+            elif act == "submit":
+                if tgt:
+                    if tgt_low in {"bot", "user"}:
+                        params.setdefault("actor", tgt_low)
+                    elif not txt:
+                        params.setdefault("text", tgt)
+                if txt:
+                    params.setdefault("text", txt)
+            elif act in {"stall", "surrender"}:
+                if tgt_low in {"bot", "user"}:
+                    params.setdefault("actor", tgt_low)
+            elif act == "suggest" and int_val > 0:
+                params.setdefault("limit", int_val)
+            elif act == "toggle_homophone" and txt:
+                params.setdefault("enabled", txt)
+
+        elif game_id == "story_relay":
+            act = {
+                "": "status",
+                "开局": "start",
+                "开始": "start",
+                "新开": "start",
+                "续写": "add",
+                "接": "add",
+                "接龙": "add",
+                "提交": "add",
+                "完结": "finish",
+                "结局": "finish",
+                "收尾": "finish",
+                "取消": "cancel",
+                "放弃": "cancel",
+                "状态": "status",
+                "题材": "genres",
+                "分类": "genres",
+                "归档": "history",
+                "书架": "history",
+                "列表": "history",
+                "回顾": "replay",
+                "查看": "replay",
+            }.get(act_raw, act_raw)
+            if act == "start":
+                if tgt:
+                    params.setdefault("genre", tgt)
+                if txt:
+                    params.setdefault("custom_opening", txt)
+                if raw_extra:
+                    params.setdefault("title", raw_extra)
+                if int_val >= 4:
+                    params.setdefault("target_length", int_val)
+            elif act == "add":
+                if tgt:
+                    if tgt_low in {"bot", "user"}:
+                        params.setdefault("speaker", tgt_low)
+                    elif not txt:
+                        params.setdefault("text", tgt)
+                if txt:
+                    params.setdefault("text", txt)
+            elif act == "finish" and (txt or tgt):
+                params.setdefault("title", txt or tgt)
+            elif act == "history" and int_val > 0:
+                params.setdefault("limit", int_val)
+            elif act == "replay":
+                if int_val > 0:
+                    params.setdefault("index", int_val)
+                elif txt or tgt:
+                    params.setdefault("story_id", txt or tgt)
+
+        elif game_id == "emoji_charades":
+            act = {
+                "": "status",
+                "开局": "start",
+                "开始": "start",
+                "抽题": "start",
+                "出题": "user_host",
+                "反考": "user_host",
+                "猜": "guess",
+                "猜词": "guess",
+                "回答": "guess",
+                "提示": "hint",
+                "放弃": "give_up",
+                "揭晓": "give_up",
+                "认输": "give_up",
+                "状态": "status",
+                "战绩": "stats",
+                "排行": "stats",
+                "分类": "categories",
+                "题库": "categories",
+            }.get(act_raw, act_raw)
+            if act == "start":
+                if tgt or txt:
+                    params.setdefault("category", tgt or txt)
+                if int_val > 0:
+                    params.setdefault("max_tries", int_val)
+            elif act == "user_host":
+                if tgt:
+                    params.setdefault("emojis", tgt)
+                if txt:
+                    params.setdefault("answer", txt)
+                if raw_extra:
+                    params.setdefault("hint", raw_extra)
+                if int_val > 0:
+                    params.setdefault("max_tries", int_val)
+            elif act == "guess":
+                if tgt:
+                    if tgt_low in {"bot", "user"}:
+                        params.setdefault("actor", tgt_low)
+                    elif not txt:
+                        params.setdefault("guess", tgt)
+                if txt:
+                    params.setdefault("guess", txt)
+
+        elif game_id == "daily_quest":
+            act = {
+                "": "status",
+                "今日": "draw",
+                "抽取": "draw",
+                "抽任务": "draw",
+                "发布": "assign",
+                "派发": "assign",
+                "悬赏": "assign",
+                "完成": "complete",
+                "打卡": "complete",
+                "盖章": "complete",
+                "婉拒": "decline",
+                "拒绝": "decline",
+                "取消": "decline",
+                "商店": "rewards",
+                "奖励": "rewards",
+                "兑换": "redeem",
+                "换礼": "redeem",
+                "状态": "status",
+                "集章卡": "status",
+                "任务池": "pool",
+            }.get(act_raw, act_raw)
+            if act == "draw":
+                if tgt:
+                    if tgt_low in {"user", "bot", "both"}:
+                        params.setdefault("assignee", tgt_low)
+                    else:
+                        params.setdefault("category", tgt)
+                if txt and "category" not in params:
+                    params.setdefault("category", txt)
+            elif act == "assign":
+                if tgt:
+                    if tgt_low in {"user", "bot", "both"}:
+                        params.setdefault("assignee", tgt_low)
+                    else:
+                        params.setdefault("category", tgt)
+                if txt:
+                    params.setdefault("title", txt)
+                if raw_extra:
+                    params.setdefault("description", raw_extra)
+                if int_val > 0:
+                    params.setdefault("stars", int_val)
+            elif act == "complete":
+                if tgt:
+                    if tgt_low in {"user", "bot"}:
+                        params.setdefault("completed_by", tgt_low)
+                    elif not txt:
+                        params.setdefault("query", tgt)
+                if txt:
+                    params.setdefault("query", txt)
+                if raw_extra:
+                    params.setdefault("note", raw_extra)
+            elif act == "decline":
+                if tgt and not txt:
+                    params.setdefault("query", tgt)
+                if txt:
+                    params.setdefault("query", txt)
+                if raw_extra:
+                    params.setdefault("reason", raw_extra)
+            elif act == "redeem":
+                if tgt:
+                    if tgt_low in {"user", "bot"}:
+                        params.setdefault("holder", tgt_low)
+                    elif not txt:
+                        params.setdefault("query", tgt)
+                if txt:
+                    params.setdefault("query", txt)
+                if raw_extra:
+                    params.setdefault("note", raw_extra)
+            elif act == "pool" and (tgt or txt):
+                params.setdefault("category", tgt or txt)
         else:
             act = act_raw or "status"
 
@@ -2846,14 +3408,14 @@ class GameCompanionPlugin(Star):
         extra: str = "",
         count: int = 0,
     ) -> str:
-        """纯聊天日常互动玩法合集（不建房间、不入棋牌复盘）：禁词地雷(taboo_trap)/心动扭蛋券包(coupon_pouch)/每日奇遇签(daily_fortune)/心灵感应盲答(telepathy_sync)/命运骰与剧情卡(fate_dice)/暗号惊喜胶囊(secret_capsule)/双向盲盒(surprise_box)。仅当用户明确提出对应玩法时调用，普通闲聊勿调。
+        """纯聊天日常互动玩法合集（共13款，不建房间、不入棋牌复盘）：禁词地雷(taboo_trap)/心动扭蛋券包(coupon_pouch)/每日奇遇签(daily_fortune)/心灵感应盲答(telepathy_sync)/命运骰与剧情卡(fate_dice)/暗号惊喜胶囊(secret_capsule)/双向盲盒(surprise_box)/数字炸弹(number_bomb)/灵魂二选一(would_you_rather)/成语接龙飞花令(idiom_relay)/一句故事接龙(story_relay)/Emoji猜词(emoji_charades)/日常心动悬赏(daily_quest)。仅当用户明确提出对应玩法时调用，普通闲聊勿调。
         Args:
-         game(string):玩法ID或中文名(taboo_trap/禁词,coupon_pouch/扭蛋/券包,daily_fortune/运势/签到,telepathy_sync/默契/盲答,fate_dice/命运骰/剧情卡,secret_capsule/胶囊/暗号,surprise_box/盲盒)
-         action(string):操作名(start/start_and_commit/commit/reveal_with_user/draw/reroll/duo/complete_quest/pouch/redeem/catalog/roll/event/roll_event/genres/history/seal/check/list/status/cancel/delete等)
-         target(string):可选对象/模式/分类/类型/骰子表达式(如user/bot/mutual/1d20/coin/fate/sweet)
-         text(string):可选文本(答案/券名/胶囊内容/自定义题目/投骰原因/禁词/主题)
-         extra(string):可选JSON对象或key=val/逗号关键词(如keywords/title/options/penalty/reason/today/trigger_on)
-         count(number):可选数值(抽卡次数/延迟分钟/盲盒序号或数量/历史条数)
+         game(string):玩法ID或中文名(taboo_trap/禁词,coupon_pouch/扭蛋,daily_fortune/运势,telepathy_sync/默契,fate_dice/命运骰,secret_capsule/胶囊,surprise_box/盲盒,number_bomb/炸弹,would_you_rather/二选一,idiom_relay/接龙/飞花令,story_relay/故事接龙,emoji_charades/emoji/猜词,daily_quest/悬赏/任务)
+         action(string):操作名(start/start_and_commit/start_and_lock/commit/lock/guess/submit/add/finish/draw/assign/complete/decline/rewards/redeem/hint/give_up/stall/surrender/reroll/duo/pouch/roll/event/seal/check/list/status/cancel/history/replay等)
+         target(string):可选对象/模式/分类/类型/表达式(如user/bot/mutual/feihualing/1d20/coin/sweet/1-100/emojis)
+         text(string):可选文本(答案/猜词/成语/故事句/悬赏标题/券名/胶囊内容/禁词/主题)
+         extra(string):可选JSON对象或key=val/逗号关键词(如keywords/title/options/penalty/reason/description/today)
+         count(number):可选数值(抽卡次数/猜数字/上限/句数/星数/延迟分钟/历史条数)
         """
         registry = getattr(self, "chat_games", None)
         if registry is None:
@@ -2861,7 +3423,7 @@ class GameCompanionPlugin(Star):
         game_id = self._resolve_chat_game_id(game)
         if not game_id:
             return self._json_error(
-                f"未识别的对话互动玩法：{game}（支持 taboo_trap/coupon_pouch/daily_fortune/telepathy_sync/fate_dice/secret_capsule/surprise_box）"
+                f"未识别的对话互动玩法：{game}（支持 {'/'.join(CHAT_GAME_IDS)}）"
             )
         game_obj = registry.get(game_id)
         if game_obj is None:
@@ -2884,6 +3446,18 @@ class GameCompanionPlugin(Star):
             self._event_set_extra(event, "_cg_surprise_box_acted", True)
         elif game_id == "telepathy_sync":
             self._event_set_extra(event, "_cg_telepathy_acted", True)
+        elif game_id in V20_CHAT_GAME_IDS:
+            self._event_set_extra(event, f"_cg_{game_id}_acted", True)
+            if (
+                game_id == "daily_quest"
+                and resolved_action in {"redeem", "兑换"}
+                and isinstance(data, dict)
+            ):
+                granted = self._grant_daily_quest_coupon(
+                    conv, data.get("coupon_grant_payload")
+                )
+                if granted is not None:
+                    data = {**data, "coupon_granted": granted}
         elif game_id == "taboo_trap" and resolved_action == "start":
             # Prevent Bot's opening announcement on Turn 0 from immediately self-detonating,
             # and deliver a post-history user-only banner showing Bot's taboo word (invisible to Bot).
@@ -2938,23 +3512,82 @@ class GameCompanionPlugin(Star):
         raw_tail = self._extract_command_tail(event, ("今日运势", "运势"))
         yield event.plain_result(self._handle_daily_fortune_command(event, raw_tail))
 
+    @filter.command("炸弹", alias={"数字炸弹"})
+    async def number_bomb_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天数字炸弹快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(event, ("数字炸弹", "炸弹"))
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "number_bomb", raw_tail)
+        )
+
+    @filter.command("二选一", alias={"灵魂二选一"})
+    async def would_you_rather_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天灵魂二选一快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(event, ("灵魂二选一", "二选一"))
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "would_you_rather", raw_tail)
+        )
+
+    @filter.command("飞花令", alias={"成语接龙", "接龙"})
+    async def idiom_relay_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天成语接龙/飞花令快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(event, ("成语接龙", "飞花令", "接龙"))
+        raw_msg = str(getattr(event, "message_str", "") or "").lstrip("/／!！").strip()
+        if raw_msg.startswith("飞花令") and not raw_tail.startswith(
+            ("飞花令", "状态", "取消", "结束", "认输", "跳过", "谐音", "提示", "主题", "帮助")
+        ):
+            raw_tail = f"飞花令 {raw_tail}".strip()
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "idiom_relay", raw_tail)
+        )
+
+    @filter.command("故事接龙", alias={"一句故事", "一句故事接龙"})
+    async def story_relay_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天一句故事接龙快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("一句故事接龙", "故事接龙", "一句故事")
+        )
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "story_relay", raw_tail)
+        )
+
+    @filter.command("猜词", alias={"emoji猜词", "表情猜词"})
+    async def emoji_charades_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天 Emoji 猜词大作战快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(event, ("emoji猜词", "表情猜词", "猜词"))
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "emoji_charades", raw_tail)
+        )
+
+    @filter.command("任务", alias={"悬赏", "每日悬赏", "日常悬赏"})
+    async def daily_quest_shortcut_command(self, event: AstrMessageEvent):
+        """纯聊天日常心动悬赏快捷指令（不跳转游戏房间）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("每日悬赏", "日常悬赏", "悬赏", "任务")
+        )
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "daily_quest", raw_tail)
+        )
+
     @filter.command("游戏伴侣")
     async def game_companion_status(self, event: AstrMessageEvent):
         """Return a small fallback status without taking over ordinary chat."""
         rooms = self._event_rooms(event)
         if not rooms:
-            available = "、".join(
-                self._game_label(game_type)
-                for game_type in SUPPORTED_GAMES
-                if self.manager.game_enabled(game_type)
+            enabled_room = [
+                gt for gt in ALL_WEBUI_GAMES if self.manager.game_enabled(gt)
+            ]
+            chat_reg = getattr(self, "chat_games", None)
+            cg_on, cg_tot = (
+                chat_reg.enabled_count() if chat_reg is not None else (0, 0)
             )
+            if not enabled_room and cg_on == 0:
+                yield event.plain_result("当前会话没有活动游戏房间，管理员暂未开放任何游戏。")
+                return
             yield event.plain_result(
-                "当前会话没有活动游戏房间。"
-                + (
-                    f"直接告诉我想玩{available}即可。"
-                    if available
-                    else "管理员暂未开放任何游戏。"
-                )
+                f"当前会话没有活动游戏房间（已开放 {len(enabled_room)}/{len(ALL_WEBUI_GAMES)} 款房间游戏"
+                f" · {cg_on}/{cg_tot} 款纯对话互动）。\n"
+                "直接告诉我想玩什么，或发送 `/game 菜单`、`/game 搜 <关键词>`、`/game 随机` 探索全部 107 款游戏！"
             )
             return
         labels = [
@@ -2968,22 +3601,368 @@ class GameCompanionPlugin(Star):
         """游戏伴侣的显式 QQ 指令。"""
         pass
 
-    @game_commands.command("游戏菜单", alias={"菜单", "menu"})
+    def _directory_entries_107(self) -> list[dict[str, Any]]:
+        """Build the unified 107-game discovery catalog (94 WebUI + 13 Chat-Native)."""
+        alias_by_game: dict[str, set[str]] = {}
+        for g_type, names in self._ROOM_CHAT_GAME_ALIASES:
+            bucket = alias_by_game.setdefault(str(g_type), set())
+            bucket.add(str(g_type))
+            for nm in names:
+                if nm:
+                    bucket.add(str(nm))
+        for spec in V20_GAME_SPECS:
+            bucket = alias_by_game.setdefault(spec.game_type, set())
+            bucket.update((spec.game_type, spec.title_zh, *spec.aliases))
+
+        # Section-based tags for legacy 62 games so tag filtering works across ALL 107 games
+        sec_default_tags: dict[str, tuple[str, ...]] = {
+            "board": ("棋类", "双人", "1v1", "策略", "经典"),
+            "card_mahjong": ("牌局", "扑克", "卡牌", "多人", "经典"),
+            "bluff": ("推理", "博弈", "双人", "1v1", "骰子", "心理博弈"),
+            "tabletop": ("桌游", "策略", "经济", "版图"),
+            "coop": ("协作", "合作", "双人", "共斗"),
+            "puzzle": ("推理", "解谜", "文字", "双人", "烧脑"),
+            "arcade": ("街机", "双人", "1v1", "休闲", "实时"),
+            "party": ("派对", "聚会", "多人", "社交", "欢乐"),
+            "mystery": ("推理", "侦探", "多人", "悬疑"),
+        }
+        multi_games = set(MULTIPLAYER_LOBBY_GAME_TYPES)
+        solo_legacy = {
+            "game_2048",
+            "planet_merge",
+            "word_connections",
+            "starlight_rhythm",
+            "spire_climb",
+            "mastermind",
+            "mini_trpg",
+        }
+
+        entries: list[dict[str, Any]] = []
+        cat_title_by_key = {str(c["key"]): str(c["title"]) for c in MENU_CATEGORIES}
+
+        for sec in MENU_SECTIONS:
+            sec_id = str(sec["id"])
+            cat_key = str(sec.get("category") or "桌游")
+            base_tags = set(sec_default_tags.get(sec_id, (cat_key,)))
+            for g_key, g_label, g_desc in sec["games"]:
+                v20_spec = V20_SPECS_BY_TYPE.get(g_key)
+                tags = set(base_tags)
+                tags.add(cat_key)
+                tags.add("房间")
+                if v20_spec is not None:
+                    tags.update(v20_spec.tags)
+                    tags.add("新游")
+                    tags.add("v20")
+                    if v20_spec.supports_solo:
+                        tags.add("单人")
+                    if v20_spec.supports_coop:
+                        tags.update(("协作", "合作"))
+                    if v20_spec.kind == "multi":
+                        tags.add("多人")
+                    else:
+                        tags.update(("双人", "1v1"))
+                    full_title = v20_spec.title_zh
+                    subtitle = v20_spec.subtitle_zh
+                else:
+                    if g_key in multi_games:
+                        tags.add("多人")
+                    else:
+                        tags.update(("双人", "1v1"))
+                    if g_key in solo_legacy:
+                        tags.add("单人")
+                    full_title = self._game_label(g_key)  # type: ignore[arg-type]
+                    subtitle = g_desc
+
+                aliases = set(alias_by_game.get(g_key, ()))
+                aliases.update((g_key, g_label, full_title))
+                entries.append(
+                    {
+                        "id": g_key,
+                        "kind": "room",
+                        "title": full_title,
+                        "short_title": g_label,
+                        "subtitle": subtitle,
+                        "card_desc": g_desc,
+                        "category": cat_key,
+                        "category_title": cat_title_by_key.get(cat_key, str(sec["title"])),
+                        "section_title": str(sec["title"]),
+                        "aliases": tuple(sorted(aliases)),
+                        "tags": tuple(sorted(tags)),
+                        "launch_cmd": f"/game {full_title}",
+                        "enabled": bool(self.manager.game_enabled(g_key)),
+                    }
+                )
+
+        chat_registry = getattr(self, "chat_games", None)
+        chat_cmd_map: dict[str, str] = {
+            "surprise_box": "/盲盒",
+            "taboo_trap": "/game 禁词 开局",
+            "coupon_pouch": "/game 扭蛋",
+            "daily_fortune": "/运势",
+            "telepathy_sync": "/game 默契",
+            "fate_dice": "/game 命运骰",
+            "secret_capsule": "/game 胶囊",
+            "number_bomb": "/炸弹",
+            "would_you_rather": "/二选一",
+            "idiom_relay": "/飞花令",
+            "story_relay": "/故事接龙",
+            "emoji_charades": "/猜词",
+            "daily_quest": "/悬赏",
+        }
+        chat_aliases_by_id: dict[str, set[str]] = {}
+        for alias, cid in CHAT_GAME_ALIASES.items():
+            chat_aliases_by_id.setdefault(cid, set()).add(alias)
+
+        for g_key, g_label, g_desc in CHAT_GAME_MENU_SECTION["games"]:
+            cg_obj = chat_registry.get(g_key) if chat_registry is not None else None
+            v20_chat_spec = V20_CHAT_SPECS_BY_ID.get(g_key)
+            tags = {"日常", "纯对话", "对话游戏", "聊天", "互动", "零房间"}
+            if v20_chat_spec is not None:
+                tags.update(v20_chat_spec.tags)
+                tags.update(("新游", "v20"))
+            aliases = set(chat_aliases_by_id.get(g_key, ()))
+            aliases.update((g_key, g_label))
+            if cg_obj is not None:
+                aliases.add(cg_obj.descriptor.name)
+                subtitle = cg_obj.descriptor.tagline or g_desc
+                title = cg_obj.descriptor.name or g_label
+                is_enabled = bool(cg_obj.enabled)
+            else:
+                subtitle = g_desc
+                title = g_label
+                is_enabled = True
+            entries.append(
+                {
+                    "id": g_key,
+                    "kind": "chat",
+                    "title": title,
+                    "short_title": g_label,
+                    "subtitle": subtitle,
+                    "card_desc": g_desc,
+                    "category": "日常",
+                    "category_title": "纯对话日常互动",
+                    "section_title": "纯对话日常互动",
+                    "aliases": tuple(sorted(aliases)),
+                    "tags": tuple(sorted(tags)),
+                    "launch_cmd": chat_cmd_map.get(g_key, f"/game {g_label}"),
+                    "enabled": is_enabled,
+                }
+            )
+        return entries
+
+    def _search_directory_107(self, query: str) -> list[dict[str, Any]]:
+        """Unified relevance-ranked fuzzy search across all 107 games."""
+        raw = str(query or "").strip()
+        if not raw:
+            return []
+        tokens = [tok.strip().lower() for tok in re.split(r"[\s,，/]+", raw) if tok.strip()]
+        if not tokens:
+            return []
+
+        # Also leverage games_v20.base.search_v20_specs for boosted v20 recall
+        v20_direct_hits = {spec.game_type for spec in search_v20_specs(raw)}
+        resolved_cat = resolve_menu_category(raw) if len(tokens) == 1 else None
+
+        scored: list[tuple[int, dict[str, Any]]] = []
+        for entry in self._directory_entries_107():
+            gid = str(entry["id"]).lower()
+            title = str(entry["title"]).lower()
+            short_title = str(entry["short_title"]).lower()
+            subtitle = str(entry["subtitle"]).lower()
+            card_desc = str(entry["card_desc"]).lower()
+            cat = str(entry["category"]).lower()
+            cat_title = str(entry["category_title"]).lower()
+            aliases = [str(a).lower() for a in entry["aliases"]]
+            tags = [str(t).lower() for t in entry["tags"]]
+            haystack = " ".join(
+                (gid, title, short_title, subtitle, card_desc, cat, cat_title, *aliases, *tags)
+            )
+
+            if not all(tok in haystack for tok in tokens) and not (
+                resolved_cat and entry["category"] == resolved_cat
+            ):
+                continue
+
+            score = 0
+            q_low = raw.lower()
+            if q_low in {gid, title, short_title}:
+                score += 120
+            elif any(q_low == a for a in aliases):
+                score += 105
+            elif title.startswith(q_low) or short_title.startswith(q_low):
+                score += 85
+            elif q_low in title or q_low in short_title:
+                score += 70
+            elif any(q_low in a for a in aliases):
+                score += 55
+            if resolved_cat and entry["category"] == resolved_cat:
+                score += 45
+            for tok in tokens:
+                if tok in title or tok in short_title or tok == gid:
+                    score += 30
+                elif any(tok in a for a in aliases):
+                    score += 22
+                elif any(tok == t or tok in t for t in tags):
+                    score += 18
+                elif tok in cat or tok in cat_title:
+                    score += 15
+                elif tok in subtitle or tok in card_desc:
+                    score += 10
+            if entry["id"] in v20_direct_hits:
+                score += 8
+            if entry["enabled"]:
+                score += 4
+            scored.append((score, entry))
+
+        scored.sort(key=lambda item: (-item[0], not item[1]["enabled"], item[1]["title"]))
+        return [item[1] for item in scored]
+
+    def _pick_random_game_107(
+        self,
+        filter_text: str = "",
+        conv: ChatConversation | None = None,
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """Filter enabled games across all 107 titles and select a random match."""
+        entries = self._directory_entries_107()
+        chat_registry = getattr(self, "chat_games", None)
+
+        def _is_playable(entry: dict[str, Any]) -> bool:
+            if not entry["enabled"]:
+                return False
+            if entry["kind"] == "chat" and conv is not None and chat_registry is not None:
+                cg = chat_registry.get(entry["id"])
+                if cg is not None:
+                    allowed, _ = cg.check_allowed(conv)
+                    return bool(allowed)
+            return True
+
+        playable = [e for e in entries if _is_playable(e)]
+        raw = str(filter_text or "").strip()
+        if not raw:
+            if not playable:
+                return None, []
+            return random.choice(playable), playable
+
+        tokens = [
+            tok.strip().lower()
+            for tok in re.split(r"[\s,，/]+", raw)
+            if tok.strip() and tok.strip().lower() not in {"游戏", "玩", "开", "一款", "一个"}
+        ]
+        if not tokens:
+            if not playable:
+                return None, []
+            return random.choice(playable), playable
+
+        candidates: list[dict[str, Any]] = []
+        for entry in playable:
+            ok = True
+            tags_low = [str(t).lower() for t in entry["tags"]]
+            aliases_low = [str(a).lower() for a in entry["aliases"]]
+            cat_low = str(entry["category"]).lower()
+            cat_title_low = str(entry["category_title"]).lower()
+            text_blob = (
+                f"{entry['id']} {entry['title']} {entry['subtitle']} "
+                f"{cat_low} {cat_title_low} {' '.join(tags_low)} {' '.join(aliases_low)}"
+            ).lower()
+            for tok in tokens:
+                if tok in {"房间", "网页", "webui", "room"}:
+                    if entry["kind"] != "room":
+                        ok = False
+                        break
+                    continue
+                if tok in {"日常", "纯对话", "对话", "聊天", "chat"}:
+                    if entry["kind"] != "chat":
+                        ok = False
+                        break
+                    continue
+                resolved = resolve_menu_category(tok)
+                if resolved and entry["category"] == resolved:
+                    continue
+                if tok in text_blob:
+                    continue
+                ok = False
+                break
+            if ok:
+                candidates.append(entry)
+
+        if not candidates:
+            return None, []
+        return random.choice(candidates), candidates
+
+    async def _launch_webui_game_reply(
+        self,
+        event: AstrMessageEvent,
+        game_type: GameType,
+        *,
+        prefix_banner: str = "",
+        confirm_abandon: bool = False,
+    ) -> str:
+        """Create or reuse a WebUI game room directly from a slash command (0-Token)."""
+        difficulty = await self._choose_difficulty(
+            session_id=event.unified_msg_origin,
+            game_type=game_type,
+            requested="",
+            context_hint=str(getattr(event, "message_str", "") or "")[:120],
+        )
+        try:
+            room, reused, _restarted, switched = (
+                await self._create_or_reuse_room_from_event(
+                    event,
+                    difficulty,
+                    game_type,
+                    requested_admin_room=self._admin_room_requested(
+                        str(getattr(event, "message_str", "") or ""), False
+                    ),
+                    confirm_abandon=confirm_abandon,
+                )
+            )
+            url = self._room_url(room)
+        except (ValueError, RuntimeError, PermissionError, OSError) as exc:
+            err_msg = f"暂未能开启【{self._game_label(game_type)}】房间：{exc}"
+            return f"{prefix_banner}\n{err_msg}".strip() if prefix_banner else err_msg
+
+        label = self._game_label(room.game_type)
+        if switched:
+            headline = f"🎮 已将当前房间切换为【{label}】（#{room.room_id}，保留原链接和玩家席）："
+        elif reused:
+            headline = f"🎮 当前会话已有【{label}】活动房间（#{room.room_id}），点链接继续游玩："
+        else:
+            headline = f"🎮 已为你创建【{label}】房间（#{room.room_id}），点击进入网页开玩："
+        lines: list[str] = []
+        if prefix_banner:
+            lines.append(prefix_banner)
+        lines.append(headline)
+        lines.append(url)
+        return "\n".join(lines)
+
+    @game_commands.command("游戏菜单", alias={"菜单", "menu", "图鉴"})
     async def game_menu(self, event: AstrMessageEvent, mode: str = ""):
-        """以精美图片卡片（支持「文字」纯文本模式）列出全部游戏与房间容量。"""
+        """以精美图片卡片（支持全 107 款图鉴、分类放大卡与纯文本模式）列出全部游戏与房间容量。"""
         group_count = sum(
             room.source == "group" for room in self.manager.rooms.values()
         )
         private_count = sum(
             room.source == "private" for room in self.manager.rooms.values()
         )
-        force_text = str(mode or "").strip().lower() in {
-            "文字",
-            "文本",
-            "纯文本",
-            "text",
-            "txt",
-        }
+        raw_tail = self._extract_command_tail(event, ("游戏菜单", "菜单", "menu", "图鉴"))
+        raw_arg = raw_tail or str(mode or "").strip()
+        arg_tokens = [tok.strip() for tok in raw_arg.split() if tok.strip()]
+        text_tokens = {"文字", "文本", "纯文本", "text", "txt"}
+        force_text = any(tok.lower() in text_tokens for tok in arg_tokens)
+        cat_tokens = [tok for tok in arg_tokens if tok.lower() not in text_tokens]
+        requested_cat_raw = " ".join(cat_tokens).strip()
+        resolved_cat = (
+            resolve_menu_category(requested_cat_raw) if requested_cat_raw else None
+        )
+        if requested_cat_raw and resolved_cat is None:
+            valid_cats = " / ".join(str(c["key"]) for c in MENU_CATEGORIES)
+            yield event.plain_result(
+                f"未识别的图鉴分类「{requested_cat_raw}」。\n"
+                f"支持分类：{valid_cats}\n"
+                f"示例：/game 菜单 街机 ｜ /game 菜单 棋类 ｜ /game 搜 {requested_cat_raw}"
+            )
+            return
+
         chat_registry = getattr(self, "chat_games", None)
         chat_games_list = chat_registry.all() if chat_registry is not None else []
         enabled_chat_games_map = (
@@ -2999,7 +3978,7 @@ class GameCompanionPlugin(Star):
                 png_bytes = await asyncio.to_thread(
                     render_game_menu_card,
                     enabled_games={
-                        gt: self.manager.game_enabled(gt) for gt in SUPPORTED_GAMES
+                        gt: self.manager.game_enabled(gt) for gt in ALL_WEBUI_GAMES
                     },
                     enabled_chat_games=enabled_chat_games_map,
                     group_count=group_count,
@@ -3010,6 +3989,7 @@ class GameCompanionPlugin(Star):
                     private_enabled=self.private_rooms_enabled,
                     version=PLUGIN_VERSION,
                     logo_path=self.plugin_root / "logo.png",
+                    category=resolved_cat,
                 )
             except Exception as exc:
                 logger.warning("[GameCompanion] 渲染游戏菜单图片失败，回退纯文本: %s", exc)
@@ -3023,7 +4003,7 @@ class GameCompanionPlugin(Star):
             state = "允许创建" if enabled else "已关闭创建"
             return f"{current}/{maximum}（{state}）"
 
-        descriptions = {
+        descriptions: dict[str, str] = {
             "gomoku": "15×15 连成五子",
             "xiangqi": "使用 Pikafish 引擎",
             "tictactoe": "三连即可获胜",
@@ -3086,19 +4066,42 @@ class GameCompanionPlugin(Star):
             "carcassonne": "2–4 人星界卡卡颂瓦片拼接，36 块星城/星路/星院瓦片派驻米宝封闭计分",
             "starlight_court": "3–6 人荒诞辩论与匿名投票派对，24 组无厘头案情与可选 AI 法官锐评裁决",
             "mini_trpg": "1–4 人 10 回合微跑团，4 部原创剧本 × 4 大职业与真实 D20 检定（可选 AI 主持旁白）",
+            **{spec.game_type: spec.subtitle_zh for spec in V20_GAME_SPECS},
         }
+
+        if resolved_cat is not None:
+            entries = [
+                e for e in self._directory_entries_107() if e["category"] == resolved_cat
+            ]
+            cat_title = entries[0]["category_title"] if entries else resolved_cat
+            on_lines = [
+                f"{idx}. {e['title']}：{descriptions.get(e['id'], e['subtitle'])}（{e['launch_cmd']}）"
+                for idx, e in enumerate([x for x in entries if x["enabled"]], start=1)
+            ] or ["该分类下当前没有已开放的游戏。"]
+            off_names = [e["title"] for e in entries if not e["enabled"]]
+            lines = [
+                f"星光游戏伴侣 · 分类图鉴【{resolved_cat} · {cat_title}】（共 {len(entries)} 款）",
+                "",
+                *on_lines,
+                *(["", "已关闭：" + "、".join(off_names)] if off_names else []),
+                "",
+                f"快捷指令：/game 随机 {resolved_cat} ｜ /game 搜 <关键词> ｜ /game 菜单（全 107 款图鉴）",
+            ]
+            yield event.plain_result("\n".join(lines))
+            return
+
         enabled = [
             game_type
-            for game_type in SUPPORTED_GAMES
+            for game_type in ALL_WEBUI_GAMES
             if self.manager.game_enabled(game_type)
         ]
         disabled = [
             game_type
-            for game_type in SUPPORTED_GAMES
+            for game_type in ALL_WEBUI_GAMES
             if not self.manager.game_enabled(game_type)
         ]
         game_lines = [
-            f"{index}. {self._game_label(game_type)}：{descriptions[game_type]}"
+            f"{index}. {self._game_label(game_type)}：{descriptions.get(game_type, '')}"
             for index, game_type in enumerate(enabled, start=1)
         ] or ["当前没有已开放的游戏。"]
         chat_enabled = [g for g in chat_games_list if g.enabled]
@@ -3116,7 +4119,7 @@ class GameCompanionPlugin(Star):
             ] or ["当前没有已开放的纯对话日常互动。"]
             chat_section_lines = [
                 "",
-                "【纯对话日常互动（聊天直玩 · 不进房间 · 不记复盘）】",
+                f"【纯对话日常互动（{len(chat_enabled)}/{len(chat_games_list)} 款 · 聊天直玩 · 不进房间 · 不记复盘）】",
                 *chat_lines,
                 *(
                     [
@@ -3128,7 +4131,7 @@ class GameCompanionPlugin(Star):
                 ),
             ]
         lines = [
-            "星光游戏伴侣 · 游戏菜单",
+            f"星光游戏伴侣 · 百星纪元全景图鉴（107 款 · {len(ALL_WEBUI_GAMES)} 房间 + {len(chat_games_list)} 日常）",
             "",
             *game_lines,
             *(
@@ -3142,9 +4145,195 @@ class GameCompanionPlugin(Star):
             f"群聊：{capacity(group_count, self.manager.max_group_rooms, self.group_rooms_enabled)}",
             f"私聊：{capacity(private_count, self.manager.max_private_rooms, self.private_rooms_enabled)}",
             "",
-            "常用指令：/game 房间（查运行房间与玩家）、/game 切换 <游戏>、/game 战绩、/盲盒、/运势。",
+            "常用指令：/game 搜 <关键词>、/game 随机 [分类]、/game 菜单 <分类>、/game <游戏名>、/game 房间、/game 切换 <游戏>。",
         ]
         yield event.plain_result("\n".join(lines))
+
+    @game_commands.command("搜", alias={"找", "搜索", "查找", "search", "find"})
+    async def game_search_command(self, event: AstrMessageEvent):
+        """在全部 107 款游戏（94 房间 + 13 纯对话日常）中进行模糊检索。"""
+        query = self._extract_command_tail(
+            event, ("搜索", "查找", "search", "find", "搜", "找")
+        )
+        if not query:
+            cats = " / ".join(str(c["key"]) for c in MENU_CATEGORIES)
+            yield event.plain_result(
+                "🔍 全 107 款游戏模糊检索\n"
+                "用法：/game 搜 <关键词>（支持游戏名、别名、分类、人数或标签）\n"
+                "示例：/game 搜 俄罗斯方块 ｜ /game 搜 双人 桌游 ｜ /game 搜 炸弹 ｜ /game 搜 成语\n"
+                f"可选分类：{cats}"
+            )
+            return
+
+        matches = self._search_directory_107(query)
+        if not matches:
+            cats = " / ".join(str(c["key"]) for c in MENU_CATEGORIES)
+            yield event.plain_result(
+                f"🔍 未找到与「{query}」匹配的游戏（共检索 107 款）。\n"
+                f"试试按分类浏览：/game 菜单 <{cats}>，或发 /game 随机 撞撞运气！"
+            )
+            return
+
+        room_hits = [m for m in matches if m["kind"] == "room"]
+        chat_hits = [m for m in matches if m["kind"] == "chat"]
+        cap = 15
+        lines = [f"🔍 搜索「{query}」命中 {len(matches)} 款游戏："]
+        if room_hits:
+            lines.append("")
+            lines.append(f"【WebUI 房间游戏（{len(room_hits)} 款）】")
+            for item in room_hits[:cap]:
+                status_tag = "" if item["enabled"] else " [已关]"
+                lines.append(
+                    f"• [{item['category']}] {item['title']}{status_tag} — {item['subtitle']}（{item['launch_cmd']}）"
+                )
+            if len(room_hits) > cap:
+                lines.append(f"  …其余 {len(room_hits) - cap} 款请加更精确关键词筛选")
+        if chat_hits:
+            lines.append("")
+            lines.append(f"【纯对话日常互动（{len(chat_hits)} 款 · 聊天直玩）】")
+            for item in chat_hits[:cap]:
+                status_tag = "" if item["enabled"] else " [已关]"
+                lines.append(
+                    f"• [日常] {item['title']}{status_tag} — {item['subtitle']}（{item['launch_cmd']}）"
+                )
+        lines.append("")
+        lines.append("💡 直接输入括号内指令开玩，或发 `/game 随机 <关键词>` 随机抽取一款！")
+        yield event.plain_result("\n".join(lines))
+
+    @game_commands.command(
+        "随机", alias={"手气不错", "随机开", "随一个", "盲抽", "random", "lucky"}
+    )
+    async def game_random_command(self, event: AstrMessageEvent):
+        """按可选分类或标签，从已启用的 107 款游戏中随机推荐并一键开玩。"""
+        raw_tail = self._extract_command_tail(
+            event, ("手气不错", "随机开", "随一个", "random", "lucky", "随机", "盲抽")
+        )
+        raw_msg = str(getattr(event, "message_str", "") or "").strip()
+        tokens = [t for t in raw_tail.split() if t.strip()]
+        recommend_only = any(
+            t.lower() in {"推荐", "只看", "不建房", "不开了", "preview"} for t in tokens
+        )
+        filter_tokens = [
+            t
+            for t in tokens
+            if t.lower() not in {"推荐", "只看", "不建房", "不开了", "preview"}
+        ]
+        filter_str = " ".join(filter_tokens).strip()
+        conv = self._remember_chat_game_event(event)
+
+        picked, pool = self._pick_random_game_107(filter_str, conv=conv)
+        if picked is None:
+            cats = " / ".join(str(c["key"]) for c in MENU_CATEGORIES)
+            yield event.plain_result(
+                f"🎲 未找到符合「{filter_str or '全部'}」条件的已开放游戏。\n"
+                f"可尝试分类：{cats}，或标签：双人 / 多人 / 单人 / 协作 / 房间 / 日常 / 新游。"
+            )
+            return
+
+        if recommend_only:
+            sample = random.sample(pool, k=min(3, len(pool)))
+            label = f"「{filter_str}」" if filter_str else "全 107 款"
+            lines = [f"🎲 手气不错 · {label} 随机推荐（候选 {len(pool)} 款）："]
+            for idx, item in enumerate(sample, start=1):
+                kind_tag = "房间" if item["kind"] == "room" else "纯对话"
+                lines.append(
+                    f"{idx}. [{item['category']}·{kind_tag}] {item['title']} — {item['subtitle']}（{item['launch_cmd']}）"
+                )
+            lines.append("直接发对应指令或 `/game 随机开` 即可马上开局！")
+            yield event.plain_result("\n".join(lines))
+            return
+
+        filter_note = f"（筛选：{filter_str} · 候选 {len(pool)} 款）" if filter_str else f"（全库 {len(pool)} 款已开放游戏）"
+        banner = (
+            f"🎲 手气不错{filter_note}！为你抽中【{picked['category']} · {picked['title']}】\n"
+            f"简介：{picked['subtitle']}"
+        )
+
+        if picked["kind"] == "room":
+            if self.server_enabled and (
+                (conv.scope == "group" and self.group_rooms_enabled)
+                or (conv.scope == "private" and self.private_rooms_enabled)
+            ):
+                confirm_abandon = self._abandon_requested(raw_msg, False)
+                reply = await self._launch_webui_game_reply(
+                    event,
+                    picked["id"],  # type: ignore[arg-type]
+                    prefix_banner=banner,
+                    confirm_abandon=confirm_abandon,
+                )
+                yield event.plain_result(reply)
+                return
+            yield event.plain_result(
+                f"{banner}\n快速启动：{picked['launch_cmd']}（或直接告诉 Bot「我想玩{picked['title']}」）"
+            )
+            return
+
+        # Chat-native pick: launch or prompt cleanly
+        chat_id = str(picked["id"])
+        launch_reply = ""
+        if chat_id in V20_CHAT_GAME_IDS:
+            start_arg = "今日" if chat_id == "daily_quest" else "开局"
+            launch_reply = self._handle_v20_chat_game_command(event, chat_id, start_arg)
+        elif chat_id == "daily_fortune":
+            launch_reply = self._handle_daily_fortune_command(event, "")
+        elif chat_id == "fate_dice":
+            launch_reply = self._handle_fate_dice_command(event, "1d20")
+        elif chat_id == "telepathy_sync":
+            launch_reply = self._handle_telepathy_command(event, "开局")
+        elif chat_id == "taboo_trap":
+            launch_reply = self._handle_taboo_trap_command(event, "开局")
+        elif chat_id == "coupon_pouch":
+            launch_reply = self._handle_coupon_pouch_command(event, "draw", "1")
+        elif chat_id == "surprise_box":
+            launch_reply = await self._handle_surprise_box_command_async(event, "摆")
+        else:
+            launch_reply = f"发 `{picked['launch_cmd']}` 即可直接开玩！"
+
+        yield event.plain_result(f"{banner}\n\n{launch_reply}")
+
+    @game_commands.command("玩", alias=_WEBUI_LAUNCH_COMMAND_ALIASES)
+    async def game_play_command(self, event: AstrMessageEvent):
+        """直接通过 /game <游戏名> 或 /game 开 <游戏名> 启动任意 94 款 WebUI 游戏房间。"""
+        raw = str(getattr(event, "message_str", "") or "").strip().lstrip("/／!！").strip()
+        if raw.lower().startswith("game"):
+            rest = raw[4:]
+            if not rest or rest[0].isspace():
+                raw = rest.strip()
+        parts = raw.split(None, 1) if raw else []
+        head = parts[0].strip() if parts else ""
+        tail = parts[1].strip() if len(parts) > 1 else ""
+        if head.lower() in {"玩", "开", "开房", "启动", "play", "start"}:
+            query = tail
+        else:
+            query = raw
+        if not query:
+            yield event.plain_result(
+                "请指定要开启的游戏名，例如：/game 斗兽棋 ｜ /game 拉密 ｜ /game 俄罗斯方块 ｜ /game 汉兜\n"
+                "发 `/game 菜单` 查看全 107 款图鉴，或发 `/game 随机` 手气不错！"
+            )
+            return
+        confirm_abandon = self._abandon_requested(query, False)
+        cleaned = re.sub(
+            r"(?:放弃本局|放弃这局|放弃|强制|强行|直接|不玩了|不下了)", "", query
+        ).strip()
+        try:
+            game_type = self._game_type(cleaned or query)
+        except ValueError:
+            # Try single-hit fuzzy search fallback before showing help
+            hits = [
+                h for h in self._search_directory_107(cleaned or query) if h["kind"] == "room"
+            ]
+            if len(hits) == 1:
+                game_type = hits[0]["id"]  # type: ignore[assignment]
+            else:
+                yield event.plain_result(
+                    f"未精确识别游戏「{query}」，发 `/game 搜 {query}` 搜索全部 107 款游戏，或 `/game 菜单` 查看完整图鉴。"
+                )
+                return
+        reply = await self._launch_webui_game_reply(
+            event, game_type, confirm_abandon=confirm_abandon
+        )
+        yield event.plain_result(reply)
 
     @game_commands.command("房间", alias={"运行房间", "当前房间", "rooms", "房间列表", "状态"})
     async def game_rooms_status(self, event: AstrMessageEvent, mode: str = ""):
@@ -4363,6 +5552,184 @@ class GameCompanionPlugin(Star):
         )
         yield event.plain_result(self._handle_secret_capsule_command(event, raw_tail))
 
+    def _grant_daily_quest_coupon(
+        self, conv: ChatConversation, grant_payload: Any
+    ) -> dict[str, Any] | None:
+        if not isinstance(grant_payload, Mapping):
+            return None
+        pouch = getattr(self, "coupon_pouch", None)
+        if pouch is None:
+            return None
+        coupon_ref = str(
+            grant_payload.get("coupon_id_or_name")
+            or grant_payload.get("coupon_id")
+            or grant_payload.get("coupon_name")
+            or grant_payload.get("reward_name")
+            or ""
+        ).strip()
+        if not coupon_ref:
+            return None
+        try:
+            return pouch.grant(
+                conv,
+                coupon_ref,
+                holder=str(grant_payload.get("holder") or "user"),
+                custom_desc=str(grant_payload.get("custom_desc") or ""),
+                rarity=str(grant_payload.get("rarity") or "rare"),
+            )
+        except (ValueError, PermissionError, RuntimeError, TypeError) as exc:
+            logger.warning(f"[GameCompanion] 每日悬赏联动发放互动券失败：{exc}")
+            return None
+
+    def _handle_v20_chat_game_command(
+        self,
+        event: AstrMessageEvent,
+        game_id: str,
+        raw_args: str = "",
+    ) -> str:
+        registry = getattr(self, "chat_games", None)
+        game = getattr(self, game_id, None) or (
+            registry.get(game_id) if registry is not None else None
+        )
+        if game is None:
+            return f"对话互动玩法「{game_id}」尚未初始化。"
+        conv = self._remember_chat_game_event(event)
+        allowed, deny = game.check_allowed(conv)
+        if not allowed:
+            return deny
+        clean_args = str(raw_args or "").strip()
+        try:
+            if game_id == "daily_quest" and clean_args:
+                parts = clean_args.split(None, 1)
+                head = parts[0].strip().lower()
+                rest = parts[1].strip() if len(parts) > 1 else ""
+                if head in {"兑换", "换取", "redeem"}:
+                    res = game.redeem_reward(conv, rest)
+                    rd = res["redemption"]
+                    reply = (
+                        f"🎁 星光兑换成功！消耗 {res['cost_stars']}★ 兑换【{rd['name']}】"
+                        f"（剩余星光：{res['stars_balance']}★）\n效果：{rd['description']}"
+                    )
+                    granted = self._grant_daily_quest_coupon(
+                        conv, res.get("coupon_grant_payload")
+                    )
+                    if isinstance(granted, Mapping):
+                        granted_item = granted.get("granted")
+                        cpn_name = (
+                            str(granted_item.get("name") or "")
+                            if isinstance(granted_item, Mapping)
+                            else ""
+                        ) or str(rd.get("name") or "")
+                        reply += (
+                            f"\n🎟️ 已自动将互动券「{cpn_name}」存入券包（发 /game 券包 查看）！"
+                        )
+                    return reply
+            return str(game.handle_command(conv, clean_args))
+        except (ValueError, PermissionError, RuntimeError) as exc:
+            return f"{game.descriptor.name}操作失败：{exc}"
+
+    @game_commands.command(
+        "炸弹", alias={"数字炸弹", "猜数字炸弹", "number_bomb", "bomb"}
+    )
+    async def game_number_bomb_command(self, event: AstrMessageEvent):
+        """数字炸弹（/game 炸弹 [开局|范围|数字|状态|取消]）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("猜数字炸弹", "数字炸弹", "number_bomb", "炸弹", "bomb")
+        )
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "number_bomb", raw_tail)
+        )
+
+    @game_commands.command(
+        "二选一", alias={"灵魂二选一", "灵魂拷问", "wyr", "would_you_rather"}
+    )
+    async def game_would_you_rather_command(self, event: AstrMessageEvent):
+        """灵魂二选一（/game 二选一 [分类|A|B|状态|取消]）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("would_you_rather", "灵魂二选一", "灵魂拷问", "二选一", "wyr")
+        )
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "would_you_rather", raw_tail)
+        )
+
+    @game_commands.command(
+        "接龙", alias={"成语接龙", "飞花令", "诗词接龙", "idiom", "idiom_relay"}
+    )
+    async def game_idiom_relay_command(self, event: AstrMessageEvent):
+        """成语接龙 / 飞花令（/game 接龙 [开局|飞花令 <主题>|成语|谐音|认输]）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("idiom_relay", "成语接龙", "诗词接龙", "飞花令", "idiom", "接龙")
+        )
+        raw_msg = str(getattr(event, "message_str", "") or "").lstrip("/／!！").strip()
+        if raw_msg.lower().startswith("game"):
+            raw_msg = raw_msg[4:].strip()
+        if raw_msg.startswith(("飞花令", "诗词接龙")) and not raw_tail.startswith(
+            ("飞花令", "状态", "取消", "结束", "认输", "跳过", "谐音", "提示", "主题", "帮助")
+        ):
+            raw_tail = f"飞花令 {raw_tail}".strip()
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "idiom_relay", raw_tail)
+        )
+
+    @game_commands.command(
+        "故事", alias={"故事接龙", "一句故事", "一句故事接龙", "story_relay"}
+    )
+    async def game_story_relay_command(self, event: AstrMessageEvent):
+        """一句故事接龙（/game 故事 [题材|续写 <一句>|完结|归档|回顾]）。"""
+        raw_tail = self._extract_command_tail(
+            event, ("一句故事接龙", "story_relay", "故事接龙", "一句故事", "故事")
+        )
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "story_relay", raw_tail)
+        )
+
+    @game_commands.command(
+        "emoji",
+        alias={"猜词", "emoji猜词", "emoji出题", "表情猜词", "emoji_charades"},
+    )
+    async def game_emoji_charades_command(self, event: AstrMessageEvent):
+        """Emoji 猜词大作战（/game emoji [分类|猜 <词>|提示|放弃|出题 <表情> = <答案>]）。"""
+        raw_tail = self._extract_command_tail(
+            event,
+            ("emoji_charades", "emoji猜词", "emoji出题", "表情猜词", "emoji", "猜词"),
+        )
+        raw_msg = str(getattr(event, "message_str", "") or "").lstrip("/／!！").strip()
+        if raw_msg.lower().startswith("game"):
+            raw_msg = raw_msg[4:].strip()
+        if raw_msg.lower().startswith("emoji出题") and not raw_tail.startswith("出题"):
+            raw_tail = f"出题 {raw_tail}".strip()
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "emoji_charades", raw_tail)
+        )
+
+    @game_commands.command(
+        "悬赏",
+        alias={"任务", "日常悬赏", "每日悬赏", "心动悬赏", "星光兑换", "daily_quest", "quest"},
+    )
+    async def game_daily_quest_command(self, event: AstrMessageEvent):
+        """日常心动悬赏（/game 悬赏 [今日|发布|完成|婉拒|商店|兑换|集章卡]）。"""
+        raw_tail = self._extract_command_tail(
+            event,
+            (
+                "daily_quest",
+                "日常悬赏",
+                "每日悬赏",
+                "心动悬赏",
+                "星光兑换",
+                "quest",
+                "悬赏",
+                "任务",
+            ),
+        )
+        raw_msg = str(getattr(event, "message_str", "") or "").lstrip("/／!！").strip()
+        if raw_msg.lower().startswith("game"):
+            raw_msg = raw_msg[4:].strip()
+        if raw_msg.startswith("星光兑换") and not raw_tail.startswith(("兑换", "商店")):
+            raw_tail = f"兑换 {raw_tail}".strip() if raw_tail else "商店"
+        yield event.plain_result(
+            self._handle_v20_chat_game_command(event, "daily_quest", raw_tail)
+        )
+
     async def _bind_game_player_text(
         self, event: AstrMessageEvent, identity_token: str
     ) -> str:
@@ -4658,6 +6025,35 @@ class GameCompanionPlugin(Star):
             allowed, _ = capsule.check_allowed(conv)
             if allowed and capsule.has_active_capsules(conv):
                 return True
+        for gid in (
+            "number_bomb",
+            "would_you_rather",
+            "idiom_relay",
+            "story_relay",
+            "emoji_charades",
+        ):
+            game = getattr(self, gid, None)
+            if game is None:
+                continue
+            allowed, _ = game.check_allowed(conv)
+            if not allowed:
+                continue
+            has_round = getattr(game, "has_active_round", None)
+            if callable(has_round):
+                if has_round(conv):
+                    return True
+            else:
+                get_st = getattr(game, "get_status", None)
+                if callable(get_st):
+                    try:
+                        st = get_st(conv, viewer="bot")
+                    except (ValueError, PermissionError, RuntimeError, TypeError) as exc:
+                        logger.warning(f"[GameCompanion] 查询 {gid} 进行中状态失败：{exc}")
+                        continue
+                    if isinstance(st, Mapping) and (
+                        bool(st.get("has_active_round")) or bool(st.get("active_round"))
+                    ):
+                        return True
         return False
 
     def _inspect_passive_chat_games(
@@ -4669,7 +6065,15 @@ class GameCompanionPlugin(Star):
         skip_games: set[str] | frozenset[str] = frozenset(),
     ) -> list[dict[str, Any]]:
         hits: list[dict[str, Any]] = []
-        for attr in ("taboo_trap", "secret_capsule"):
+        for attr in (
+            "taboo_trap",
+            "secret_capsule",
+            "number_bomb",
+            "would_you_rather",
+            "idiom_relay",
+            "story_relay",
+            "emoji_charades",
+        ):
             if attr in skip_games:
                 continue
             game = getattr(self, attr, None)
@@ -4693,6 +6097,9 @@ class GameCompanionPlugin(Star):
             skip.add("taboo_trap")
         if self._event_get_extra(event, "_cg_capsule_skip_bot_inspect", False):
             skip.add("secret_capsule")
+        for gid in V20_CHAT_GAME_IDS:
+            if self._event_get_extra(event, f"_cg_{gid}_acted", False):
+                skip.add(gid)
         return skip
 
     @staticmethod
@@ -4858,6 +6265,31 @@ class GameCompanionPlugin(Star):
                                 ]
                             )
                         )
+
+        # 4. Active v0.20.0 chat-native games (strictly spoiler-free hints from each game)
+        for gid in V20_CHAT_GAME_IDS:
+            if self._event_get_extra(event, f"_cg_{gid}_acted", False):
+                continue
+            cg_obj = getattr(self, gid, None)
+            if cg_obj is None:
+                continue
+            hint_fn = getattr(cg_obj, "build_context_hint", None)
+            if not callable(hint_fn):
+                continue
+            try:
+                hint_text = str(hint_fn(conv) or "").strip()
+            except (
+                ValueError,
+                PermissionError,
+                RuntimeError,
+                TypeError,
+                KeyError,
+                AttributeError,
+            ) as exc:
+                logger.warning(f"[GameCompanion] 读取 {gid} 提示异常：{exc}")
+                continue
+            if hint_text:
+                blocks.append(hint_text)
 
         return blocks
 
@@ -5298,6 +6730,12 @@ class GameCompanionPlugin(Star):
                     or getattr(game, "status_text", "")
                     or f"{cls._game_label(room.game_type)}进行中。"
                 )
+        elif room.game_type in V20_ALL_GAME_TYPES:
+            detail = str(
+                getattr(game, "status_text", "")
+                or getattr(game, "summary", "")
+                or f"{cls._game_label(room.game_type)}进行中。"
+            )
         elif isinstance(game, TurtleSoupGame):
             mode = "Bot 出题、玩家猜" if game.mode == "bot_host" else "玩家出题、Bot 猜"
             detail = (
@@ -5955,6 +7393,17 @@ class GameCompanionPlugin(Star):
             lines.append(
                 f"10回合微跑团《{title}》：第 {game.round}/{game.max_rounds} 回合，阶段={game.phase}，"
                 f"探索进度 {game.progress}/{game.progress_goal}，首领HP {game.boss_hp}/{game.boss_max_hp}。"
+            )
+            return lines
+
+        if room.game_type in V20_ALL_GAME_TYPES:
+            status_txt = str(
+                getattr(game, "status_text", "")
+                or f"阶段={getattr(game, 'phase', 'playing')}"
+            ).strip()
+            moves = int(getattr(game, "move_count", 0) or 0)
+            lines.append(
+                f"{cls._game_label(room.game_type)}：已进行 {moves} 步，{status_txt}。"
             )
             return lines
 
@@ -6734,6 +8183,7 @@ class GameCompanionPlugin(Star):
             "party_changed",
             "v13_changed",
             "v15_changed",
+            "v20_changed",
             "drawing_changed",
             "draw_guess_completed",
             "mastermind_changed",
@@ -7082,6 +8532,10 @@ class GameCompanionPlugin(Star):
         elif isinstance(game, MiniTrpgGame):
             title = getattr(getattr(game, "_scenario", None), "title", "星穹微冒险")
             facts = f"10回合微跑团《{title}》（{len(game.seats)} 人小队）启程，选择职业卡掷响命运 D20！"
+        elif room.game_type in V20_ALL_GAME_TYPES:
+            v20_spec = V20_SPECS_BY_TYPE.get(room.game_type)
+            sub_hint = v20_spec.subtitle_zh if v20_spec is not None else "对局已开始"
+            facts = f"{cls._game_label(room.game_type)}开局（{sub_hint}），严禁泄露任何未公开暗牌、身份或谜底。"
         elif isinstance(game, TurtleSoupGame):
             facts = (
                 "新题已就绪，Bot 出题、玩家提问。"
@@ -7157,6 +8611,52 @@ class GameCompanionPlugin(Star):
                 if active_game.winner == "draw" or raw_result == "draw":
                     outcome = "draw"
                 elif active_game.winner == "human" or raw_result in {
+                    "human_win",
+                    "cooperative_success",
+                }:
+                    outcome = "win"
+                else:
+                    outcome = "loss"
+            elif room.game_type in V20_MULTI_GAME_TYPES or isinstance(
+                active_game, V20MultiProtocol
+            ):
+                winner_ids = set(getattr(active_game, "winner_ids", None) or ())
+                seats = getattr(active_game, "seats", None) or ()
+                matched_seat = next(
+                    (
+                        s
+                        for s in seats
+                        if not getattr(s, "is_ai", False)
+                        and getattr(s, "visitor_number", None) == visitor.number
+                    ),
+                    None,
+                )
+                seat_id = (
+                    getattr(matched_seat, "seat_id", None)
+                    or getattr(matched_seat, "player_id", None)
+                    or getattr(matched_seat, "id", None)
+                    or f"h_{visitor.number}"
+                )
+                if getattr(active_game, "winner", None) == "draw" or raw_result == "draw":
+                    outcome = "draw"
+                elif (
+                    seat_id in winner_ids
+                    or (
+                        callable(getattr(active_game, "did_seat_win", None))
+                        and active_game.did_seat_win(seat_id)
+                    )
+                    or raw_result in {"human_win", "cooperative_success"}
+                ):
+                    outcome = "win"
+                else:
+                    outcome = "loss"
+            elif room.game_type in V20_DUEL_GAME_TYPES or isinstance(
+                active_game, V20DuelProtocol
+            ):
+                w = getattr(active_game, "winner", None)
+                if w == "draw" or raw_result == "draw":
+                    outcome = "draw"
+                elif w in {"human", "team", "coop"} or raw_result in {
                     "human_win",
                     "cooperative_success",
                 }:
@@ -7350,6 +8850,29 @@ class GameCompanionPlugin(Star):
             ).strip()
             if text:
                 return text
+        if room.game_type in V20_ALL_GAME_TYPES:
+            summary_fn = getattr(game, "get_result_summary", None)
+            if callable(summary_fn):
+                with contextlib.suppress(
+                    ValueError, TypeError, RuntimeError, KeyError, AttributeError
+                ):
+                    res_sum = summary_fn()
+                    if isinstance(res_sum, Mapping):
+                        txt = str(
+                            res_sum.get("summary")
+                            or res_sum.get("status_text")
+                            or res_sum.get("winner_label")
+                            or ""
+                        ).strip()
+                        if txt:
+                            return txt
+            txt = str(
+                getattr(game, "status_text", "")
+                or getattr(game, "summary", "")
+                or ""
+            ).strip()
+            if txt:
+                return txt
         return {
             "human_win": "玩家获胜",
             "bot_win": "Bot 获胜",
@@ -9078,6 +10601,13 @@ class GameCompanionPlugin(Star):
             "blackjack",
             ("二十一点", "21点", "21 点", "21點", "二一点", "黑杰克", "blackjack", "black-jack", "black jack"),
         ),
+        *(
+            (
+                spec.game_type,
+                tuple(dict.fromkeys((spec.title_zh, *spec.aliases, spec.game_type))),
+            )
+            for spec in V20_GAME_SPECS
+        ),
     )
     _EXCLUDED_GAME_RE = re.compile(r"(?!)")
     _CLAUSE_SPLIT_RE = re.compile(r"[，,。！？!?;；\n]+")
@@ -9706,6 +11236,27 @@ class GameCompanionPlugin(Star):
             return "星海追凶：严禁在聊天中透露隐身星盗当前未显形的真实节点坐标、身份或暗道动向。"
         if game_type == "starlight_court":
             return "星穹荒诞法庭：严禁在公开前透露其他辩手的私密辩词内容或匿名投票归属。"
+        if game_type in {"dark_xiangqi", "luzhanqi"}:
+            return "暗棋对战：严禁透露任何未翻开棋子、暗子军衔、地雷或军旗位置。"
+        if game_type in {
+            "rummikub",
+            "jaipur",
+            "lost_cities",
+            "hanamikoji",
+            "paodekuai",
+            "hearts",
+            "sevens",
+            "six_nimmt",
+            "coup",
+            "skull",
+        }:
+            return "隐藏手牌/暗牌对局：严禁透露任何玩家未公开的手牌、身份牌、暗盖杯垫或暗选出牌。"
+        if game_type in {"handle_idiom", "nonogram", "memory_duel"}:
+            return "解谜记忆对局：严禁提前泄露隐藏成语谜底、数织图案答案或未翻开的牌面位置。"
+        if game_type == "mirror_escape":
+            return "星穹镜像密室：双人非对称协作，严禁越权直接替对方剧透全部答案，请鼓励按角色分工交流线索。"
+        if game_type in {"fake_artist", "starlight_dixit"}:
+            return "创意推理派对：揭晓前严禁透露伪装画家身份、秘密画题、讲述者真牌或他人暗牌。"
         if isinstance(game, DrawGuessGame) or game_type == "draw_guess":
             return "你画我猜中用户作画、Bot 猜图，Bot 未参与绘画。"
         return ""
@@ -12561,6 +14112,15 @@ class GameCompanionPlugin(Star):
             parts.append("入席进入多人大厅，可邀好友或 AI 补位开启星穹荒诞法庭")
         elif room.game_type == "mini_trpg":
             parts.append("入席进入大厅，可选剧本单人或邀好友与 AI 补位开启 10 回合微跑团")
+        elif room.game_type in V20_ALL_GAME_TYPES:
+            v20_spec = V20_SPECS_BY_TYPE.get(room.game_type)
+            if v20_spec is not None and v20_spec.kind == "multi":
+                parts.append(
+                    f"入席进入多人大厅，可邀好友或 AI 补位开启{v20_spec.title_zh}"
+                )
+            else:
+                v20_title = v20_spec.title_zh if v20_spec is not None else self._game_label(room.game_type)
+                parts.append(f"入席后直接开启{v20_title}对局")
         elif room.game_type == "draw_guess":
             parts.append("入席后网页作画并点击让 Bot 猜")
         elif room.game_type == "blackjack":
@@ -13469,6 +15029,24 @@ class GameCompanionPlugin(Star):
                 settings["allow_reroll"] = self._cfg_bool(
                     "chat_games.daily_fortune_allow_reroll", True
                 )
+            elif gid == "idiom_relay":
+                settings["default_homophone"] = self._cfg_bool(
+                    "chat_games.idiom_relay_default_homophone", False
+                )
+            elif gid == "story_relay":
+                settings["default_target_length"] = self._cfg_int(
+                    "chat_games.story_relay_default_target_length",
+                    8,
+                    minimum=4,
+                    maximum=24,
+                )
+            elif gid == "emoji_charades":
+                settings["max_tries"] = self._cfg_int(
+                    "chat_games.emoji_charades_max_tries",
+                    5,
+                    minimum=2,
+                    maximum=10,
+                )
             game.configure(settings)
 
     def _validated_single_chat_game_config(
@@ -13535,6 +15113,32 @@ class GameCompanionPlugin(Star):
                 changes["chat_games.daily_fortune_allow_reroll"] = self._value_bool(
                     raw["allow_reroll"]
                 )
+        elif gid == "idiom_relay" and "default_homophone" in raw:
+            changes["chat_games.idiom_relay_default_homophone"] = self._value_bool(
+                raw["default_homophone"]
+            )
+        elif gid == "story_relay" and "default_target_length" in raw:
+            val_raw = raw["default_target_length"]
+            if isinstance(val_raw, bool):
+                raise ValueError("故事接龙默认完结句数必须是整数")
+            try:
+                val = int(val_raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("故事接龙默认完结句数必须是整数") from exc
+            if val < 4 or val > 24:
+                raise ValueError("故事接龙默认完结句数必须在 4-24 之间")
+            changes["chat_games.story_relay_default_target_length"] = val
+        elif gid == "emoji_charades" and "max_tries" in raw:
+            val_raw = raw["max_tries"]
+            if isinstance(val_raw, bool):
+                raise ValueError("Emoji 猜词每题最多猜测次数必须是整数")
+            try:
+                val = int(val_raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Emoji 猜词每题最多猜测次数必须是整数") from exc
+            if val < 2 or val > 10:
+                raise ValueError("Emoji 猜词每题最多猜测次数必须在 2-10 之间")
+            changes["chat_games.emoji_charades_max_tries"] = val
         return changes
 
     def _validated_chat_games_config(
@@ -13586,7 +15190,25 @@ class GameCompanionPlugin(Star):
             changes["chat_games.daily_fortune_allow_reroll"] = self._value_bool(
                 payload["daily_fortune_allow_reroll"]
             )
+        if "idiom_relay_default_homophone" in payload:
+            changes["chat_games.idiom_relay_default_homophone"] = self._value_bool(
+                payload["idiom_relay_default_homophone"]
+            )
         for flat_key, dotted, lo, hi, label in (
+            (
+                "story_relay_default_target_length",
+                "chat_games.story_relay_default_target_length",
+                4,
+                24,
+                "故事接龙默认完结句数",
+            ),
+            (
+                "emoji_charades_max_tries",
+                "chat_games.emoji_charades_max_tries",
+                2,
+                10,
+                "Emoji 猜词每题最多猜测次数",
+            ),
             (
                 "surprise_box_default_count",
                 "chat_games.surprise_box_default_count",
@@ -15104,7 +16726,7 @@ class GameCompanionPlugin(Star):
             submitted_games = submitted["games"]
             if not isinstance(submitted_games, dict):
                 raise TypeError("单游戏模型映射格式无效")
-            unknown_games = set(submitted_games) - set(SUPPORTED_GAMES)
+            unknown_games = set(submitted_games) - set(ALL_WEBUI_GAMES)
             if unknown_games:
                 raise ValueError("包含不支持的游戏模型配置")
             for game_type, raw_pid in submitted_games.items():
@@ -15236,7 +16858,7 @@ class GameCompanionPlugin(Star):
     def _apply_game_settings_runtime(self) -> None:
         self.enabled_games = {
             game_type: self._cfg_bool(f"{game_type}.enabled", True)
-            for game_type in SUPPORTED_GAMES
+            for game_type in ALL_WEBUI_GAMES
         }
         raw_default_pid = self._cfg_str("models.default_provider_id", "")
         self.default_game_provider_id = (
@@ -15244,7 +16866,7 @@ class GameCompanionPlugin(Star):
         )
         self.game_provider_ids = {
             game_type: self._cfg_str(f"{game_type}.provider_id", "")
-            for game_type in SUPPORTED_GAMES
+            for game_type in ALL_WEBUI_GAMES
         }
         self.manager.enabled_games.update(self.enabled_games)
         dc = getattr(self, "decision_client", None)
@@ -15848,6 +17470,19 @@ class GameCompanionPlugin(Star):
             "10回合微跑团": "mini_trpg",
             "微跑团": "mini_trpg",
         }
+        for v20_alias, v20_type in V20_ALIAS_MAP.items():
+            aliases.setdefault(v20_alias, v20_type)  # type: ignore[arg-type]
+            compact_v20 = re.sub(r"\s+", "", v20_alias)
+            if compact_v20:
+                aliases.setdefault(compact_v20, v20_type)  # type: ignore[arg-type]
+        for sec in MENU_SECTIONS:
+            for m_key, m_label, _m_desc in sec["games"]:
+                label_low = str(m_label or "").strip().lower()
+                if label_low:
+                    aliases.setdefault(label_low, m_key)  # type: ignore[arg-type]
+                    compact_label = re.sub(r"\s+", "", label_low)
+                    if compact_label:
+                        aliases.setdefault(compact_label, m_key)  # type: ignore[arg-type]
         for game_type, names in cls._ROOM_CHAT_GAME_ALIASES:
             aliases.setdefault(game_type, game_type)
             for name in names:
@@ -15860,13 +17495,13 @@ class GameCompanionPlugin(Star):
         resolved = aliases.get(normalized) or aliases.get(re.sub(r"\s+", "", normalized))
         if resolved is None:
             raise ValueError(
-                "目前支持五子棋、中国象棋、井字棋、黑白棋、四子棋、大话骰、海战棋、珠玑妙算、20问、命运轮盘、飞行棋、骗子酒馆、抽鬼牌、自定义冒险棋、真心话大冒险、烟花协奏、双人拆弹、秘境共斗、协力扫雷、双人代号、心灵感应、星镜折射、琉璃花窗、量子链爆、星河航道、星辉弹珠、海龟汤、贪心骰子、你画我猜、二十一点、月影狼人杀、阿瓦隆、谁是卧底、霓虹UNO、灵魂画手传声筒、星曜德州扑克、国际象棋、迷你围棋、昆虫棋、星穹2048、斗地主、星穹麻将、璀璨宝石、星穹密信、达芬奇密码、超新星炸弹猫、星盘波长、迷你搜证推理、行星大合成、星穹连词、星盘回响、星轨节拍、星穹爬塔、星穹拍卖行、迷你星际大富翁、星海拓荒、星穹迷你自走棋、星海追凶、星界拼砖、星界卡卡颂、星穹荒诞法庭和10回合微跑团"
+                "未识别的游戏名称。目前支持 94 款内置房间游戏（如五子棋、中国象棋、狼人杀、斗地主、斗兽棋、拉密、俄罗斯方块、汉兜成语、星图数织、伪装画家、星穹画语等），请发送 /game 菜单 或 /game 搜 <关键词> 查看全部 107 款游戏。"
             )
         return resolved
 
     @staticmethod
     def _game_label(game_type: GameType) -> str:
-        return {
+        labels: dict[str, str] = {
             "gomoku": "五子棋",
             "xiangqi": "中国象棋",
             "tictactoe": "井字棋",
@@ -15929,7 +17564,9 @@ class GameCompanionPlugin(Star):
             "carcassonne": "星界卡卡颂",
             "starlight_court": "星穹荒诞法庭",
             "mini_trpg": "10回合微跑团",
-        }[game_type]
+            **{spec.game_type: spec.title_zh for spec in V20_GAME_SPECS},
+        }
+        return labels[game_type]
 
     @staticmethod
     def _value_bool(value: Any) -> bool:

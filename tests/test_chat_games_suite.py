@@ -23,6 +23,7 @@ from astrbot_plugin_game_companion.chat_games import (
     is_target_visible,
     normalize_private_targets,
 )
+from astrbot_plugin_game_companion.chat_games_v20 import create_v20_chat_games
 from astrbot_plugin_game_companion.coupon_pouch import CouponPouchGame
 from astrbot_plugin_game_companion.daily_fortune import DailyFortuneGame
 from astrbot_plugin_game_companion.fate_dice import FateDiceGame
@@ -115,7 +116,9 @@ def _make_full_plugin(tmp_path: Path) -> GameCompanionPlugin:
         plugin.telepathy_sync,
         plugin.fate_dice,
         plugin.secret_capsule,
+        *create_v20_chat_games(tmp_path, strict=True),
     ):
+        setattr(plugin, game.descriptor.game_id, game)
         plugin.chat_games.register(game)
     plugin._apply_chat_games_settings_runtime()
     return plugin
@@ -878,9 +881,9 @@ async def test_admin_api_snapshot_config_and_actions_for_all_seven_games(
     assert get_resp["status"] == "ok"
     snap = get_resp["data"]
     assert snap["ok"] is True
-    assert snap["enabled_count"] == 7
-    assert snap["total_count"] == 7
-    assert len(snap["catalog"]) == 7
+    assert snap["enabled_count"] == 13
+    assert snap["total_count"] == 13
+    assert len(snap["catalog"]) == 13
     assert set(snap["games"]) == set(CHAT_GAME_IDS)
     assert len(snap["recent_conversations"]) == 2
     assert len(snap["private_conversations"]) == 1
@@ -921,7 +924,7 @@ async def test_admin_api_snapshot_config_and_actions_for_all_seven_games(
     cfg_resp_2 = await plugin.page_chat_games_config_update()
     assert cfg_resp_2["ok"] is True
     assert plugin.secret_capsule.enabled is False
-    assert cfg_resp_2["snapshot"]["enabled_count"] == 6
+    assert cfg_resp_2["snapshot"]["enabled_count"] == 12
 
     # 3) Nested {games: {...}} format
     monkeypatch.setattr(
@@ -1039,9 +1042,9 @@ async def test_game_menu_ui_card_and_text_include_dedicated_chat_games_box(
     plugin.group_rooms_enabled = True
     plugin.private_rooms_enabled = True
     logo_path = Path(__file__).resolve().parents[1] / "logo.png"
-    # Dedicated chat-games menu box covers all 7 registered chat games with no gaps/duplicates
+    # Dedicated chat-games menu box covers all 13 registered chat games with no gaps/duplicates
     listed_chat = [gid for gid, _name, _desc in CHAT_GAME_MENU_SECTION["games"]]
-    assert len(listed_chat) == len(set(listed_chat)) == 7
+    assert len(listed_chat) == len(set(listed_chat)) == 13
     assert set(listed_chat) == {g.descriptor.game_id for g in plugin.chat_games.all()}
 
     all_room = {gk: True for sec in MENU_SECTIONS for gk, _, _ in sec["games"]}
@@ -1072,8 +1075,8 @@ async def test_game_menu_ui_card_and_text_include_dedicated_chat_games_box(
     assert png_all is not None and png_all[:8] == b"\x89PNG\r\n\x1a\n"
     assert png_partial is not None and png_partial != png_all
     with Image.open(io.BytesIO(png_all)) as img:
-        assert img.width == 1160
-        assert img.height >= 1650
+        assert img.width == 1560
+        assert img.height >= 1500
 
     # Plain-text /game 菜单 文字 includes dedicated chat-games section and reflects disabled flags
     plugin.taboo_trap.enabled = False

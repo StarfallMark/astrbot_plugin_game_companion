@@ -377,6 +377,7 @@ select:focus-visible {
   margin: 0 auto;
   padding: 14px 0 46px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
 }
 
@@ -390,8 +391,6 @@ select:focus-visible {
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xl);
   background: var(--gc-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--gc-shadow-card);
 }
 
@@ -728,8 +727,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: 14px;
   background: var(--gc-surface);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--gc-shadow-card);
 }
 
@@ -804,8 +801,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-pill);
   background: var(--gc-surface);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   color: var(--gc-text-secondary);
   font-size: 12px;
   font-weight: 600;
@@ -925,8 +920,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-lg);
   background: var(--gc-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--gc-shadow-card);
   overflow: hidden;
   animation: gc-card-enter 340ms var(--gc-ease) backwards;
@@ -1092,8 +1085,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xl);
   background: var(--gc-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--gc-shadow-card);
   overflow: hidden;
 }
@@ -1538,8 +1529,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: 12px;
   background: var(--gc-surface);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
 }
 
 .filter-pill {
@@ -1585,8 +1574,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: 12px;
   background: var(--gc-surface);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
   transition: border-color 180ms var(--gc-ease), box-shadow 180ms var(--gc-ease);
 }
 
@@ -1659,8 +1646,6 @@ h2 {
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xl);
   background: var(--gc-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--gc-shadow-card);
   overflow: hidden;
   transition: transform 200ms var(--gc-ease), border-color 200ms var(--gc-ease);
@@ -2413,8 +2398,6 @@ dialog select option,
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xl);
   background: var(--gc-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--gc-shadow-card);
 }
 
@@ -2532,6 +2515,8 @@ dialog select option,
 /* Settings Panel */
 .settings-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 16px;
 }
 
@@ -2547,8 +2532,6 @@ dialog select option,
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xl);
   background: var(--gc-surface-strong);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   box-shadow: var(--gc-shadow-card);
 }
 
@@ -2597,8 +2580,11 @@ dialog select option,
 .settings-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .settings-toolbar {
@@ -2635,8 +2621,6 @@ dialog select option,
   border: 1px solid var(--gc-border);
   border-radius: var(--gc-radius-xl);
   background: var(--gc-surface);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   box-shadow: var(--gc-shadow-card);
   overflow: hidden;
   transition: border-color 180ms var(--gc-ease), opacity 200ms var(--gc-ease), transform 180ms var(--gc-ease);
@@ -2966,8 +2950,6 @@ dialog {
   background: var(--gc-surface-strong);
   color: var(--gc-text);
   box-shadow: var(--gc-shadow-dialog);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
 }
 
 dialog[open] {
@@ -2976,8 +2958,6 @@ dialog[open] {
 
 dialog::backdrop {
   background: var(--gc-backdrop);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
 }
 
 dialog form {
@@ -3110,8 +3090,6 @@ dialog footer {
   border: 1px solid var(--gc-border-strong);
   border-radius: 14px;
   background: var(--gc-surface-strong);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
   color: var(--gc-text);
   font-size: 13px;
   font-weight: 600;
@@ -3498,24 +3476,6 @@ html[data-perf="lite"] .ambient-backdrop {
   display: none !important;
 }
 
-html[data-perf="lite"] .manager-header,
-html[data-perf="lite"] .manager-tabs,
-html[data-perf="lite"] .latency-pill,
-html[data-perf="lite"] .metric-card,
-html[data-perf="lite"] .services-dock,
-html[data-perf="lite"] .filter-pills,
-html[data-perf="lite"] .search-box,
-html[data-perf="lite"] .room-card,
-html[data-perf="lite"] .empty-state,
-html[data-perf="lite"] .settings-header,
-html[data-perf="lite"] .game-setting-card,
-html[data-perf="lite"] dialog,
-html[data-perf="lite"] dialog::backdrop,
-html[data-perf="lite"] .toast {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-
 html[data-perf="lite"] *,
 html[data-perf="lite"] *::before,
 html[data-perf="lite"] *::after {
@@ -3639,25 +3599,6 @@ html[data-perf="lite"] .latency-pill:hover {
 
 .aurora {
   display: none !important;
-}
-
-.manager-header,
-.metric-card,
-.room-card,
-.panel-card,
-.settings-card,
-.settings-header,
-.empty-state,
-.engine-card,
-.toolbar,
-.search-wrap,
-.game-config-card,
-.category-tabs,
-.confirm-dialog,
-.modal-box,
-.toast {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
 }
 
 .manager-header {
@@ -4418,6 +4359,7 @@ html[data-perf="lite"] .latency-pill:hover {
 .memories-panel {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   gap: 18px;
 }
 
@@ -5360,10 +5302,10 @@ dialog input[type="radio"],
   flex-wrap: wrap;
 }
 
-/* 7-Game Interactive Catalog Grid */
+/* 13-Game Interactive Catalog Grid */
 .cg-catalog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
   gap: 11px;
 }
 
@@ -6176,5 +6118,406 @@ dialog.cg-dialog {
 
   .cg-pouch-item > button {
     align-self: flex-end;
+  }
+}
+
+/* ==========================================================================
+   v0.20.0 STARLIGHT DIRECTORY ATLAS (107 GAMES: 94 WEBUI + 13 CHAT-NATIVE)
+   ========================================================================== */
+
+.title-eyebrow-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.directory-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 20px;
+  padding: 1px 9px;
+  border-radius: var(--gc-radius-pill);
+  border: 1px solid var(--gc-gold-border, rgba(240, 185, 91, 0.36));
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+[data-theme="light"] .directory-summary-pill {
+  color: #8c6218;
+  border-color: rgba(140, 98, 24, 0.42);
+  background: rgba(156, 113, 36, 0.14);
+}
+
+/* Default & Category-themed Game Badges across all 94 WebUI games */
+.game-badge {
+  background: var(--gc-accent-soft);
+  border-color: var(--gc-border);
+  color: var(--gc-accent);
+}
+
+.game-badge.cat-chess,
+.game-category-icon.cat-chess {
+  background: var(--gc-gold-soft);
+  border-color: rgba(240, 185, 91, 0.34);
+  color: var(--gc-gold);
+}
+
+.game-badge.cat-duel,
+.game-category-icon.cat-duel {
+  background: var(--gc-sonar-soft);
+  border-color: rgba(45, 212, 191, 0.34);
+  color: var(--gc-sonar);
+}
+
+.game-badge.cat-cards,
+.game-category-icon.cat-cards {
+  background: var(--gc-crimson-soft);
+  border-color: rgba(244, 63, 94, 0.34);
+  color: var(--gc-crimson);
+}
+
+.game-badge.cat-party,
+.game-category-icon.cat-party {
+  background: var(--gc-rose-soft);
+  border-color: rgba(244, 114, 182, 0.34);
+  color: var(--gc-rose);
+}
+
+.game-badge.cat-arcade,
+.game-category-icon.cat-arcade {
+  background: var(--gc-info-soft);
+  border-color: rgba(56, 189, 248, 0.34);
+  color: var(--gc-info);
+}
+
+.game-badge.cat-coop,
+.game-category-icon.cat-coop {
+  background: var(--gc-accent-soft);
+  border-color: rgba(34, 197, 139, 0.34);
+  color: var(--gc-accent);
+}
+
+.game-badge.cat-economy,
+.game-category-icon.cat-economy {
+  background: var(--gc-amber-coral-soft);
+  border-color: rgba(251, 146, 60, 0.34);
+  color: var(--gc-amber-coral);
+}
+
+.game-badge.cat-deduction,
+.game-category-icon.cat-deduction {
+  background: var(--gc-violet-soft);
+  border-color: rgba(167, 139, 250, 0.34);
+  color: var(--gc-violet);
+}
+
+/* Directory Discovery Toolbar */
+.directory-toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.directory-toolbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.directory-toolbar .settings-search-box {
+  flex: 1 1 280px;
+  width: auto;
+  min-width: 0;
+}
+
+.lucky-pick-btn {
+  border-color: var(--gc-gold-border, rgba(240, 185, 91, 0.38));
+  background: var(--gc-gold-soft);
+  color: var(--gc-gold);
+  font-weight: 700;
+}
+
+.lucky-pick-btn:hover:not(:disabled) {
+  border-color: var(--gc-gold);
+  background: rgba(240, 185, 91, 0.22);
+}
+
+[data-theme="light"] .lucky-pick-btn {
+  color: #8c6218;
+  border-color: rgba(140, 98, 24, 0.44);
+  background: rgba(156, 113, 36, 0.13);
+}
+
+[data-theme="light"] .lucky-pick-btn:hover:not(:disabled) {
+  background: rgba(156, 113, 36, 0.22);
+}
+
+/* Lucky Pick Spotlight Banner */
+.lucky-pick-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--gc-radius-lg);
+  border: 1px solid var(--gc-gold-border, rgba(240, 185, 91, 0.44));
+  background: var(--gc-surface-strong);
+  box-shadow: 0 0 0 1px var(--gc-gold-soft), var(--gc-shadow-card);
+  min-width: 0;
+}
+
+.lucky-pick-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.lucky-pick-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lucky-pick-head-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.lucky-pick-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gc-gold);
+  letter-spacing: 0.03em;
+}
+
+[data-theme="light"] .lucky-pick-kicker {
+  color: #8c6218;
+}
+
+.lucky-pick-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--gc-text);
+}
+
+.lucky-pick-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--gc-text-secondary);
+  word-break: break-word;
+}
+
+.lucky-pick-hints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lucky-pick-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lucky-close-btn {
+  width: 33px;
+  height: 33px;
+}
+
+/* Category Group Headers inside #gameSettingsGrid */
+.game-category-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-top: 6px;
+  border-radius: var(--gc-radius-md);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+}
+
+.game-category-heading:first-child {
+  margin-top: 0;
+}
+
+.game-category-heading-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.game-category-icon {
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  border: 1px solid transparent;
+}
+
+.game-category-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.game-category-heading-title {
+  font-family: var(--gc-font-serif);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--gc-text);
+  letter-spacing: 0.03em;
+}
+
+.game-category-heading-count {
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--gc-muted);
+  padding: 2px 9px;
+  border-radius: var(--gc-radius-pill);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface);
+  white-space: nowrap;
+}
+
+.game-id-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--gc-radius-sm);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-input-bg);
+  color: var(--gc-muted);
+  font-family: var(--gc-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Lucky Pick Highlight Pulse on Target Card */
+@keyframes gc-lucky-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 2px var(--gc-gold), var(--gc-shadow-card);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(240, 185, 91, 0.52), var(--gc-shadow-card);
+  }
+}
+
+.game-setting-card.is-lucky-highlight {
+  border-color: var(--gc-gold);
+  box-shadow: 0 0 0 2px var(--gc-gold), var(--gc-shadow-card);
+  animation: gc-lucky-pulse 1.1s var(--gc-ease) 3;
+}
+
+/* v20 Chat Games Workshop Helpers */
+.cg-wyr-options {
+  display: grid;
+  gap: 6px;
+}
+
+.cg-wyr-opt {
+  padding: 7px 10px;
+  border-radius: var(--gc-radius-sm);
+  border: 1px solid var(--gc-border);
+  background: var(--gc-surface-soft);
+  color: var(--gc-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.cg-emoji-headline {
+  font-size: 16px;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+}
+
+/* Mobile 375px zero-horizontal-overflow polish */
+@media (max-width: 600px) {
+  .directory-toolbar-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .directory-toolbar .settings-search-box,
+  .lucky-pick-btn {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+
+  .lucky-pick-banner {
+    padding: 12px;
+  }
+
+  .lucky-pick-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .models-filter-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .game-setting-card {
+    padding: 14px;
+  }
+
+  .game-setting-card header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .game-toggle {
+    align-self: flex-start;
+  }
+}
+
+@media (max-width: 420px) {
+  .manager-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .manager-tab {
+    padding: 0 8px;
+    gap: 5px;
+    font-size: 12px;
+  }
+
+  .directory-summary-pill {
+    font-size: 10.5px;
+    white-space: normal;
+  }
+
+  .cg-dialog {
+    width: calc(100vw - 16px);
+  }
+
+  dialog form {
+    padding: 16px 14px;
   }
 }

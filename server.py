@@ -30,6 +30,8 @@ from .room_manager import (
     V13_DUEL_GAMES,
     V15_ALL_GAMES,
     V15_DUEL_GAMES,
+    V20_ALL_GAMES,
+    V20_DUEL_GAMES,
     RoomManager,
 )
 
@@ -60,6 +62,26 @@ class GameRoomServer:
         "v15_a.css",
         "v15_b.css",
         "v15_c.css",
+        "games_v20_board1.js",
+        "v20_board1.css",
+        "games_v20_board2.js",
+        "v20_board2.css",
+        "games_v20_duel1.js",
+        "v20_duel1.css",
+        "games_v20_duel2.js",
+        "v20_duel2.css",
+        "games_v20_card1.js",
+        "v20_card1.css",
+        "games_v20_card2.js",
+        "v20_card2.css",
+        "games_v20_arcade1.js",
+        "v20_arcade1.css",
+        "games_v20_arcade2.js",
+        "v20_arcade2.css",
+        "games_v20_puzzle.js",
+        "v20_puzzle.css",
+        "games_v20_party.js",
+        "v20_party.css",
         "starlight_sky.js",
         "starlight.css",
         "guest_bots.js",
@@ -317,6 +339,10 @@ class GameRoomServer:
             "/api/room/{access_token}/v15/action",
             self._v15_action,
         )
+        app.router.add_post(
+            "/api/room/{access_token}/v20/action",
+            self._v20_action,
+        )
         app.router.add_get("/api/room/{access_token}/profile", self._profile)
         app.router.add_post(
             "/api/room/{access_token}/draw/strokes", self._draw_strokes
@@ -506,7 +532,9 @@ class GameRoomServer:
             if key not in {"visitor_token", "options"} and key not in start_options:
                 start_options[key] = value
         is_v13_or_v15 = (
-            room.game_type in V13_ALL_GAMES or room.game_type in V15_ALL_GAMES
+            room.game_type in V13_ALL_GAMES
+            or room.game_type in V15_ALL_GAMES
+            or room.game_type in V20_ALL_GAMES
         )
         has_start_intent = any(
             key in payload
@@ -524,7 +552,11 @@ class GameRoomServer:
         )
         auto_start: bool | None = (
             False
-            if (room.game_type in V13_DUEL_GAMES or room.game_type in V15_DUEL_GAMES)
+            if (
+                room.game_type in V13_DUEL_GAMES
+                or room.game_type in V15_DUEL_GAMES
+                or room.game_type in V20_DUEL_GAMES
+            )
             and not has_start_intent
             else None
         )
@@ -555,7 +587,11 @@ class GameRoomServer:
                 start_options[key] = value
         default_side = (
             ""
-            if (room.game_type in V13_ALL_GAMES or room.game_type in V15_ALL_GAMES)
+            if (
+                room.game_type in V13_ALL_GAMES
+                or room.game_type in V15_ALL_GAMES
+                or room.game_type in V20_ALL_GAMES
+            )
             else "human_black"
         )
         await self.manager.start_game(
@@ -1349,6 +1385,16 @@ class GameRoomServer:
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
         result = await self.manager.v15_action(room, visitor_token, payload)
+        return self._response(
+            {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
+        )
+
+    async def _v20_action(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        result = await self.manager.v20_action(room, visitor_token, payload)
         return self._response(
             {**(result or {}), "room": self._room_snapshot(room, visitor_token)}
         )

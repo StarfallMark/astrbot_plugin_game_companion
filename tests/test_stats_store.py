@@ -18,7 +18,7 @@ PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_badge_definitions_and_lucide_icons_contract() -> None:
-    assert len(ALL_GAME_TYPES) == 62
+    assert len(ALL_GAME_TYPES) == 94
     assert set(GAME_LABELS) == set(ALL_GAME_TYPES)
     assert len(BADGE_DEFINITIONS) == 67
 
@@ -552,7 +552,7 @@ def test_backwards_compatibility_with_v04_and_v05_stats_json(tmp_path: Path) -> 
     assert profile["total_wins"] == 3
     assert profile["unlocked_badge_count"] == 2
     assert profile["total_badge_count"] == 67
-    assert len(profile["per_game"]) == 62
+    assert len(profile["per_game"]) == 94
     assert profile["per_game"]["codenames_duet"]["played"] == 0
     assert profile["per_game"]["tsuro"]["played"] == 0
     assert profile["per_game"]["peggle"]["played"] == 0

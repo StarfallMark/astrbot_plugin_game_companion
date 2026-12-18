@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import secrets
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -28,6 +29,15 @@ from .draw_relay import DrawRelayGame
 from .exploding_kittens import ExplodingKittensGame
 from .fate_roulette import FateRouletteGame
 from .game_2048 import Game2048
+from .games_v20.base import (
+    V20_ALL_GAMES as _V20_ALL_GAME_TYPES,
+)
+from .games_v20.base import (
+    V20DuelProtocol,
+    V20MultiProtocol,
+    v20_duel_game_classes,
+    v20_multi_game_classes,
+)
 from .go_game import GoGame
 from .gomoku import Difficulty, GomokuGame
 from .hanabi import HanabiGame
@@ -107,6 +117,15 @@ V15_MULTI_GAME_CLASSES = (
 )
 V15_GAME_CLASSES = (*V15_DUEL_GAME_CLASSES, *V15_MULTI_GAME_CLASSES)
 
+# v0.20.0 engines are resolved through the lazy ``games_v20`` registry so the
+# 32 modular engines never need to be hand-listed here.
+V20_DUEL_GAME_CLASSES: tuple[type[Any], ...] = v20_duel_game_classes()
+V20_MULTI_GAME_CLASSES: tuple[type[Any], ...] = v20_multi_game_classes()
+V20_GAME_CLASSES: tuple[type[Any], ...] = (
+    *V20_DUEL_GAME_CLASSES,
+    *V20_MULTI_GAME_CLASSES,
+)
+
 RoomSource = Literal["group", "private"]
 GameType = Literal[
     "gomoku",
@@ -171,6 +190,39 @@ GameType = Literal[
     "carcassonne",
     "starlight_court",
     "mini_trpg",
+    # v0.20.0 (32)
+    "jungle_chess",
+    "dark_xiangqi",
+    "luzhanqi",
+    "chinese_checkers",
+    "quoridor",
+    "mancala",
+    "dots_boxes",
+    "rummikub",
+    "jaipur",
+    "lost_cities",
+    "hanamikoji",
+    "yahtzee",
+    "starlight_duel",
+    "paodekuai",
+    "hearts",
+    "sevens",
+    "six_nimmt",
+    "coup",
+    "skull",
+    "diamant",
+    "tetris_vs",
+    "air_hockey",
+    "bubble_bobble",
+    "match3_duel",
+    "neon_snake",
+    "starlight_zuma",
+    "memory_duel",
+    "handle_idiom",
+    "nonogram",
+    "mirror_escape",
+    "fake_artist",
+    "starlight_dixit",
 ]
 RoomStatus = Literal[
     "waiting", "setup", "active", "finished", "rematch_pending", "paused", "closed"
@@ -442,10 +494,19 @@ class GameRoom:
         | CarcassonneGame
         | StarlightCourtGame
         | MiniTrpgGame
+        | V20DuelProtocol
+        | V20MultiProtocol
         | None
     ) = None
     v13_game: Any = None
     v15_game: Any = None
+    v20_game: Any = None
+    # v0.20.0 multiplayer seat mapping: visitor number -> engine player id.
+    v20_player_ids: dict[int, str] = field(default_factory=dict)
+    # Engine player ids that belonged to human seats when the round started.
+    v20_human_ids: list[str] = field(default_factory=list)
+    # Normalized start options of the current v0.20.0 round (reused by rematch).
+    v20_start_options: dict[str, Any] = field(default_factory=dict)
     scores: dict[GameType, GameScore] = field(
         default_factory=lambda: {
             "gomoku": GameScore(),
@@ -510,6 +571,7 @@ class GameRoom:
             "carcassonne": GameScore(),
             "starlight_court": GameScore(),
             "mini_trpg": GameScore(),
+            **{game_type: GameScore() for game_type in _V20_ALL_GAME_TYPES},
         }
     )
     party_defaults: dict[str, Any] = field(default_factory=dict)
@@ -543,24 +605,107 @@ class GameRoom:
 
     @property
     def active_game(self) -> Any:
-        """Return the active game instance across legacy, v0.13.0, and v0.15.0 engines."""
+        """Return the active game instance across legacy, v0.13, v0.15 and v0.20 engines."""
         if self.game is not None:
             return self.game
         if self.v13_game is not None:
             return self.v13_game
-        return self.v15_game
+        if self.v15_game is not None:
+            return self.v15_game
+        return self.v20_game
 
     def set_game(self, instance: Any) -> None:
-        """Assign an active game and synchronize ``v13_game`` / ``v15_game`` cleanly."""
+        """Assign an active game and synchronize ``v13/v15/v20_game`` mirrors cleanly."""
         self.game = instance
         self.v13_game = instance if isinstance(instance, V13_GAME_CLASSES) else None
         self.v15_game = instance if isinstance(instance, V15_GAME_CLASSES) else None
+        self.v20_game = instance if isinstance(instance, V20_GAME_CLASSES) else None
+        if self.v20_game is None:
+            self.v20_player_ids = {}
+            self.v20_human_ids = []
 
     def clear_game(self) -> None:
-        """Clear legacy, v0.13.0, and v0.15.0 active game references."""
+        """Clear legacy, v0.13, v0.15 and v0.20 active game references."""
         self.game = None
         self.v13_game = None
         self.v15_game = None
+        self.v20_game = None
+        self.v20_player_ids = {}
+        self.v20_human_ids = []
+
+    def v20_viewer_id(
+        self, visitor: Visitor | None, player_tokens: list[str] | None = None
+    ) -> str:
+        """Resolve the engine ``viewer_id`` for one browser in a v0.20.0 room.
+
+        Duel engines see ``"human"`` for the seated player and ``"spectator"``
+        for everyone else; multiplayer engines see the visitor's own player id
+        (``"h_<number>"``) or ``""`` for spectators / AI-taken-over seats.
+        """
+        active = self.active_game
+        if isinstance(active, V20_MULTI_GAME_CLASSES):
+            if visitor is None:
+                return ""
+            return str(self.v20_player_ids.get(visitor.number, "") or "")
+        if visitor is None:
+            return "spectator"
+        if player_tokens is None:
+            player_tokens = (
+                [seat.visitor_token for seat in self.multiplayer.seats]
+                if self.multiplayer.enabled
+                else ([self.player_token] if self.player_token else [])
+            )
+        return "human" if visitor.token in player_tokens else "spectator"
+
+    @staticmethod
+    def _v20_is_viewer_turn(
+        game: Any, viewer_id: str, snap: Mapping[str, Any]
+    ) -> bool:
+        if bool(getattr(game, "finished", False)):
+            return False
+        for key in ("is_your_turn", "is_my_turn", "your_turn", "can_act"):
+            value = snap.get(key)
+            if isinstance(value, bool):
+                return value
+        if isinstance(game, V20_MULTI_GAME_CLASSES):
+            if not viewer_id:
+                return False
+            pending_fn = getattr(game, "pending_player_ids", None)
+            try:
+                if callable(pending_fn):
+                    return viewer_id in set(pending_fn() or ())
+                return game.current_turn_player_id() == viewer_id
+            except Exception:
+                return False
+        if viewer_id != "human":
+            return False
+        turn = getattr(game, "turn", None)
+        if turn in ("human", "bot"):
+            return turn == "human"
+        try:
+            return not bool(game.is_bot_turn())
+        except Exception:
+            return False
+
+    def _v20_game_snapshot(
+        self, game: Any, visitor: Visitor | None, player_tokens: list[str]
+    ) -> dict[str, Any]:
+        """Serialize a v0.20.0 engine strictly from the requesting viewer's seat."""
+        is_multi = isinstance(game, V20_MULTI_GAME_CLASSES)
+        viewer_id = self.v20_viewer_id(visitor, player_tokens)
+        raw = game.to_dict(viewer_id=viewer_id)
+        snap: dict[str, Any] = dict(raw) if isinstance(raw, Mapping) else {}
+        snap.setdefault("game_type", self.game_type)
+        snap.setdefault("game_kind", "multi" if is_multi else "duel")
+        snap["v20"] = True
+        snap["viewer_id"] = viewer_id
+        snap["is_your_turn"] = self._v20_is_viewer_turn(game, viewer_id, snap)
+        if is_multi and "current_turn_player_id" not in snap:
+            try:
+                snap["current_turn_player_id"] = game.current_turn_player_id()
+            except Exception:
+                snap["current_turn_player_id"] = None
+        return snap
 
     @property
     def current_score(self) -> GameScore:
@@ -809,6 +954,7 @@ class GameRoom:
                     TexasHoldemGame,
                     *V13_MULTI_GAME_CLASSES,
                     *V15_MULTI_GAME_CLASSES,
+                    *V20_MULTI_GAME_CLASSES,
                 ),
             )
             and not active_game.finished
@@ -921,7 +1067,9 @@ class GameRoom:
                 )
             ],
             "game": (
-                active_game.public_snapshot(
+                self._v20_game_snapshot(active_game, visitor, player_tokens)
+                if isinstance(active_game, V20_GAME_CLASSES)
+                else active_game.public_snapshot(
                     "human"
                     if bool(visitor and visitor.token in player_tokens)
                     else "spectator"
@@ -1076,6 +1224,7 @@ class GameRoom:
             "texas_holdem_progress": self._texas_holdem_progress(),
             "v13_progress": self._v13_progress(),
             "v15_progress": self._v15_progress(),
+            "v20_progress": self._v20_progress(),
             "player_number": player.number if player else None,
             "player_numbers": [
                 self.visitors[token].number
@@ -1592,6 +1741,41 @@ class GameRoom:
             info["round"] = int(getattr(active, "round", 1))
             info["seat_count"] = len(getattr(active, "seats", ()))
             info["winner_label"] = str(getattr(active, "winner_label", ""))
+        return info
+
+    def _v20_progress(self) -> dict[str, object] | None:
+        active = self.active_game
+        if not isinstance(active, V20_GAME_CLASSES):
+            return None
+        is_multi = isinstance(active, V20_MULTI_GAME_CLASSES)
+        info: dict[str, object] = {
+            "game_type": str(getattr(active, "GAME_TYPE", self.game_type)),
+            "game_kind": "multi" if is_multi else "duel",
+            "mode": str(getattr(active, "mode", "") or ""),
+            "phase": str(getattr(active, "phase", "") or ""),
+            "finished": bool(getattr(active, "finished", False)),
+            "winner": str(getattr(active, "winner", "") or ""),
+            "winner_ids": [str(item) for item in (getattr(active, "winner_ids", None) or ())],
+            "move_count": int(getattr(active, "move_count", 0) or 0),
+            "status_text": str(getattr(active, "status_text", "") or "")[:160],
+        }
+        if is_multi:
+            try:
+                info["current_turn_player_id"] = active.current_turn_player_id()
+            except Exception:
+                info["current_turn_player_id"] = None
+            info["seat_count"] = int(
+                self.v20_start_options.get("target_players")
+                or len(self.v20_human_ids)
+            )
+            info["human_player_ids"] = list(self.v20_human_ids)
+            info["ai_controlled_humans"] = [
+                pid
+                for pid in self.v20_human_ids
+                if pid not in set(self.v20_player_ids.values())
+            ]
+        else:
+            info["turn"] = str(getattr(active, "turn", "") or "")
         return info
 
     def _v15_progress(self) -> dict[str, object] | None:

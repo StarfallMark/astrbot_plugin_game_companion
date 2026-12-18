@@ -31,6 +31,8 @@ from typing import Any, Literal
 
 from astrbot.api import logger
 
+from .games_v20.base import V20_SPECS_BY_TYPE as _V20_SPECS_BY_TYPE
+
 RecapScope = Literal["private", "group"]
 RecapDetailLevel = Literal["detailed", "result_only", "off"]
 
@@ -623,6 +625,109 @@ def _collect_participants(room: Any) -> tuple[list[dict[str, str]], list[str]]:
     return participants[:12], qqs[:16]
 
 
+def _v20_player_name(game: Any, player_id: str) -> str:
+    for player in getattr(game, "players", None) or ():
+        if isinstance(player, Mapping):
+            pid = str(player.get("id") or player.get("player_id") or "")
+            name = player.get("name")
+        else:
+            pid = str(
+                getattr(player, "id", "")
+                or getattr(player, "player_id", "")
+                or getattr(player, "seat_id", "")
+            )
+            name = getattr(player, "name", "")
+        if pid and pid == player_id:
+            return clean_recap_text(name or pid, max_len=24)
+    return ""
+
+
+def _extract_v20_details(game: Any) -> tuple[list[str], list[str], str, str]:
+    """0-Token recap extraction for the 32 v0.20.0 engines via ``get_result_summary``."""
+    highlights: list[str] = []
+    revealed: list[str] = []
+    move_excerpt = ""
+    winner_label = ""
+    summary: Mapping[str, Any] = {}
+    try:
+        raw_summary = game.get_result_summary()
+        if isinstance(raw_summary, Mapping):
+            summary = raw_summary
+    except Exception:
+        summary = {}
+
+    mode = str(getattr(game, "mode", "") or "")
+    mode_cn = {"solo": "单人挑战", "coop": "双人协作", "duel": "1v1 对决"}.get(mode, "")
+    score_text = clean_recap_text(summary.get("score_text"), max_len=120)
+    if score_text:
+        highlights.append(f"{mode_cn}·{score_text}" if mode_cn else score_text)
+    raw_highlights = summary.get("highlights")
+    if isinstance(raw_highlights, Sequence) and not isinstance(raw_highlights, str):
+        for item in raw_highlights:
+            text = item.get("text") if isinstance(item, Mapping) else item
+            cleaned = clean_recap_text(text, max_len=100)
+            if cleaned and cleaned not in highlights:
+                highlights.append(cleaned)
+    move_count = summary.get("move_count", getattr(game, "move_count", 0))
+    if isinstance(move_count, int) and not isinstance(move_count, bool) and move_count > 0:
+        highlights.append(f"本局共推进 {move_count} 步")
+
+    if bool(getattr(game, "finished", False)):
+        for key in ("revealed_facts", "revealed", "reveal"):
+            raw_rev = summary.get(key)
+            if isinstance(raw_rev, str):
+                raw_rev = [raw_rev]
+            if isinstance(raw_rev, Sequence):
+                for item in raw_rev:
+                    cleaned = clean_recap_text(item, max_len=100)
+                    if cleaned and cleaned not in revealed:
+                        revealed.append(cleaned)
+
+    events = getattr(game, "events", None)
+    if isinstance(events, list) and events:
+        tail: list[str] = []
+        for ev in events[-3:]:
+            text = ev.get("text") if isinstance(ev, Mapping) else ev
+            cleaned = clean_recap_text(text, max_len=70)
+            if cleaned:
+                tail.append(cleaned)
+        if tail:
+            move_excerpt = "末段动态：" + "；".join(tail)
+
+    raw_wl = summary.get("winner_label")
+    if raw_wl:
+        winner_label = clean_recap_text(raw_wl, max_len=60)
+    else:
+        winner = str(summary.get("winner") or getattr(game, "winner", "") or "")
+        fixed = {
+            "human": "玩家",
+            "bot": "Bot",
+            "draw": "平局",
+            "team": "玩家与 Bot 携手通关",
+        }
+        if winner in fixed:
+            winner_label = fixed[winner]
+        else:
+            ids = [
+                str(item)
+                for item in (getattr(game, "winner_ids", None) or ())
+                if item
+            ]
+            names = [name for name in (_v20_player_name(game, pid) for pid in ids) if name]
+            if names:
+                winner_label = "、".join(names[:4])
+            elif winner:
+                winner_label = _v20_player_name(game, winner) or clean_recap_text(
+                    winner, max_len=24
+                )
+    return (
+        highlights[:6],
+        revealed[:6],
+        clean_recap_text(move_excerpt, max_len=240),
+        winner_label,
+    )
+
+
 def _extract_game_details(
     game_type: str,
     game: Any,
@@ -660,6 +765,10 @@ def _extract_game_details(
                 snap = {}
         except Exception:
             snap = {}
+
+    # 0. v0.20.0 modular engines expose a uniform ``get_result_summary()`` contract
+    if gt in _V20_SPECS_BY_TYPE:
+        return _extract_v20_details(game)
 
     # 1. Classic & Modern Board / Chess games
     if gt == "gomoku":

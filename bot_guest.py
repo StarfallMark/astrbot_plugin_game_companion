@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from .games_v20.base import V20_GAME_SPECS
 from .models import GameRoom
 
 BotKind = Literal["external", "local_guest"]
@@ -63,6 +64,14 @@ V15_MULTI_GAMES: frozenset[str] = frozenset(
     }
 )
 V15_ALL_GAMES: frozenset[str] = V15_DUEL_GAMES | V15_MULTI_GAMES
+
+V20_DUEL_GAMES: frozenset[str] = frozenset(
+    spec.game_type for spec in V20_GAME_SPECS if spec.kind == "duel"
+)
+V20_MULTI_GAMES: frozenset[str] = frozenset(
+    spec.game_type for spec in V20_GAME_SPECS if spec.kind == "multi"
+)
+V20_ALL_GAMES: frozenset[str] = V20_DUEL_GAMES | V20_MULTI_GAMES
 
 GAME_LABELS: dict[str, str] = {
     "gomoku": "五子棋",
@@ -127,6 +136,7 @@ GAME_LABELS: dict[str, str] = {
     "carcassonne": "星界卡卡颂",
     "starlight_court": "星穹荒诞法庭",
     "mini_trpg": "10回合微跑团",
+    **{spec.game_type: spec.title_zh for spec in V20_GAME_SPECS},
 }
 
 _CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -3366,6 +3376,50 @@ def _hint_classic_games(
     )
 
 
+_V20_ACTION_LIST_KEYS: tuple[str, ...] = (
+    "legal_actions",
+    "valid_actions",
+    "available_actions",
+    "legal_moves",
+    "actions",
+)
+
+
+def _hint_v20_generic(game_type: str, gs: Mapping[str, Any]) -> dict[str, Any]:
+    """Zero-leak hint for v0.20 engines built only from the viewer's ``to_dict``."""
+    label = game_label(game_type)
+    if gs.get("finished") is True:
+        return _hint(is_your_turn=False, can_act=False, summary=f"{label}已结束。")
+    examples: list[dict[str, Any]] = []
+    for key in _V20_ACTION_LIST_KEYS:
+        raw = gs.get(key)
+        if not isinstance(raw, list):
+            continue
+        for item in raw:
+            if isinstance(item, Mapping) and isinstance(item.get("action"), str):
+                examples.append(dict(item))
+            if len(examples) >= 4:
+                break
+        if examples:
+            break
+    status = sanitize_bot_text(gs.get("status_text"), max_len=160)
+    if not bool(gs.get("is_your_turn")):
+        return _hint(
+            is_your_turn=False,
+            can_act=False,
+            summary=status or f"{label}：等待其他玩家或 Bot 行动。",
+            examples=examples,
+            recommended_fallback=None,
+        )
+    return _hint(
+        is_your_turn=True,
+        can_act=True,
+        summary=status or f"轮到你在{label}中行动，请参考 game 字段中的合法操作。",
+        examples=examples,
+        recommended_fallback=examples[0] if examples else None,
+    )
+
+
 def build_legal_actions_hint(
     room: GameRoom,
     viewer_token: str,
@@ -3437,6 +3491,10 @@ def build_legal_actions_hint(
     gs = isolated.get("game")
     if not isinstance(gs, Mapping):
         return _hint(is_your_turn=False, can_act=False, summary="当前暂无活跃对局状态。")
+
+    # 32 v20 games (uniform viewer-isolated ``to_dict`` contract)
+    if game_type in V20_ALL_GAMES:
+        return _hint_v20_generic(game_type, gs)
 
     # 14 v15 games
     if game_type == "planet_merge":
@@ -3619,7 +3677,11 @@ async def dispatch_bot_action(
                 start_options[k] = v
         default_side = (
             ""
-            if (game_type in V13_ALL_GAMES or game_type in V15_ALL_GAMES)
+            if (
+                game_type in V13_ALL_GAMES
+                or game_type in V15_ALL_GAMES
+                or game_type in V20_ALL_GAMES
+            )
             else "human_black"
         )
         await manager.start_game(
@@ -3638,6 +3700,12 @@ async def dispatch_bot_action(
     if action in {"resign", "give_up"}:
         await manager.resign(room, visitor_token=visitor_token)
         return {"action": "resign", "resigned": True}
+
+    # 32 v20 games
+    if game_type in V20_ALL_GAMES:
+        v20_payload = {k: v for k, v in data.items() if k != "visitor_token"}
+        result = await manager.v20_action(room, visitor_token, v20_payload)
+        return dict(result) if isinstance(result, Mapping) else {"action": action}
 
     # 14 v15 games
     if game_type in V15_ALL_GAMES:

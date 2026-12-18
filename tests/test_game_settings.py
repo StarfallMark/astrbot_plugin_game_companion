@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from astrbot_plugin_game_companion.blackjack import BlackjackCard, BlackjackGame
+from astrbot_plugin_game_companion.games_v20.base import V20_ALL_GAMES
 from astrbot_plugin_game_companion.main import GameCompanionPlugin
 from astrbot_plugin_game_companion.room_manager import RoomManager
 
@@ -92,7 +93,9 @@ def test_settings_snapshot_contains_every_game_and_editable_values() -> None:
         "carcassonne",
         "starlight_court",
         "mini_trpg",
+        *V20_ALL_GAMES,
     }
+    assert len(games) == 94
     assert all(item["enabled"] is True for item in games.values())
     pig_fields = {item["key"]: item for item in games["pig_dice"]["fields"]}
     assert pig_fields["target_score"]["value"] == 50

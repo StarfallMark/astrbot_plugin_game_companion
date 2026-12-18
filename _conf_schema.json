@@ -1926,6 +1926,646 @@
       }
     }
   },
+  "jungle_chess": {
+    "description": "斗兽棋",
+    "type": "object",
+    "hint": "9×7 河道兽穴经典棋类：象狮虎豹狼狗猫鼠食物链克制、鼠可下河制象与狮虎跳河（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用斗兽棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "dark_xiangqi": {
+    "description": "象棋翻翻棋",
+    "type": "object",
+    "hint": "4×8 半盘暗棋象棋：首翻定红黑、兵卒克帅将、炮隔子远击，严格零剧透隐藏未翻棋子（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用象棋翻翻棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "luzhanqi": {
+    "description": "军棋",
+    "type": "object",
+    "hint": "12×5 铁路行营陆战棋：支持暗棋侦察与明棋模式、工兵铁路拐弯排雷、行营庇护与夺旗决胜（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用军棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "chinese_checkers": {
+    "description": "中国跳棋",
+    "type": "object",
+    "hint": "2–6 人 121 孔六角星盘跳棋（支持 AI 补位），连环搭桥飞跳直抵对角星巢（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用中国跳棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "quoridor": {
+    "description": "步步为营",
+    "type": "object",
+    "hint": "9×9 抽象策略迷宫筑墙棋：手持十墙封路绕行与越子借跳，先抵对岸称王（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用步步为营",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "mancala": {
+    "description": "播棋",
+    "type": "object",
+    "hint": "2×6 经典卡拉播棋：巧算落点触发尾子入库连动与空坑对岸截胡（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用播棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "dots_boxes": {
+    "description": "点格棋",
+    "type": "object",
+    "hint": "星点连线封格策略对决：连点成格获额外连走，长链牺牲与双交叉陷阱博弈（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用点格棋",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "rummikub": {
+    "description": "拉密",
+    "type": "object",
+    "hint": "2–4 人 106 块数字砖以色列麻将（支持 AI 补位），破冰 30 分与全场自由拆组重组（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用拉密",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "jaipur": {
+    "description": "斋浦尔",
+    "type": "object",
+    "hint": "1v1 星市商贸经典双人桌游：7 张手牌上限、骆驼换货、三四五连售红利与三局两胜（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用斋浦尔",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "lost_cities": {
+    "description": "失落的城市",
+    "type": "object",
+    "hint": "1v1 五大古星遗迹探险卡牌：升序出牌、投资翻倍豪赌与 -20 分启动成本风险博弈（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用失落的城市",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "hanamikoji": {
+    "description": "花见小路",
+    "type": "object",
+    "hint": "1v1 七位星灵花魁心理暗战：密藏、弃二、赠一留二与二选二分堆四大行动博弈（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用花见小路",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "yahtzee": {
+    "description": "快艇骰子",
+    "type": "object",
+    "hint": "1v1 五骰三掷 13 轮经典骰弈：保留骰面冲刺上区 63 分红利与五同快艇暴击（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用快艇骰子",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_duel": {
+    "description": "星穹双城对决",
+    "type": "object",
+    "hint": "1v1 三纪元金字塔文明卡牌对决：军事拔河绝杀、科技符号绝杀、星光奇观与进步代币（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹双城对决",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "paodekuai": {
+    "description": "跑得快",
+    "type": "object",
+    "hint": "3 人 48 张极速扑克（支持 AI 补位）：黑桃 3 先手、有大必管、报单顶大、炸弹加分与春天翻倍（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用跑得快",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "hearts": {
+    "description": "红心大战",
+    "type": "object",
+    "hint": "4 人 52 张经典避分墩牌（支持 AI 补位）：开局传牌躲黑桃 Q 与红心，或全收 26 分猪羊变色（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用红心大战",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "sevens": {
+    "description": "憋七",
+    "type": "object",
+    "hint": "3–4 人黑桃 7 起手扑克接龙（支持 AI 补位）：控牌卡位迫使对手扣大牌罚分，最低罚分胜出（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用憋七",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "six_nimmt": {
+    "description": "谁是牛头王",
+    "type": "object",
+    "hint": "2–8 人同步暗出派对卡牌（支持 AI 补位）：104 张牛头牌升序落列，踩中第六张全行吞牛头（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用谁是牛头王",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "coup": {
+    "description": "政变",
+    "type": "object",
+    "hint": "2–6 人宫廷吹牛心理暗战（支持 AI 补位）：五大身份虚实难辨、质疑反制与十币强制政变（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用政变",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "skull": {
+    "description": "骷髅玫瑰",
+    "type": "object",
+    "hint": "2–6 人极简心理叫价派对（支持 AI 补位）：暗盖玫瑰或骷髅步步叫价，盲翻赌胆连胜两轮（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用骷髅玫瑰",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "diamant": {
+    "description": "星窟探险",
+    "type": "object",
+    "hint": "2–6 人五轮贪心探宝派对（支持 AI 补位）：同步抉择深入分宝或独返独吞圣物，双险归零（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星窟探险",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "tetris_vs": {
+    "description": "星穹俄罗斯方块对战",
+    "type": "object",
+    "hint": "7-Bag 双屏俄罗斯方块竞技与 40 行单人冲刺：暂存连消、T-Spin 垃圾行互攻（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹俄罗斯方块对战",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "air_hockey": {
+    "description": "霓虹空气曲棍球",
+    "type": "object",
+    "hint": "60fps 霓虹物理冰球台对战：贴墙高速折射与极速抽射，7 球决胜（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用霓虹空气曲棍球",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "bubble_bobble": {
+    "description": "星晶泡泡龙对决",
+    "type": "object",
+    "hint": "六角蜂窝折射泡泡龙：三连爆破引发悬空晶球大雪崩与对手干扰泡压制，支持单人挑战（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星晶泡泡龙对决",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "match3_duel": {
+    "description": "星穹三消对战",
+    "type": "object",
+    "hint": "8×8 共享宝石盘 1v1 三消 RPG 对攻：四消连动、护盾回血与星灵技能爆发（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹三消对战",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "neon_snake": {
+    "description": "光轮贪吃蛇",
+    "type": "object",
+    "hint": "20×16 霓虹光轮双蛇竞技场：五局三胜抢食黄金星果并用光尾围堵封杀（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用光轮贪吃蛇",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_zuma": {
+    "description": "星轨祖玛",
+    "type": "object",
+    "hint": "螺旋星轨弹珠消除与 1v1 竞速：磁吸回退连锁爆破守卫星穹，支持单人闯关（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星轨祖玛",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "memory_duel": {
+    "description": "技能记忆翻牌",
+    "type": "object",
+    "hint": "6×6 十八星象配对翻牌对战：连击额外回合与星视偷窥、星云洗牌战术技能卡（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用技能记忆翻牌",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "handle_idiom": {
+    "description": "汉兜成语",
+    "type": "object",
+    "hint": "四字成语声母/韵母/声调/字形四维推理（汉字 Wordle），支持 1v1 竞速与单人猜词（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用汉兜成语",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "nonogram": {
+    "description": "星图数织",
+    "type": "object",
+    "hint": "5×5 至 10×10 行列数字逻辑绘图，支持单人解谜、1v1 竞速与双人协作点亮像素星画（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星图数织",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "mirror_escape": {
+    "description": "星穹镜像密室",
+    "type": "object",
+    "hint": "2 人非对称协作解谜逃生：星图领航员握蓝图、机关操作员调机关，连破符文锁/棱镜阵/引力仪（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹镜像密室",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "fake_artist": {
+    "description": "伪装画家",
+    "type": "object",
+    "hint": "3–6 人一笔共画推理派对（支持 AI 补位）：每人每轮仅落一笔共绘主题，投票揪出不知题词的潜伏画师（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用伪装画家",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
+  "starlight_dixit": {
+    "description": "星穹画语",
+    "type": "object",
+    "hint": "3–6 人 64 张星象意境画牌派对（支持 AI 补位）：诗意点题、迷惑混淆与共鸣计分（0-Token）。",
+    "items": {
+      "enabled": {
+        "description": "启用星穹画语",
+        "type": "bool",
+        "default": true,
+        "hint": "关闭后群聊、私聊与管理台切换列表将隐藏此游戏。"
+      },
+      "provider_id": {
+        "description": "专属模型（留空回退对话主模型）",
+        "type": "string",
+        "default": "",
+        "_special": "select_provider",
+        "hint": "可选。留空跟随「通用游戏模型」（若通用模型为无则回退对话主模型）；填 __main__ 可强制回退当前会话对话主模型。"
+      }
+    }
+  },
   "guest_bots": {
     "description": "客座 Bot 与跨实例联机",
     "type": "object",
@@ -1964,9 +2604,9 @@
     }
   },
   "chat_games": {
-    "description": "纯对话日常互动（7 款轻玩法）",
+    "description": "纯对话日常互动（13 款轻玩法）",
     "type": "object",
-    "hint": "直接在 QQ / 微信主聊天中触发的 7 款日常互动玩法（双向盲盒、禁词地雷、心动扭蛋券包、每日奇遇签、心灵感应盲答、命运骰与剧情卡、暗号惊喜胶囊），不跳转 WebUI 游戏房间，也不进入棋牌对局复盘记忆，天然融入日常对话与外部记忆插件。",
+    "hint": "直接在 QQ / 微信主聊天中触发的 13 款日常互动玩法（双向盲盒、禁词地雷、心动扭蛋券包、每日奇遇签、心灵感应盲答、命运骰与剧情卡、暗号惊喜胶囊、数字炸弹、灵魂二选一、成语接龙/飞花令、一句故事接龙、Emoji猜词大作战、日常心动悬赏），不跳转 WebUI 游戏房间，也不进入棋牌对局复盘记忆，天然融入日常对话与外部记忆插件。",
     "items": {
       "surprise_box_enabled": {
         "description": "启用「双向惊喜盲盒」",
@@ -2129,6 +2769,132 @@
         "type": "bool",
         "default": true,
         "hint": "开启后私聊中可封存与被动触发暗号/定时惊喜胶囊。"
+      },
+      "number_bomb_enabled": {
+        "description": "启用「数字炸弹」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持区间夹击猜数字炸弹，踩雷自动抽取趣味惩罚/彩蛋卡（严禁剧透暗雷数字）。"
+      },
+      "number_bomb_allow_group": {
+        "description": "允许在群聊中玩数字炸弹",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊成员可共同参与轮流猜数字炸弹。"
+      },
+      "number_bomb_allow_private": {
+        "description": "允许在私聊中玩数字炸弹",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可随时与 Bot 对战或单人拆数字炸弹。"
+      },
+      "would_you_rather_enabled": {
+        "description": "启用「灵魂二选一」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持脑洞/日常/心动/荒诞两难二选一盲锁同步揭晓与默契统计。"
+      },
+      "would_you_rather_allow_group": {
+        "description": "允许在群聊中玩灵魂二选一",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中也可随时发起灵魂二选一互动。"
+      },
+      "would_you_rather_allow_private": {
+        "description": "允许在私聊中玩灵魂二选一",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可随时与 Bot 盲锁二选一并支持仅指定私聊可见的专属题。"
+      },
+      "idiom_relay_enabled": {
+        "description": "启用「成语接龙/飞花令」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持内置 950+ 成语精准/谐音接龙与 24 主题古诗词飞花令 3 血擂台。"
+      },
+      "idiom_relay_allow_group": {
+        "description": "允许在群聊中玩成语接龙/飞花令",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中也可共同参与成语接龙与飞花令擂台。"
+      },
+      "idiom_relay_allow_private": {
+        "description": "允许在私聊中玩成语接龙/飞花令",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可与 Bot 进行成语接龙或诗词飞花令。"
+      },
+      "idiom_relay_default_homophone": {
+        "description": "成语接龙默认允许同音谐音字",
+        "type": "bool",
+        "default": false,
+        "hint": "关闭时需严格同字接龙；开启后默认允许同音字谐音接龙，对局中仍可随时切换。"
+      },
+      "story_relay_enabled": {
+        "description": "启用「一句故事接龙」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持 6 大题材一人一句接力创作怪诞微小说，尾声神反转并自动归档全文。"
+      },
+      "story_relay_allow_group": {
+        "description": "允许在群聊中玩一句故事接龙",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊成员可共同续写并归档群聊怪诞微小说。"
+      },
+      "story_relay_allow_private": {
+        "description": "允许在私聊中玩一句故事接龙",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可与 Bot 轮流续写并保存专属微小说归档。"
+      },
+      "story_relay_default_target_length": {
+        "description": "故事接龙默认完结句数",
+        "type": "int",
+        "default": 8,
+        "hint": "范围 4-24；续写达到该句数后自动收尾归档完整小故事。"
+      },
+      "emoji_charades_enabled": {
+        "description": "启用「Emoji猜词大作战」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持系统出 Emoji 猜词与用户反向出 Emoji 考 Bot，严格防剧透。"
+      },
+      "emoji_charades_allow_group": {
+        "description": "允许在群聊中玩 Emoji 猜词大作战",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊成员可共同竞猜 Emoji 谜题。"
+      },
+      "emoji_charades_allow_private": {
+        "description": "允许在私聊中玩 Emoji 猜词大作战",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可随时双向出题玩 Emoji 猜词。"
+      },
+      "emoji_charades_max_tries": {
+        "description": "Emoji 猜词每题最多猜测次数",
+        "type": "int",
+        "default": 5,
+        "hint": "范围 2-10；超过次数未猜中将自动揭晓谜底。"
+      },
+      "daily_quest_enabled": {
+        "description": "启用「日常心动悬赏」",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后支持每日趣味陪伴悬赏、互相发布任务、星光集章打卡与星光兑换专属互动奖励。"
+      },
+      "daily_quest_allow_group": {
+        "description": "允许在群聊中玩日常心动悬赏",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后群聊中也可抽取日常悬赏与集星兑换。"
+      },
+      "daily_quest_allow_private": {
+        "description": "允许在私聊中玩日常心动悬赏",
+        "type": "bool",
+        "default": true,
+        "hint": "开启后私聊中可双向发布悬赏任务、打卡集星并支持仅私聊可见的专属奖励。"
       }
     }
   }

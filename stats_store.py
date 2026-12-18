@@ -13,6 +13,8 @@ from typing import Any, Literal
 
 from astrbot.api import logger
 
+from .games_v20.base import V20_GAME_SPECS
+
 MatchOutcome = Literal["win", "loss", "draw"]
 BadgeTier = Literal["bronze", "silver", "gold", "mythic"]
 
@@ -79,6 +81,7 @@ ALL_GAME_TYPES: tuple[str, ...] = (
     "carcassonne",
     "starlight_court",
     "mini_trpg",
+    *(spec.game_type for spec in V20_GAME_SPECS),
 )
 
 SHOWSTOPPER_GAME_TYPES: tuple[str, ...] = (
@@ -129,6 +132,8 @@ V15_GAME_TYPES: tuple[str, ...] = (
     "starlight_court",
     "mini_trpg",
 )
+
+V20_GAME_TYPES: tuple[str, ...] = tuple(spec.game_type for spec in V20_GAME_SPECS)
 
 GAME_LABELS: dict[str, str] = {
     "gomoku": "五子棋",
@@ -193,6 +198,7 @@ GAME_LABELS: dict[str, str] = {
     "carcassonne": "星界卡卡颂",
     "starlight_court": "星穹荒诞法庭",
     "mini_trpg": "10回合微跑团",
+    **{spec.game_type: spec.title_zh for spec in V20_GAME_SPECS},
 }
 
 _VALID_OUTCOMES = frozenset({"win", "loss", "draw"})

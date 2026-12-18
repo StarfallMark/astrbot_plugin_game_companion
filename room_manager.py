@@ -39,6 +39,12 @@ from .draw_relay import DrawRelayGame
 from .exploding_kittens import ExplodingKittensGame
 from .fate_roulette import FateRouletteGame
 from .game_2048 import Game2048
+from .games_v20.base import (
+    V20_GAME_SPECS,
+    V20_SPECS_BY_TYPE,
+    is_strict_int as _v20_is_strict_int,
+    load_v20_game_class,
+)
 from .go_game import GoGame
 from .gomoku import BLACK, WHITE, Difficulty, GomokuGame
 from .hanabi import SUIT_LABELS as _HANABI_COLOR_LABELS
@@ -61,6 +67,9 @@ from .models import (
     V15_DUEL_GAME_CLASSES,
     V15_GAME_CLASSES,
     V15_MULTI_GAME_CLASSES,
+    V20_DUEL_GAME_CLASSES,
+    V20_GAME_CLASSES,
+    V20_MULTI_GAME_CLASSES,
     GameRoom,
     GameType,
     MultiplayerState,
@@ -188,10 +197,44 @@ V15_MULTI_GAMES: tuple[GameType, ...] = (
 
 V15_ALL_GAMES: tuple[GameType, ...] = (*V15_DUEL_GAMES, *V15_MULTI_GAMES)
 
+# v0.20.0: 32 modular engines registered through ``games_v20.base.V20_GAME_SPECS``.
+V20_DUEL_GAMES: tuple[GameType, ...] = tuple(  # type: ignore[assignment]
+    spec.game_type for spec in V20_GAME_SPECS if spec.kind == "duel"
+)
+V20_MULTI_GAMES: tuple[GameType, ...] = tuple(  # type: ignore[assignment]
+    spec.game_type for spec in V20_GAME_SPECS if spec.kind == "multi"
+)
+V20_ALL_GAMES: tuple[GameType, ...] = tuple(  # type: ignore[assignment]
+    spec.game_type for spec in V20_GAME_SPECS
+)
+V20_GAME_LABELS: dict[str, str] = {
+    spec.game_type: spec.title_zh for spec in V20_GAME_SPECS
+}
+# Safety caps so a misbehaving engine can never spin the event loop forever.
+V20_MAX_DUEL_BOT_STEPS = 96
+V20_MAX_MULTI_AI_STEPS = 128
+V20_MAX_RETURNED_EVENTS = 64
+# Start-option keys consumed by the room layer and never forwarded to engines.
+_V20_ROOM_OPTION_KEYS: frozenset[str] = frozenset(
+    {
+        "action",
+        "visitor_token",
+        "options",
+        "side",
+        "board_id",
+        "fill_ai",
+        "target_players",
+        "difficulty",
+        "players",
+        "seed",
+    }
+)
+
 MULTIPLAYER_LOBBY_GAMES: tuple[GameType, ...] = (
     *PARTY_V10_GAMES,
     *V13_MULTI_GAMES,
     *V15_MULTI_GAMES,
+    *V20_MULTI_GAMES,
 )
 
 SUPPORTED_GAMES: tuple[GameType, ...] = (
@@ -224,6 +267,7 @@ SUPPORTED_GAMES: tuple[GameType, ...] = (
     *PARTY_V10_GAMES,
     *V13_ALL_GAMES,
     *V15_ALL_GAMES,
+    *V20_ALL_GAMES,
 )
 
 COOP_V7_GAMES = (
@@ -290,10 +334,17 @@ V15_MULTI_CAPACITIES: dict[GameType, int] = {
     "mini_trpg": MiniTrpgGame.MAX_PLAYERS,
 }
 
+V20_MULTI_CAPACITIES: dict[GameType, int] = {
+    spec.game_type: spec.max_players  # type: ignore[misc]
+    for spec in V20_GAME_SPECS
+    if spec.kind == "multi"
+}
+
 MULTIPLAYER_LOBBY_CAPACITIES: dict[GameType, int] = {
     **PARTY_V10_CAPACITIES,
     **V13_MULTI_CAPACITIES,
     **V15_MULTI_CAPACITIES,
+    **V20_MULTI_CAPACITIES,
 }
 
 # (min_players, max_players, default_players)
@@ -361,10 +412,21 @@ V15_MULTI_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
     "mini_trpg": (1, 4, 3),
 }
 
+V20_MULTI_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
+    spec.game_type: (  # type: ignore[misc]
+        spec.min_players,
+        spec.max_players,
+        spec.default_players,
+    )
+    for spec in V20_GAME_SPECS
+    if spec.kind == "multi"
+}
+
 MULTIPLAYER_LOBBY_PLAYER_BOUNDS: dict[GameType, tuple[int, int, int]] = {
     **PARTY_V10_PLAYER_BOUNDS,
     **V13_MULTI_PLAYER_BOUNDS,
     **V15_MULTI_PLAYER_BOUNDS,
+    **V20_MULTI_PLAYER_BOUNDS,
 }
 
 _PARTY_AI_NAMES: tuple[str, ...] = (
@@ -1061,6 +1123,7 @@ class RoomManager:
         """Remove a Guest Bot, vacate its seat, revoke registry session, and announce departure."""
         dealer_ready = False
         v15_multi_takeover = False
+        v20_multi_takeover = False
         was_player = False
         async with room.lock:
             visitor: Visitor | None = None
@@ -1118,6 +1181,7 @@ class RoomManager:
                         departing_seat.is_ai = True
                         departing_seat.visitor_number = None
                         v15_multi_takeover = True
+                v20_multi_takeover = self._v20_takeover_visitor_locked(room, visitor)
             visitor.connected = False
             visitor.left_at = time.time()
             room.visitors.pop(visitor.token, None)
@@ -1151,6 +1215,11 @@ class RoomManager:
             await self._blackjack_dealer_turn(room)
         if v15_multi_takeover and room.status == "active":
             await self._advance_v15_multi_ai(room)
+            active_after = room.active_game
+            if active_after is not None and active_after.finished:
+                await self._finish_game(room)
+        if v20_multi_takeover and room.status == "active":
+            await self._advance_v20_multi_ai(room)
             active_after = room.active_game
             if active_after is not None and active_after.finished:
                 await self._finish_game(room)
@@ -1245,7 +1314,10 @@ class RoomManager:
         active = room.active_game
         return bool(
             room.status == "active"
-            and isinstance(active, (BlackjackGame, *MULTIPLAYER_LOBBY_GAME_CLASSES))
+            and isinstance(
+                active,
+                (BlackjackGame, *MULTIPLAYER_LOBBY_GAME_CLASSES, *V20_MULTI_GAME_CLASSES),
+            )
             and not active.finished
         )
 
@@ -2088,6 +2160,21 @@ class RoomManager:
                     )
                 )
                 side_label = ""
+            elif room.game_type in V20_DUEL_GAMES:
+                room.set_game(
+                    self._create_v20_duel_game_locked(
+                        room, room.game_type, options=options
+                    )
+                )
+                side_label = ""
+            elif room.game_type in V20_MULTI_GAMES:
+                room.party_defaults = self._party_defaults_dict()
+                room.set_game(
+                    self._create_v20_multi_game_locked(
+                        room, room.game_type, options=options
+                    )
+                )
+                side_label = ""
             else:
                 room.game = TurtleSoupGame(
                     difficulty=room.difficulty,
@@ -2100,6 +2187,8 @@ class RoomManager:
                 room.v13_game = None
             if not isinstance(room.game, V15_GAME_CLASSES):
                 room.v15_game = None
+            if not isinstance(room.game, V20_GAME_CLASSES):
+                room.v20_game = None
             room.recent_unlocked_badges.clear()
             room.status = "active"
             room.touch()
@@ -2262,6 +2351,8 @@ class RoomManager:
                 room.add_message("system", self._v13_start_message(room.game))
             elif isinstance(room.game, V15_GAME_CLASSES):
                 room.add_message("system", self._v15_start_message(room.game))
+            elif isinstance(room.game, V20_GAME_CLASSES):
+                room.add_message("system", self._v20_start_message(room, room.game))
             else:
                 room.add_message(
                     "system",
@@ -2318,6 +2409,20 @@ class RoomManager:
                 await self._finish_game(room)
                 return
             await self._emit("game_started", room, {"party": True, "v15": True})
+            return
+        if isinstance(room.game, V20_DUEL_GAME_CLASSES):
+            await self._advance_v20_duel_bot(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"v20": True})
+            return
+        if isinstance(room.game, V20_MULTI_GAME_CLASSES):
+            await self._advance_v20_multi_ai(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"party": True, "v20": True})
             return
         await self._emit("game_started", room, {})
         if self._is_bot_turn(room):
@@ -2483,6 +2588,7 @@ class RoomManager:
                     *PARTY_V10_GAME_CLASSES,
                     *V13_GAME_CLASSES,
                     *V15_GAME_CLASSES,
+                    *V20_GAME_CLASSES,
                 ),
             ):
                 raise ValueError("当前游戏不使用棋盘落子接口")
@@ -5207,12 +5313,37 @@ class RoomManager:
                     )
                 )
                 side_label = ""
+            elif isinstance(room.game, V20_DUEL_GAME_CLASSES):
+                room.set_game(
+                    self._create_v20_duel_game_locked(
+                        room,
+                        room.game_type,
+                        options=dict(room.v20_start_options or {}),
+                    )
+                )
+                side_label = ""
+            elif isinstance(room.game, V20_MULTI_GAME_CLASSES):
+                v20_rematch_opts: dict[str, Any] = dict(room.v20_start_options or {})
+                prev_players = getattr(room.game, "players", None)
+                if "target_players" not in v20_rematch_opts and isinstance(
+                    prev_players, (list, tuple)
+                ):
+                    v20_rematch_opts["target_players"] = len(prev_players)
+                room.party_defaults = self._party_defaults_dict()
+                room.set_game(
+                    self._create_v20_multi_game_locked(
+                        room, room.game_type, options=v20_rematch_opts
+                    )
+                )
+                side_label = ""
             else:
                 raise ValueError("当前游戏状态无法重新开始")
             if not isinstance(room.game, V13_GAME_CLASSES):
                 room.v13_game = None
             if not isinstance(room.game, V15_GAME_CLASSES):
                 room.v15_game = None
+            if not isinstance(room.game, V20_GAME_CLASSES):
+                room.v20_game = None
             room.recent_unlocked_badges.clear()
             room.status = "active"
             room.touch()
@@ -5360,6 +5491,8 @@ class RoomManager:
                 room.add_message("system", self._v13_start_message(room.game))
             elif isinstance(room.game, V15_GAME_CLASSES):
                 room.add_message("system", self._v15_start_message(room.game))
+            elif isinstance(room.game, V20_GAME_CLASSES):
+                room.add_message("system", self._v20_start_message(room, room.game))
             else:
                 first_actor = (
                     "Bot 先手"
@@ -5425,6 +5558,22 @@ class RoomManager:
                 "game_started", room, {"rematch": True, "party": True, "v15": True}
             )
             return
+        if isinstance(room.game, V20_DUEL_GAME_CLASSES):
+            await self._advance_v20_duel_bot(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit("game_started", room, {"rematch": True, "v20": True})
+            return
+        if isinstance(room.game, V20_MULTI_GAME_CLASSES):
+            await self._advance_v20_multi_ai(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+                return
+            await self._emit(
+                "game_started", room, {"rematch": True, "party": True, "v20": True}
+            )
+            return
         await self._emit("game_started", room, {"rematch": True})
         if self._is_bot_turn(room):
             await self._bot_turn(room)
@@ -5451,6 +5600,7 @@ class RoomManager:
         """Finish a solo game as a Bot win, or surrender one Blackjack hand."""
         dealer_ready = False
         blackjack_continues = False
+        v20_multi_continue = False
         async with room.lock:
             if room.status != "active" or room.game is None:
                 raise ValueError("当前没有正在进行的对局")
@@ -5522,6 +5672,12 @@ class RoomManager:
                 room.game.apply_human_action({"action": "resign"})
             elif isinstance(room.game, V15_DUEL_GAME_CLASSES):
                 room.game.resign("human")
+            elif isinstance(room.game, V20_DUEL_GAME_CLASSES):
+                self._v20_resign_duel_locked(room.game)
+            elif isinstance(room.game, V20_MULTI_GAME_CLASSES):
+                v20_multi_continue = self._v20_resign_multi_locked(
+                    room, room.game, visitor_token
+                )
             elif isinstance(room.game, MULTIPLAYER_LOBBY_GAME_CLASSES):
                 raise ValueError("多人派对游戏暂不支持直接认输，请继续对局或切换游戏")
             else:
@@ -5532,6 +5688,16 @@ class RoomManager:
         if dealer_ready:
             await self._blackjack_dealer_turn(room)
             return
+        if v20_multi_continue:
+            await self._advance_v20_multi_ai(room)
+            active_after = room.active_game
+            if active_after is None or not active_after.finished:
+                await self._emit(
+                    "v20_changed",
+                    room,
+                    {"game_type": room.game_type, "action": "resign"},
+                )
+                return
         await self._finish_game(room)
 
     async def remove_player(
@@ -5584,6 +5750,7 @@ class RoomManager:
         """Invalidate one browser identity and clear its seat if necessary."""
         dealer_ready = False
         v15_multi_takeover = False
+        v20_multi_takeover = False
         kicked_token = ""
         kicked_is_guest = False
         async with room.lock:
@@ -5615,6 +5782,7 @@ class RoomManager:
                         departing_seat.is_ai = True
                         departing_seat.visitor_number = None
                         v15_multi_takeover = True
+                v20_multi_takeover = self._v20_takeover_visitor_locked(room, visitor)
             visitor.connected = False
             visitor.left_at = time.time()
             room.visitors.pop(visitor.token, None)
@@ -5637,6 +5805,11 @@ class RoomManager:
             await self._blackjack_dealer_turn(room)
         if v15_multi_takeover and room.status == "active":
             await self._advance_v15_multi_ai(room)
+            active_after = room.active_game
+            if active_after is not None and active_after.finished:
+                await self._finish_game(room)
+        if v20_multi_takeover and room.status == "active":
+            await self._advance_v20_multi_ai(room)
             active_after = room.active_game
             if active_after is not None and active_after.finished:
                 await self._finish_game(room)
@@ -5687,6 +5860,14 @@ class RoomManager:
                 isinstance(room.game, V15_MULTI_GAME_CLASSES)
                 and not room.game.finished
             )
+            v20_duel_bot = bool(
+                isinstance(room.game, V20_DUEL_GAME_CLASSES)
+                and not room.game.finished
+            )
+            v20_multi_active = bool(
+                isinstance(room.game, V20_MULTI_GAME_CLASSES)
+                and not room.game.finished
+            )
             bot_turn = self._is_bot_turn(room)
         if blackjack_dealer:
             await self._blackjack_dealer_turn(room)
@@ -5708,6 +5889,16 @@ class RoomManager:
             return
         if v15_multi_active:
             await self._advance_v15_multi_ai(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+            return
+        if v20_duel_bot:
+            await self._advance_v20_duel_bot(room)
+            if room.game is not None and room.game.finished:
+                await self._finish_game(room)
+            return
+        if v20_multi_active:
+            await self._advance_v20_multi_ai(room)
             if room.game is not None and room.game.finished:
                 await self._finish_game(room)
             return
@@ -6306,6 +6497,7 @@ class RoomManager:
                     room,
                     {"vacated": vacated_numbers, "reason": "offline"},
                 )
+            await self._sweep_v20_disconnect_takeover(room, current)
             player = room.player
             if room.status == "finished" and player is not None:
                 seated_visitors = (
@@ -6409,6 +6601,7 @@ class RoomManager:
                         *PARTY_V10_GAME_CLASSES,
                         *V13_GAME_CLASSES,
                         *V15_GAME_CLASSES,
+                        *V20_GAME_CLASSES,
                     ),
                 ):
                     return
@@ -6549,6 +6742,14 @@ class RoomManager:
                     result = "mixed"
                 else:
                     result = "draw"
+            elif isinstance(active_game, V20_GAME_CLASSES):
+                result = self._v20_result(room, active_game)
+                if result == "human_win":
+                    room.human_wins += 1
+                elif result == "draw":
+                    room.draws += 1
+                else:
+                    room.bot_wins += 1
             elif isinstance(active_game, MULTIPLAYER_LOBBY_GAME_CLASSES):
                 if active_game.human_won():
                     room.human_wins += 1
@@ -6585,7 +6786,9 @@ class RoomManager:
                 return
             self._purge_swap_requests(room, now)
             game = room.active_game
-            if isinstance(game, MULTIPLAYER_LOBBY_GAME_CLASSES):
+            if isinstance(
+                game, (*MULTIPLAYER_LOBBY_GAME_CLASSES, *V20_MULTI_GAME_CLASSES)
+            ):
                 state.turn_deadline = 0.0
                 return
             if isinstance(game, BlackjackGame):
@@ -6994,6 +7197,7 @@ class RoomManager:
                     *PARTY_V10_GAME_CLASSES,
                     *V13_GAME_CLASSES,
                     *V15_GAME_CLASSES,
+                    *V20_GAME_CLASSES,
                 ),
             )
             and self._game_is_bot_turn(room.game)
@@ -7110,6 +7314,7 @@ class RoomManager:
                 *SHOWSTOPPER_V9_GAME_CLASSES,
                 *V13_DUEL_GAME_CLASSES,
                 *V15_DUEL_GAME_CLASSES,
+                *V20_DUEL_GAME_CLASSES,
             ),
         ):
             return game.winner == "human"
@@ -7186,6 +7391,7 @@ class RoomManager:
             "carcassonne": "星界卡卡颂",
             "starlight_court": "星穹荒诞法庭",
             "mini_trpg": "10回合微跑团",
+            **V20_GAME_LABELS,
         }[game_type]
 
     @staticmethod
@@ -9125,6 +9331,469 @@ class RoomManager:
 
         await self._emit(
             "v15_changed",
+            room,
+            {"game_type": room.game_type, "action": action_name},
+        )
+        if finished:
+            await self._finish_game(room)
+        return {
+            "action": action_name,
+            "result": seat_res,
+            "ai_events": ai_events,
+        }
+
+    # ------------------------------------------------------------------
+    # v0.20.0 Modular Engines (32 games: 20 duel/solo/coop + 12 multiplayer)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _v20_engine_kwargs(opts: Mapping[str, Any]) -> dict[str, Any]:
+        """Forward only engine-relevant start options (room-level keys stripped)."""
+        kwargs: dict[str, Any] = {}
+        for key, value in opts.items():
+            clean_key = str(key or "").strip()
+            if (
+                not clean_key
+                or clean_key in _V20_ROOM_OPTION_KEYS
+                or not clean_key.isidentifier()
+                or clean_key.startswith("_")
+            ):
+                continue
+            if value is None or value == "":
+                continue
+            kwargs[clean_key] = value
+        return kwargs
+
+    @staticmethod
+    def _v20_seed(opts: Mapping[str, Any]) -> int | None:
+        raw = opts.get("seed")
+        return int(raw) if _v20_is_strict_int(raw) else None
+
+    @staticmethod
+    def _v20_instantiate(cls: type[Any], label: str, **kwargs: Any) -> Any:
+        try:
+            return cls(**kwargs)
+        except TypeError as exc:
+            raise ValueError(f"{label}开局参数无效：{exc}") from None
+
+    def _create_v20_duel_game_locked(
+        self,
+        room: GameRoom,
+        game_type: GameType,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Instantiate one v0.20.0 duel / solo / coop engine from start options."""
+        spec = V20_SPECS_BY_TYPE.get(str(game_type))
+        if spec is None or spec.kind != "duel":
+            raise ValueError(f"不支持的 v0.20 单人/对决游戏：{game_type}")
+        opts = self._merge_party_start_options(options)
+        engine_kwargs = self._v20_engine_kwargs(opts)
+        raw_mode = str(engine_kwargs.pop("mode", "") or "").strip().lower()
+        mode = raw_mode or "duel"
+        if mode == "solo" and not spec.supports_solo:
+            raise ValueError(f"{spec.title_zh}暂不支持单人模式")
+        if mode == "coop" and not spec.supports_coop:
+            raise ValueError(f"{spec.title_zh}暂不支持双人协作模式")
+        cls = load_v20_game_class(spec.game_type)
+        game = self._v20_instantiate(
+            cls,
+            spec.title_zh,
+            difficulty=room.difficulty,
+            mode=mode,
+            seed=self._v20_seed(opts),
+            **engine_kwargs,
+        )
+        room.v20_start_options = {**engine_kwargs, "mode": mode}
+        room.v20_player_ids = {}
+        room.v20_human_ids = []
+        return game
+
+    def _create_v20_multi_game_locked(
+        self,
+        room: GameRoom,
+        game_type: GameType,
+        *,
+        options: Mapping[str, Any] | None = None,
+    ) -> Any:
+        """Instantiate one v0.20.0 multiplayer engine from the seated lobby roster."""
+        spec = V20_SPECS_BY_TYPE.get(str(game_type))
+        if spec is None or spec.kind != "multi":
+            raise ValueError(f"不支持的 v0.20 多人桌游：{game_type}")
+        opts = self._merge_party_start_options(options)
+        fill_ai = self._parse_bool(opts.get("fill_ai"), True)
+        raw_target = opts.get("target_players")
+        target_players = (
+            None
+            if raw_target is None or raw_target == ""
+            else self._parse_int(raw_target, "target_players")
+        )
+        roster = self._build_party_roster(
+            room, game_type, target_players=target_players, fill_ai=fill_ai
+        )
+        players: list[dict[str, Any]] = []
+        player_ids: dict[int, str] = {}
+        human_ids: list[str] = []
+        for index, entry in enumerate(roster):
+            pid = str(entry["seat_id"])
+            players.append(
+                {
+                    "id": pid,
+                    "player_id": pid,
+                    "seat_id": pid,
+                    "seat": index,
+                    "name": entry["name"],
+                    "is_ai": bool(entry["is_ai"]),
+                    "visitor_number": entry["visitor_number"],
+                    "persona": entry.get("persona", ""),
+                }
+            )
+            visitor_number = entry.get("visitor_number")
+            if not entry["is_ai"] and _v20_is_strict_int(visitor_number):
+                player_ids[int(visitor_number)] = pid
+                human_ids.append(pid)
+        engine_kwargs = self._v20_engine_kwargs(opts)
+        cls = load_v20_game_class(spec.game_type)
+        game = self._v20_instantiate(
+            cls,
+            spec.title_zh,
+            players=players,
+            difficulty=room.difficulty,
+            seed=self._v20_seed(opts),
+            **engine_kwargs,
+        )
+        room.v20_start_options = {
+            **engine_kwargs,
+            "fill_ai": fill_ai,
+            "target_players": len(players),
+        }
+        room.v20_player_ids = player_ids
+        room.v20_human_ids = human_ids
+        return game
+
+    @staticmethod
+    def _v20_start_message(room: GameRoom, game: Any) -> str:
+        spec = V20_SPECS_BY_TYPE.get(str(room.game_type))
+        title = spec.title_zh if spec else str(room.game_type)
+        tagline = spec.tagline_zh if spec else ""
+        if isinstance(game, V20_MULTI_GAME_CLASSES):
+            total = int(room.v20_start_options.get("target_players") or 0)
+            humans = len(room.v20_human_ids)
+            ais = max(0, total - humans)
+            return (
+                f"新一局{title}开局（{total} 人局 · {humans} 真人 / {ais} AI）！{tagline}"
+            )
+        mode = str(getattr(game, "mode", "") or "duel")
+        mode_cn = {"solo": "单人挑战", "coop": "双人协作"}.get(mode, "1v1 对决")
+        return f"新一局{title}（{mode_cn}）开始！{tagline}"
+
+    @staticmethod
+    def _v20_progress_key(game: Any) -> tuple[Any, ...]:
+        events = getattr(game, "events", None)
+        return (
+            getattr(game, "move_count", None),
+            getattr(game, "phase", None),
+            getattr(game, "turn", None),
+            bool(getattr(game, "finished", False)),
+            len(events) if isinstance(events, list) else None,
+            events[-1].get("seq") if isinstance(events, list) and events and isinstance(events[-1], Mapping) else None,
+        )
+
+    async def _advance_v20_duel_bot(self, room: GameRoom) -> list[dict[str, Any]]:
+        """Run bounded Bot turns for v0.20 duel engines off the event loop."""
+        bot_events: list[dict[str, Any]] = []
+        for _ in range(V20_MAX_DUEL_BOT_STEPS):
+            async with room.lock:
+                active = room.active_game
+                if (
+                    room.status != "active"
+                    or not isinstance(active, V20_DUEL_GAME_CLASSES)
+                    or active.finished
+                ):
+                    break
+                try:
+                    bot_turn = bool(active.is_bot_turn())
+                except Exception:
+                    break
+                if not bot_turn:
+                    break
+                before = self._v20_progress_key(active)
+                ev = await asyncio.to_thread(active.bot_step)
+                if ev is None:
+                    break
+                bot_events.append(dict(ev) if isinstance(ev, Mapping) else {"result": ev})
+                room.touch()
+                if active.finished or self._v20_progress_key(active) == before:
+                    break
+        return bot_events[-V20_MAX_RETURNED_EVENTS:]
+
+    async def _advance_v20_multi_ai(self, room: GameRoom) -> list[dict[str, Any]]:
+        """Run bounded AI seats for v0.20 multiplayer engines off the event loop."""
+        ai_events: list[dict[str, Any]] = []
+        for _ in range(V20_MAX_MULTI_AI_STEPS):
+            async with room.lock:
+                active = room.active_game
+                if (
+                    room.status != "active"
+                    or not isinstance(active, V20_MULTI_GAME_CLASSES)
+                    or active.finished
+                ):
+                    break
+                try:
+                    pending = [str(pid) for pid in (active.pending_ai_ids() or ())]
+                except Exception:
+                    break
+                if not pending:
+                    break
+                ev = await asyncio.to_thread(active.ai_step, None)
+                if ev is None:
+                    for pid in pending:
+                        ev = await asyncio.to_thread(active.ai_step, pid)
+                        if ev is not None:
+                            break
+                if ev is None:
+                    break
+                ai_events.append(dict(ev) if isinstance(ev, Mapping) else {"result": ev})
+                room.touch()
+                if active.finished:
+                    break
+        return ai_events[-V20_MAX_RETURNED_EVENTS:]
+
+    @staticmethod
+    def _v20_player_id_for_visitor(room: GameRoom, visitor: Visitor) -> str:
+        pid = room.v20_player_ids.get(visitor.number)
+        if not pid:
+            if (
+                room.multiplayer.enabled
+                and room.multiplayer.seat_for_token(visitor.token) is not None
+                and any(
+                    item == f"h_{visitor.number}" for item in room.v20_human_ids
+                )
+            ):
+                raise PermissionError("你的席位已由星灵 AI 接管，本局结束后可重新入座")
+            raise PermissionError("你不在本局已入座玩家名单中")
+        return pid
+
+    def _v20_takeover_visitor_locked(self, room: GameRoom, visitor: Visitor) -> bool:
+        """Hand one departing visitor's v0.20 multiplayer seat to the engine AI."""
+        active = room.active_game
+        if (
+            room.status != "active"
+            or not isinstance(active, V20_MULTI_GAME_CLASSES)
+            or active.finished
+        ):
+            return False
+        pid = room.v20_player_ids.pop(visitor.number, None)
+        if not pid:
+            return False
+        try:
+            result = active.takeover_player_as_ai(pid)
+        except Exception:
+            result = False
+        if result is False:
+            return False
+        room.add_message(
+            "system",
+            f"{self._visitor_label(visitor)}离开了对局，其席位已由星灵 AI 接管。",
+        )
+        return True
+
+    async def _sweep_v20_disconnect_takeover(self, room: GameRoom, now: float) -> None:
+        """Let AI take over departed human seats so v0.20 tables never stall."""
+        taken = False
+        async with room.lock:
+            active = room.active_game
+            if (
+                room.admin_room
+                or room.status != "active"
+                or not room.multiplayer.enabled
+                or not isinstance(active, V20_MULTI_GAME_CLASSES)
+                or active.finished
+                or not room.v20_player_ids
+            ):
+                return
+            departed = [
+                seat.visitor_token
+                for seat in room.multiplayer.seats
+                if self._visitor_departed(room.visitors.get(seat.visitor_token), now)
+            ]
+            if not departed or not self._has_other_online_visitors(
+                room, set(departed), now
+            ):
+                return
+            for token in departed:
+                departed_visitor = room.visitors.get(token)
+                if departed_visitor is None:
+                    continue
+                if self._v20_takeover_visitor_locked(room, departed_visitor):
+                    taken = True
+            if taken:
+                room.touch()
+        if not taken:
+            return
+        await self._advance_v20_multi_ai(room)
+        active_after = room.active_game
+        if active_after is not None and active_after.finished:
+            await self._finish_game(room)
+        else:
+            await self._emit(
+                "v20_changed",
+                room,
+                {"game_type": room.game_type, "action": "ai_takeover"},
+            )
+
+    @staticmethod
+    def _v20_force_finish(game: Any, winner: str) -> None:
+        """Last-resort terminal state for engines without a resign action."""
+        try:
+            game.finished = True
+            game.winner = winner
+            game.winner_ids = [winner] if winner in {"human", "bot"} else []
+            game.phase = "finished"
+        except Exception:
+            pass
+
+    def _v20_resign_duel_locked(self, game: Any) -> None:
+        for payload in ({"action": "resign"}, {"action": "forfeit"}):
+            try:
+                game.apply_action("human", payload)
+            except (ValueError, PermissionError, KeyError, TypeError):
+                continue
+            if game.finished:
+                return
+        if not game.finished:
+            self._v20_force_finish(game, "bot")
+
+    def _v20_resign_multi_locked(
+        self, room: GameRoom, game: Any, visitor_token: str
+    ) -> bool:
+        """Resign one seat; return True when the table continues without it."""
+        if not visitor_token:
+            raise PermissionError("请指定要认输的玩家")
+        visitor = self._visitor(room, visitor_token)
+        pid = self._v20_player_id_for_visitor(room, visitor)
+        try:
+            game.apply_action(pid, {"action": "resign"})
+        except ValueError:
+            raise ValueError(
+                "该多人游戏暂不支持直接认输，请继续对局或切换游戏"
+            ) from None
+        room.add_message("system", f"{self._visitor_label(visitor)}选择认输。")
+        room.touch()
+        return not bool(game.finished)
+
+    @staticmethod
+    def _v20_result(room: GameRoom, game: Any) -> str:
+        """Map a finished v0.20 engine onto ``human_win`` / ``bot_win`` / ``draw``."""
+        winner = str(getattr(game, "winner", "") or "").strip()
+        winner_ids = {
+            str(item) for item in (getattr(game, "winner_ids", None) or ()) if item
+        }
+        if isinstance(game, V20_MULTI_GAME_CLASSES):
+            human_ids = set(room.v20_human_ids)
+            human_won = bool(human_ids & winner_ids) or winner in human_ids
+            if winner in {"team", "coop", "humans", "players"}:
+                return "human_win" if (not winner_ids or human_won) else "bot_win"
+            if winner == "draw":
+                if human_won or not winner_ids:
+                    return "draw"
+                return "bot_win"
+            return "human_win" if human_won else "bot_win"
+        if winner in {"human", "team", "coop"} or getattr(game, "coop_won", False) is True:
+            return "human_win"
+        if winner == "draw" or (winner_ids == {"human", "bot"}):
+            return "draw"
+        if "human" in winner_ids and "bot" not in winner_ids:
+            return "human_win"
+        return "bot_win"
+
+    async def v20_action(
+        self,
+        room: GameRoom,
+        visitor_token: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Unified action dispatcher for all 32 v0.20.0 duel & multiplayer games."""
+        if not isinstance(payload, Mapping):
+            raise ValueError("操作参数必须是 JSON 对象")
+        data = dict(payload)
+        action_name = str(data.get("action") or "").strip().lower()
+        if room.game_type not in V20_ALL_GAMES:
+            raise ValueError("当前房间不是 v0.20.0 游戏")
+        if not action_name:
+            raise ValueError("缺少操作类型 action")
+
+        if action_name == "start":
+            opts = self._merge_party_start_options(data)
+            await self.start_game(
+                room, visitor_token, str(data.get("side") or ""), options=opts
+            )
+            return {"action": "start", "started": True}
+
+        action_payload = {
+            k: v for k, v in data.items() if k not in {"visitor_token", "options"}
+        }
+        action_payload["action"] = action_name
+
+        # 1. Duel / Solo / Co-op engines (20)
+        if room.game_type in V20_DUEL_GAMES:
+            async with room.lock:
+                visitor = self._visitor(room, visitor_token)
+                if visitor.token != room.player_token:
+                    raise PermissionError("当前浏览器不在玩家席")
+                active = room.active_game
+                if room.status != "active" or not isinstance(
+                    active, V20_DUEL_GAME_CLASSES
+                ):
+                    raise ValueError(
+                        f"当前没有正在进行的{self._game_label(room.game_type)}"
+                    )
+                human_res = active.apply_action("human", action_payload)
+                room.touch()
+                finished = bool(active.finished)
+
+            bot_events: list[dict[str, Any]] = []
+            if not finished:
+                bot_events = await self._advance_v20_duel_bot(room)
+                active_after = room.active_game
+                finished = bool(active_after is not None and active_after.finished)
+
+            await self._emit(
+                "v20_changed",
+                room,
+                {"game_type": room.game_type, "action": action_name},
+            )
+            if finished:
+                await self._finish_game(room)
+            return {
+                "action": action_name,
+                "result": human_res,
+                "bot_events": bot_events,
+            }
+
+        # 2. Multiplayer lobby engines (12)
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            active = room.active_game
+            if room.status != "active" or not isinstance(
+                active, V20_MULTI_GAME_CLASSES
+            ):
+                raise ValueError(
+                    f"当前没有正在进行的{self._game_label(room.game_type)}"
+                )
+            player_id = self._v20_player_id_for_visitor(room, visitor)
+            seat_res = active.apply_action(player_id, action_payload)
+            room.touch()
+            finished = bool(active.finished)
+
+        ai_events: list[dict[str, Any]] = []
+        if not finished:
+            ai_events = await self._advance_v20_multi_ai(room)
+            active_after = room.active_game
+            finished = bool(active_after is not None and active_after.finished)
+
+        await self._emit(
+            "v20_changed",
             room,
             {"game_type": room.game_type, "action": action_name},
         )

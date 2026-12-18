@@ -46,6 +46,7 @@
   const texasHoldemStage = document.getElementById("texasHoldemStage");
   const v13Stage = document.getElementById("v13Stage");
   const v15Stage = document.getElementById("v15Stage");
+  const v20Stage = document.getElementById("v20Stage");
   const drawCanvas = document.getElementById("drawCanvas");
   const drawContext = drawCanvas.getContext("2d");
   const fxCanvas = document.getElementById("fxCanvas");
@@ -149,6 +150,572 @@
     "mini_trpg",
   ];
   const V15_GAMES = [...V15_A_GAMES, ...V15_B_GAMES, ...V15_C_GAMES];
+
+  const V20_BOARD1_GAMES = [
+    "jungle_chess",
+    "dark_xiangqi",
+    "luzhanqi",
+  ];
+  const V20_BOARD2_GAMES = [
+    "chinese_checkers",
+    "quoridor",
+    "mancala",
+    "dots_boxes",
+  ];
+  const V20_DUEL1_GAMES = [
+    "rummikub",
+    "jaipur",
+    "lost_cities",
+  ];
+  const V20_DUEL2_GAMES = [
+    "hanamikoji",
+    "yahtzee",
+    "starlight_duel",
+  ];
+  const V20_CARD1_GAMES = [
+    "paodekuai",
+    "hearts",
+    "sevens",
+  ];
+  const V20_CARD2_GAMES = [
+    "six_nimmt",
+    "coup",
+    "skull",
+    "diamant",
+  ];
+  const V20_ARCADE1_GAMES = [
+    "tetris_vs",
+    "air_hockey",
+    "bubble_bobble",
+  ];
+  const V20_ARCADE2_GAMES = [
+    "match3_duel",
+    "neon_snake",
+    "starlight_zuma",
+    "memory_duel",
+  ];
+  const V20_PUZZLE_GAMES = [
+    "handle_idiom",
+    "nonogram",
+    "mirror_escape",
+  ];
+  const V20_PARTY_GAMES = [
+    "fake_artist",
+    "starlight_dixit",
+  ];
+  const V20_DUEL_GAMES = [
+    "jungle_chess",
+    "dark_xiangqi",
+    "luzhanqi",
+    "quoridor",
+    "mancala",
+    "dots_boxes",
+    "jaipur",
+    "lost_cities",
+    "hanamikoji",
+    "yahtzee",
+    "starlight_duel",
+    "tetris_vs",
+    "air_hockey",
+    "bubble_bobble",
+    "match3_duel",
+    "neon_snake",
+    "starlight_zuma",
+    "memory_duel",
+    "handle_idiom",
+    "nonogram",
+  ];
+  const V20_MULTI_GAMES = [
+    "chinese_checkers",
+    "rummikub",
+    "paodekuai",
+    "hearts",
+    "sevens",
+    "six_nimmt",
+    "coup",
+    "skull",
+    "diamant",
+    "mirror_escape",
+    "fake_artist",
+    "starlight_dixit",
+  ];
+  const V20_ALL_GAMES = [
+    ...V20_BOARD1_GAMES,
+    ...V20_BOARD2_GAMES,
+    ...V20_DUEL1_GAMES,
+    ...V20_DUEL2_GAMES,
+    ...V20_CARD1_GAMES,
+    ...V20_CARD2_GAMES,
+    ...V20_ARCADE1_GAMES,
+    ...V20_ARCADE2_GAMES,
+    ...V20_PUZZLE_GAMES,
+    ...V20_PARTY_GAMES,
+  ];
+  const V20_GAMES = V20_ALL_GAMES;
+
+  const V20_GAME_META = {
+    jungle_chess: {
+      name: "斗兽棋",
+      tagline: "九乘七兽盘 · 狮虎跃河",
+      kind: "duel",
+      category: "board",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "swords",
+      glyph: "🦁",
+      startLabel: "开启斗兽棋局",
+    },
+    dark_xiangqi: {
+      name: "象棋翻翻棋",
+      tagline: "暗棋半盘 · 翻子隔山炮",
+      kind: "duel",
+      category: "board",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "eye-off",
+      glyph: "將",
+      startLabel: "翻开象棋暗盘",
+    },
+    luzhanqi: {
+      name: "军棋",
+      tagline: "铁道行营 · 暗棋夺旗",
+      kind: "duel",
+      category: "board",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "shield",
+      glyph: "⚑",
+      startLabel: "部署军棋阵线",
+    },
+    chinese_checkers: {
+      name: "中国跳棋",
+      tagline: "六角星盘 · 连环搭桥飞跳",
+      kind: "multi",
+      category: "board",
+      minPlayers: 2,
+      maxPlayers: 6,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "star",
+      glyph: "✡",
+      startLabel: "入座开启跳棋",
+    },
+    quoridor: {
+      name: "步步为营",
+      tagline: "九乘九迷宫 · 筑墙围堵",
+      kind: "duel",
+      category: "board",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "blocks",
+      glyph: "▥",
+      startLabel: "开启迷宫筑墙",
+    },
+    mancala: {
+      name: "播棋",
+      tagline: "星坑播种 · 尾子连动截胡",
+      kind: "duel",
+      category: "board",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "circle-dot",
+      glyph: "◉",
+      startLabel: "开启星石播种",
+    },
+    dots_boxes: {
+      name: "点格棋",
+      tagline: "星点连线 · 连锁封格",
+      kind: "duel",
+      category: "board",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "grid-3x3",
+      glyph: "⊞",
+      startLabel: "开始连点成格",
+    },
+    rummikub: {
+      name: "拉密",
+      tagline: "数字砖阵 · 破冰拆牌重组",
+      kind: "multi",
+      category: "duel_tabletop",
+      minPlayers: 2,
+      maxPlayers: 4,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "layout-grid",
+      glyph: "▣",
+      startLabel: "入座开局拉密",
+    },
+    jaipur: {
+      name: "斋浦尔",
+      tagline: "星市商贸 · 骆驼连售红利",
+      kind: "duel",
+      category: "duel_tabletop",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "gem",
+      glyph: "💎",
+      startLabel: "开启星市商战",
+    },
+    lost_cities: {
+      name: "失落的城市",
+      tagline: "五大遗迹 · 升序投资探险",
+      kind: "duel",
+      category: "duel_tabletop",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "compass",
+      glyph: "🧭",
+      startLabel: "启程遗迹探险",
+    },
+    hanamikoji: {
+      name: "花见小路",
+      tagline: "星灵花魁 · 四令分堆暗战",
+      kind: "duel",
+      category: "duel_tabletop",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "sparkles",
+      glyph: "❀",
+      startLabel: "步入花见小路",
+    },
+    yahtzee: {
+      name: "快艇骰子",
+      tagline: "五骰三掷 · 上区红利快艇",
+      kind: "duel",
+      category: "duel_tabletop",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "dices",
+      glyph: "⚄",
+      startLabel: "摇响快艇五骰",
+    },
+    starlight_duel: {
+      name: "星穹双城对决",
+      tagline: "三纪金字塔 · 军科奇观三路",
+      kind: "duel",
+      category: "duel_tabletop",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "landmark",
+      glyph: "▲",
+      startLabel: "开启双城对决",
+    },
+    paodekuai: {
+      name: "跑得快",
+      tagline: "三人疾风 · 有大必管报单",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 3,
+      maxPlayers: 3,
+      defaultPlayers: 3,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "zap",
+      glyph: "♠",
+      startLabel: "发牌开启跑得快",
+    },
+    hearts: {
+      name: "红心大战",
+      tagline: "四人传牌 · 避分红心黑桃Q",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 4,
+      maxPlayers: 4,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "flame",
+      glyph: "♥",
+      startLabel: "发牌开启红心大战",
+    },
+    sevens: {
+      name: "憋七",
+      tagline: "黑桃七起手 · 双向接龙卡位",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 3,
+      maxPlayers: 4,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "spade",
+      glyph: "7",
+      startLabel: "发牌开启憋七",
+    },
+    six_nimmt: {
+      name: "谁是牛头王",
+      tagline: "同步暗出 · 第六张爆雷吞牛",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 2,
+      maxPlayers: 8,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "flame",
+      glyph: "🐮",
+      startLabel: "发牌开启牛头王",
+    },
+    coup: {
+      name: "政变",
+      tagline: "宫廷吹牛 · 质疑反制掌权",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 2,
+      maxPlayers: 6,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "crown",
+      glyph: "♛",
+      startLabel: "开启宫廷政变",
+    },
+    skull: {
+      name: "骷髅玫瑰",
+      tagline: "三玫一骷 · 叫价盲翻赌胆",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 2,
+      maxPlayers: 6,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "ghost",
+      glyph: "🌹",
+      startLabel: "开启骷髅玫瑰",
+    },
+    diamant: {
+      name: "星窟探险",
+      tagline: "五轮探宝 · 独返圣物避双险",
+      kind: "multi",
+      category: "card_party",
+      minPlayers: 2,
+      maxPlayers: 6,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "gem",
+      glyph: "⛏",
+      startLabel: "踏入星窟探险",
+    },
+    tetris_vs: {
+      name: "星穹俄罗斯方块对战",
+      tagline: "双屏七包 · 消行垃圾对轰",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: true,
+      supportsCoop: false,
+      icon: "blocks",
+      glyph: "▤",
+      startLabel: "启动方块对战",
+    },
+    air_hockey: {
+      name: "霓虹空气曲棍球",
+      tagline: "物理冰台 · 七球极速折射",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "disc-3",
+      glyph: "◎",
+      startLabel: "开球霓虹冰台",
+    },
+    bubble_bobble: {
+      name: "星晶泡泡龙对决",
+      tagline: "六角折射 · 悬空雪崩连爆",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: true,
+      supportsCoop: false,
+      icon: "sparkles",
+      glyph: "🫧",
+      startLabel: "启动晶泡发射",
+    },
+    match3_duel: {
+      name: "星穹三消对战",
+      tagline: "八乘八晶盘 · 四连技能攻防",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "gem",
+      glyph: "✦",
+      startLabel: "开启三消对战",
+    },
+    neon_snake: {
+      name: "光轮贪吃蛇",
+      tagline: "霓虹光轨 · 五局三胜围堵",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "zap",
+      glyph: "〰",
+      startLabel: "启动光轮竞速",
+    },
+    starlight_zuma: {
+      name: "星轨祖玛",
+      tagline: "螺旋星链 · 磁吸回退连消",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: true,
+      supportsCoop: false,
+      icon: "orbit",
+      glyph: "🌀",
+      startLabel: "启动星轨祖玛",
+    },
+    memory_duel: {
+      name: "技能记忆翻牌",
+      tagline: "十八星象 · 连击与星视技能",
+      kind: "duel",
+      category: "arcade",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "brain",
+      glyph: "🎴",
+      startLabel: "开启记忆翻牌",
+    },
+    handle_idiom: {
+      name: "汉兜成语",
+      tagline: "字形声韵调 · 四维成语破译",
+      kind: "duel",
+      category: "puzzle_party",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: true,
+      supportsCoop: false,
+      icon: "book-open",
+      glyph: "汉",
+      startLabel: "开启汉兜猜词",
+    },
+    nonogram: {
+      name: "星图数织",
+      tagline: "行列线索 · 逻辑像素星画",
+      kind: "duel",
+      category: "puzzle_party",
+      minPlayers: 1,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: true,
+      supportsCoop: true,
+      icon: "grid-2x2",
+      glyph: "▦",
+      startLabel: "点亮星图数织",
+    },
+    mirror_escape: {
+      name: "星穹镜像密室",
+      tagline: "非对称协作 · 领航操作三关",
+      kind: "multi",
+      category: "puzzle_party",
+      minPlayers: 2,
+      maxPlayers: 2,
+      defaultPlayers: 2,
+      supportsSolo: false,
+      supportsCoop: true,
+      icon: "key-round",
+      glyph: "🔑",
+      startLabel: "潜入镜像密室",
+    },
+    fake_artist: {
+      name: "伪装画家",
+      tagline: "一笔共画 · 揪出潜伏画师",
+      kind: "multi",
+      category: "puzzle_party",
+      minPlayers: 3,
+      maxPlayers: 6,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "paintbrush",
+      glyph: "🎨",
+      startLabel: "执笔开启伪装画家",
+    },
+    starlight_dixit: {
+      name: "星穹画语",
+      tagline: "意境星牌 · 诗意线索共鸣",
+      kind: "multi",
+      category: "puzzle_party",
+      minPlayers: 3,
+      maxPlayers: 6,
+      defaultPlayers: 4,
+      supportsSolo: false,
+      supportsCoop: false,
+      icon: "moon",
+      glyph: "🌙",
+      startLabel: "发牌开启星穹画语",
+    },
+  };
+
+  const V20_BUNDLES = [
+    { key: "v20_board1", globalName: "GameCompanionV20_BOARD1", games: V20_BOARD1_GAMES, instance: null },
+    { key: "v20_board2", globalName: "GameCompanionV20_BOARD2", games: V20_BOARD2_GAMES, instance: null },
+    { key: "v20_duel1", globalName: "GameCompanionV20_DUEL1", games: V20_DUEL1_GAMES, instance: null },
+    { key: "v20_duel2", globalName: "GameCompanionV20_DUEL2", games: V20_DUEL2_GAMES, instance: null },
+    { key: "v20_card1", globalName: "GameCompanionV20_CARD1", games: V20_CARD1_GAMES, instance: null },
+    { key: "v20_card2", globalName: "GameCompanionV20_CARD2", games: V20_CARD2_GAMES, instance: null },
+    { key: "v20_arcade1", globalName: "GameCompanionV20_ARCADE1", games: V20_ARCADE1_GAMES, instance: null },
+    { key: "v20_arcade2", globalName: "GameCompanionV20_ARCADE2", games: V20_ARCADE2_GAMES, instance: null },
+    { key: "v20_puzzle", globalName: "GameCompanionV20_PUZZLE", games: V20_PUZZLE_GAMES, instance: null },
+    { key: "v20_party", globalName: "GameCompanionV20_PARTY", games: V20_PARTY_GAMES, instance: null },
+  ];
 
   let v4Games = null;
   let v5Games = null;
@@ -429,6 +996,7 @@
       if (V15_A_GAMES.includes(room.game_type)) v15GamesA?.redrawActiveCanvas?.();
       if (V15_B_GAMES.includes(room.game_type)) v15GamesB?.redrawActiveCanvas?.();
       if (V15_C_GAMES.includes(room.game_type)) v15GamesC?.redrawActiveCanvas?.();
+      redrawActiveV20Canvas();
     }
   }
 
@@ -464,6 +1032,7 @@
         if (V15_A_GAMES.includes(room.game_type)) v15GamesA?.redrawActiveCanvas?.();
         if (V15_B_GAMES.includes(room.game_type)) v15GamesB?.redrawActiveCanvas?.();
         if (V15_C_GAMES.includes(room.game_type)) v15GamesC?.redrawActiveCanvas?.();
+        redrawActiveV20Canvas();
       }
     } else {
       window.StarlightSky?.setLite(false);
@@ -481,6 +1050,8 @@
         v15GamesB?.redrawActiveCanvas?.();
       } else if (room && V15_C_GAMES.includes(room.game_type)) {
         v15GamesC?.redrawActiveCanvas?.();
+      } else if (room && V20_ALL_GAMES.includes(room.game_type)) {
+        redrawActiveV20Canvas();
       }
     }
   }
@@ -511,6 +1082,130 @@
     v15GamesA?.stopAllEffects?.();
     v15GamesB?.stopAllEffects?.();
     v15GamesC?.stopAllEffects?.();
+    stopAllV20Effects();
+  }
+
+  function redrawActiveV20Canvas() {
+    const gType = room?.game_type;
+    if (!gType || !V20_ALL_GAMES.includes(gType)) return;
+    for (const entry of V20_BUNDLES) {
+      if (entry.games.includes(gType)) {
+        entry.instance?.redrawActiveCanvas?.();
+        break;
+      }
+    }
+  }
+
+  function stopAllV20Effects() {
+    for (const entry of V20_BUNDLES) {
+      entry.instance?.stopAllEffects?.();
+    }
+  }
+
+  function resetAllV20LocalState() {
+    for (const entry of V20_BUNDLES) {
+      if (typeof entry.instance?.resetLocalState === "function") {
+        entry.instance.resetLocalState();
+      } else {
+        entry.instance?.resetTransient?.();
+      }
+    }
+  }
+
+  function getV20StartPayload(gameType) {
+    if (!gameType || !V20_ALL_GAMES.includes(gameType)) return {};
+    for (const entry of V20_BUNDLES) {
+      if (entry.games.includes(gameType)) {
+        return entry.instance?.getStartPayload?.(gameType) || {};
+      }
+    }
+    return {};
+  }
+
+  function renderV20Stage() {
+    const gType = room?.game_type;
+    const active = Boolean(gType && V20_ALL_GAMES.includes(gType));
+    if (v20Stage) v20Stage.hidden = !active;
+    let activeEntry = null;
+    for (const entry of V20_BUNDLES) {
+      if (active && entry.games.includes(gType)) {
+        activeEntry = entry;
+      } else {
+        entry.instance?.render?.(room);
+      }
+    }
+    if (activeEntry) {
+      activeEntry.instance?.render?.(room);
+    }
+  }
+
+  function getMySeatId(currentRoom = room) {
+    const r = currentRoom || room;
+    if (!r) return "";
+    const g = r.game;
+    if (g) {
+      if (typeof g.viewer_id === "string" && g.viewer_id) return g.viewer_id;
+      if (typeof g.viewer_seat_id === "string" && g.viewer_seat_id) return g.viewer_seat_id;
+      if (typeof g.my_seat_id === "string" && g.my_seat_id) return g.my_seat_id;
+      if (typeof g.my_id === "string" && g.my_id) return g.my_id;
+      const list = Array.isArray(g.seats)
+        ? g.seats
+        : (Array.isArray(g.players) ? g.players : null);
+      if (list) {
+        const me = list.find((item) => item && (
+          item.is_me
+          || item.is_self
+          || (r.visitor_number && Number(item.visitor_number) === Number(r.visitor_number))
+        ));
+        if (me) return String(me.seat_id || me.id || "");
+      }
+    }
+    if (r.is_player) {
+      if (V20_DUEL_GAMES.includes(r.game_type)) return "human";
+      if (r.visitor_number) return `p${r.visitor_number}`;
+    }
+    return "";
+  }
+
+  function playSfx(name, ...args) {
+    if (!name) {
+      SoundFX.click?.();
+      return;
+    }
+    const key = String(name).trim().toLowerCase();
+    if (typeof SoundFX[key] === "function") {
+      SoundFX[key](...args);
+      return;
+    }
+    const aliases = {
+      move: "wood",
+      step: "wood",
+      drop: "place",
+      tile: "place",
+      gem: "chime",
+      pop: "chime",
+      clear: "chimeStep",
+      combo: "chimeStep",
+      goal: "win",
+      victory: "win",
+      lose: "bust",
+      defeat: "bust",
+      fail: "bust",
+      error: "bust",
+      hit: "capture",
+      bomb: "capture",
+      alert: "check",
+      roll: "dice",
+      deal: "card",
+      draw: "card",
+      tap: "click",
+    };
+    const mapped = aliases[key];
+    if (mapped && typeof SoundFX[mapped] === "function") {
+      SoundFX[mapped](...args);
+    } else {
+      SoundFX.click?.();
+    }
   }
 
   function pulse(element, className, duration = 520) {
@@ -898,6 +1593,7 @@
     v15GamesA?.resetLocalState?.();
     v15GamesB?.resetLocalState?.();
     v15GamesC?.resetLocalState?.();
+    resetAllV20LocalState();
     if (v13Stage && !V13_GAMES.includes(room?.game_type)) {
       v13Stage.replaceChildren();
       delete v13Stage.dataset.v13Owner;
@@ -907,6 +1603,11 @@
       v15Stage.replaceChildren();
       delete v15Stage.dataset.v15Owner;
       delete v15Stage.dataset.v15Game;
+    }
+    if (v20Stage && !V20_ALL_GAMES.includes(room?.game_type)) {
+      v20Stage.replaceChildren();
+      delete v20Stage.dataset.v20Owner;
+      delete v20Stage.dataset.v20Game;
     }
     v4Features?.stopReplayPlay?.();
     v4Features?.syncReplayUi?.();
@@ -1666,6 +2367,81 @@
       return;
     }
 
+    if (V20_DUEL_GAMES.includes(type)) {
+      const bName = botDisplayName(nextRoom);
+      const meta = V20_GAME_META[type] || { name: gameLabel(), icon: "trophy" };
+      const winIds = Array.isArray(game.winner_ids) ? game.winner_ids : [];
+      if (game.draw || game.winner === "draw") {
+        showMilestoneBanner({
+          kind: "draw",
+          title: `${meta.name} · 势均力敌平局`,
+          subtitle: game.status_text || game.summary || "旗鼓相当的精彩对决，可点击右侧再来一局",
+          icon: "award",
+          celebrate: false,
+        });
+        return;
+      }
+      const won = Boolean(
+        game.winner === "human"
+        || game.winner === "coop"
+        || game.winner === "victory"
+        || winIds.includes("human"),
+      );
+      if (won) SoundFX.win();
+      const winTitle = game.mode === "solo"
+        ? `${meta.name} · 单人挑战凯旋！`
+        : game.mode === "coop"
+        ? `${meta.name} · 双星协作通关！`
+        : `${meta.name} · 精彩获胜！`;
+      const loseTitle = game.mode === "solo"
+        ? `${meta.name} · 本局挑战结束`
+        : game.mode === "coop"
+        ? `${meta.name} · 差之毫厘`
+        : `${meta.name} · ${bName} 略胜一筹`;
+      showMilestoneBanner({
+        kind: won ? "victory" : "defeat",
+        title: won ? winTitle : loseTitle,
+        subtitle: game.status_text || game.summary || (won ? `成功击败 ${bName}，可点击右侧再来一局` : "总结复盘，下局再战"),
+        icon: won ? "trophy" : (meta.icon || "award"),
+        celebrate: won,
+      });
+      return;
+    }
+
+    if (V20_MULTI_GAMES.includes(type)) {
+      const meta = V20_GAME_META[type] || { name: gameLabel(), icon: "users" };
+      const viewerId = getMySeatId(nextRoom);
+      const winIds = Array.isArray(game.winner_ids) && game.winner_ids.length
+        ? game.winner_ids
+        : Array.isArray(game.winner_seat_ids) && game.winner_seat_ids.length
+        ? game.winner_seat_ids
+        : String(game.winner || "").split(",").filter(Boolean);
+      let viewerWon = false;
+      let isDefeat = false;
+      if (type === "mirror_escape") {
+        viewerWon = Boolean(
+          game.winner === "coop"
+          || game.winner === "party"
+          || game.winner === "victory"
+          || game.winner === "human"
+          || (viewerId && winIds.includes(viewerId)),
+        );
+        isDefeat = Boolean(game.finished && !viewerWon && game.winner !== "draw");
+      } else {
+        viewerWon = Boolean(viewerId && winIds.includes(viewerId));
+        isDefeat = Boolean(viewerId && winIds.length > 0 && game.winner !== "draw" && !viewerWon);
+      }
+      if (viewerWon) SoundFX.win();
+      showMilestoneBanner({
+        kind: viewerWon ? "victory" : (isDefeat ? "defeat" : "draw"),
+        title: game.winner_label || (viewerWon ? `${meta.name} · 摘得星冠！` : `${meta.name} · 圆满收官！`),
+        subtitle: game.status_text || game.summary || "精彩的星穹多人对局，可生成高光战报卡分享",
+        icon: viewerWon ? "trophy" : (meta.icon || "users"),
+        celebrate: viewerWon,
+      });
+      return;
+    }
+
     if (type === "turtle_soup") {
       if (game.solved) {
         SoundFX.win();
@@ -1815,6 +2591,7 @@
       v15GamesA?.resetLocalState?.();
       v15GamesB?.resetLocalState?.();
       v15GamesC?.resetLocalState?.();
+      resetAllV20LocalState();
       v4Features?.stopReplayPlay?.();
     }
 
@@ -1988,6 +2765,34 @@
       throw new Error(data?.message || data?.error || "请求失败");
     }
     return data?.data ?? data;
+  }
+
+  async function postV20Action(payload = {}, extra = null) {
+    const token = visitorToken;
+    if (!token) {
+      showToast("尚未获取访客身份，请稍候重试");
+      return null;
+    }
+    const body = typeof payload === "string"
+      ? { ...(extra && typeof extra === "object" ? extra : {}), action: payload }
+      : (payload && typeof payload === "object" ? { ...payload } : {});
+    const errPrefix = typeof extra === "string" ? extra : "操作失败";
+    try {
+      const data = await request("POST", "v20/action", {
+        ...body,
+        visitor_token: token,
+      });
+      if (data?.room) {
+        setRoom(data.room);
+        render();
+      } else {
+        await loadState();
+      }
+      return data;
+    } catch (error) {
+      showToast(error?.message || errPrefix);
+      return null;
+    }
   }
 
   async function join() {
@@ -2298,10 +3103,45 @@
       starlight_echo: "星盘回响",
       starlight_rhythm: "星轨节拍",
       spire_climb: "星穹爬塔",
+      jungle_chess: "斗兽棋",
+      dark_xiangqi: "象棋翻翻棋",
+      luzhanqi: "军棋",
+      chinese_checkers: "中国跳棋",
+      quoridor: "步步为营",
+      mancala: "播棋",
+      dots_boxes: "点格棋",
+      rummikub: "拉密",
+      jaipur: "斋浦尔",
+      lost_cities: "失落的城市",
+      hanamikoji: "花见小路",
+      yahtzee: "快艇骰子",
+      starlight_duel: "星穹双城对决",
+      paodekuai: "跑得快",
+      hearts: "红心大战",
+      sevens: "憋七",
+      six_nimmt: "谁是牛头王",
+      coup: "政变",
+      skull: "骷髅玫瑰",
+      diamant: "星窟探险",
+      tetris_vs: "星穹俄罗斯方块对战",
+      air_hockey: "霓虹空气曲棍球",
+      bubble_bobble: "星晶泡泡龙对决",
+      match3_duel: "星穹三消对战",
+      neon_snake: "光轮贪吃蛇",
+      starlight_zuma: "星轨祖玛",
+      memory_duel: "技能记忆翻牌",
+      handle_idiom: "汉兜成语",
+      nonogram: "星图数织",
+      mirror_escape: "星穹镜像密室",
+      fake_artist: "伪装画家",
+      starlight_dixit: "星穹画语",
     }[room?.game_type] || "棋类游戏";
   }
 
   function gameTagline() {
+    if (V20_GAME_META[room?.game_type]?.tagline) {
+      return V20_GAME_META[room.game_type].tagline;
+    }
     return {
       gomoku: "十五路手谈 · 连珠成势",
       xiangqi: "楚河汉界 · 纵横谋略",
@@ -2469,6 +3309,7 @@
     const texasHoldem = room.game_type === "texas_holdem";
     const v13Game = V13_GAMES.includes(room.game_type);
     const v15Game = V15_GAMES.includes(room.game_type);
+    const v20Game = V20_ALL_GAMES.includes(room.game_type);
     const isBoardGame = !(
       turtleSoup || pigDice || blackjack || drawGuess
       || liarsDice || battleship || mastermind || twentyQ
@@ -2478,6 +3319,7 @@
       || werewolf || avalon || undercover || uno || drawRelay || texasHoldem
       || v13Game
       || v15Game
+      || v20Game
     );
 
     document.title = `星光游戏台 · ${gameLabel()}`;
@@ -2515,7 +3357,9 @@
       starlight_rhythm: "disc-3",
       spire_climb: "mountain",
     };
-    const iconName = v15IconMap[room.game_type]
+    const iconName = V20_GAME_META[room.game_type]?.icon
+      ? V20_GAME_META[room.game_type].icon
+      : v15IconMap[room.game_type]
       ? v15IconMap[room.game_type]
       : v13IconMap[room.game_type]
       ? v13IconMap[room.game_type]
@@ -2635,6 +3479,10 @@
       v15Stage.hidden = !v15Game;
       if (v15Game) v15Stage.setAttribute("aria-label", gameLabel());
     }
+    if (v20Stage) {
+      v20Stage.hidden = !v20Game;
+      if (v20Game) v20Stage.setAttribute("aria-label", gameLabel());
+    }
     if (!xiangqi) hideXiangqiSeal();
     const activeStageEl = isBoardGame
       ? boardColumn
@@ -2702,7 +3550,9 @@
       ? texasHoldemStage
       : v13Game
       ? v13Stage
-      : v15Stage;
+      : v15Game
+      ? v15Stage
+      : v20Stage;
     triggerStageEnter(activeStageEl);
 
     if (!turtleSoup) soupStage.classList.remove("is-revealed");
@@ -2773,15 +3623,22 @@
         V10_GAMES.includes(room.game_type)
         || V13_MULTI_GAMES.includes(room.game_type)
         || V15_MULTI_GAMES.includes(room.game_type)
+        || V20_MULTI_GAMES.includes(room.game_type)
       ) {
         const seatedCount = room.player_numbers?.length || 0;
-        const cap = Number(room.player_capacity || 8);
+        const cap = Number(room.player_capacity || V20_GAME_META[room.game_type]?.maxPlayers || 8);
         const multiTag = V10_GAMES.includes(room.game_type)
           ? "多人派对"
           : room.game_type === "mini_trpg"
           ? "星穹跑团"
           : room.game_type === "starlight_court"
           ? "多人法庭"
+          : room.game_type === "mirror_escape"
+          ? "双人密室"
+          : (room.game_type === "fake_artist" || room.game_type === "starlight_dixit")
+          ? "创意派对"
+          : room.game_type === "chinese_checkers"
+          ? "星盘跳棋"
           : "多人牌桌";
         modePill.textContent = cap > 1 ? `${multiTag} · ${seatedCount}/${cap}` : multiTag;
         modePill.hidden = false;
@@ -2833,7 +3690,11 @@
       ? `在旁听席闲聊讨论，或向 ${bName} 询问庭审规则`
       : room.game_type === "mini_trpg"
       ? `与队友商讨冒险策略，或向 ${bName} 询问跑团规则`
-      : (V13_MULTI_GAMES.includes(room.game_type) || V15_MULTI_GAMES.includes(room.game_type))
+      : room.game_type === "mirror_escape"
+      ? `向搭档描述你看到的星图线索，或向 ${bName} 询问提示`
+      : (room.game_type === "fake_artist" || room.game_type === "starlight_dixit")
+      ? `在创意派对聊天区畅聊，或向 ${bName} 询问规则`
+      : (V13_MULTI_GAMES.includes(room.game_type) || V15_MULTI_GAMES.includes(room.game_type) || V20_MULTI_GAMES.includes(room.game_type))
       ? `在牌桌公共聊天区畅聊，或向 ${bName} 询问规则`
       : (room.game_type === "truth_or_dare" || room.game_type === "custom_board")
       ? `回复互动题目，或和 ${bName} 聊天`
@@ -2877,7 +3738,10 @@
     const v15MultiGame = V15_MULTI_GAMES.includes(room.game_type);
     const v15CoopGame = room.game_type === "mini_trpg"
       || (V15_DUEL_GAMES.includes(room.game_type) && room.game?.mode === "coop");
-    const isMultiParty = v10PartyGame || v13MultiGame || v15MultiGame;
+    const v20MultiGame = V20_MULTI_GAMES.includes(room.game_type);
+    const v20CoopGame = room.game_type === "mirror_escape"
+      || (V20_DUEL_GAMES.includes(room.game_type) && room.game?.mode === "coop");
+    const isMultiParty = v10PartyGame || v13MultiGame || v15MultiGame || v20MultiGame;
     document.getElementById("difficulty").textContent = pigDice
       ? ({ easy: "稳健", normal: "均衡", hard: "大胆" }[room.difficulty] || "均衡")
       : difficultyLabel(room.difficulty);
@@ -2901,7 +3765,7 @@
       ? "破译"
       : truthOrDare
       ? "你打卡"
-      : (v7CoopGame || v13CoopGame || v15CoopGame)
+      : (v7CoopGame || v13CoopGame || v15CoopGame || v20CoopGame)
       ? "协作胜"
       : isMultiParty
       ? "真人胜"
@@ -2923,7 +3787,7 @@
       ? (playerHostedTq ? `${bName} 猜中` : "放弃")
       : truthOrDare
       ? `${bName} 打卡`
-      : (v7CoopGame || v13CoopGame || v15CoopGame)
+      : (v7CoopGame || v13CoopGame || v15CoopGame || v20CoopGame)
       ? "惜败"
       : isMultiParty
       ? "AI 胜"
@@ -2997,6 +3861,7 @@
       v15GamesB?.render?.(room);
       v15GamesC?.render?.(room);
     }
+    renderV20Stage();
     v4Features?.syncReplayUi();
     v4Features?.syncMatchCardTrigger();
     v4Features?.checkNewBadges(room);
@@ -3174,15 +4039,18 @@
         ? ["scale", "开庭审理奇案"]
         : V15_MULTI_GAMES.includes(room.game_type)
         ? ["users", "入座就绪 · 开启对局"]
+        : V20_GAME_META[room.game_type]
+        ? [V20_GAME_META[room.game_type].icon || "play", V20_GAME_META[room.game_type].startLabel || "开启对局"]
         : ["play", "开始新一局"];
       note.textContent = (
         V10_GAMES.includes(room.game_type)
         || V13_MULTI_GAMES.includes(room.game_type)
         || V15_MULTI_GAMES.includes(room.game_type)
+        || V20_MULTI_GAMES.includes(room.game_type)
       )
         ? "可在左侧大厅调整人数、AI 补位与专属玩法选项，点击即可开局。"
-        : (V13_DUEL_GAMES.includes(room.game_type) || V15_DUEL_GAMES.includes(room.game_type))
-        ? "可在左侧选择模式或曲目/难度配置，点击即可开局。"
+        : (V13_DUEL_GAMES.includes(room.game_type) || V15_DUEL_GAMES.includes(room.game_type) || V20_DUEL_GAMES.includes(room.game_type))
+        ? "可在左侧选择模式或规则配置，点击即可开局。"
         : room.player_confirmed ? "身份已确认，点击即可开局。" : "身份尚未通过 QQ 确认，暂不允许进入玩家席。";
     } else if (room.status === "finished") {
       nextActionSpec = room.game_type === "turtle_soup"
@@ -5344,6 +6212,69 @@
         : `第 ${g.round || 1} 轮进行中`;
       return;
     }
+    if (V20_DUEL_GAMES.includes(room.game_type)) {
+      const g = room.game;
+      const bName = botDisplayName();
+      const meta = V20_GAME_META[room.game_type] || { glyph: "✦" };
+      stone.classList.add(g?.turn === "bot" ? "x" : "o");
+      stone.textContent = meta.glyph || "✦";
+      if (!g || room.status === "setup") {
+        label.textContent = statusLabel(room.status);
+        return;
+      }
+      if (g.finished) {
+        label.textContent = g.draw || g.winner === "draw"
+          ? "平局收官"
+          : (g.winner === "human" || g.winner === "coop" || g.winner === "victory")
+          ? (g.mode === "solo" ? "星穹挑战通关！" : g.mode === "coop" ? "双星协作通关！" : "玩家获胜！")
+          : (g.mode === "solo" ? "挑战结束" : `${bName} 获胜`);
+        return;
+      }
+      const humanTurn = g.turn === "human" || g.mode === "solo" || g.can_act;
+      panel.classList.add(humanTurn ? "is-human-turn" : "is-thinking");
+      const rawStatus = String(g.status_text || g.summary || "").trim();
+      label.textContent = rawStatus
+        ? (rawStatus.length > 24 ? `${rawStatus.slice(0, 24).replace(/[（([【，,、：:\s]+$/, "")}…` : rawStatus)
+        : (humanTurn ? "轮到你行动" : `${bName} 思考中`);
+      return;
+    }
+    if (V20_MULTI_GAMES.includes(room.game_type)) {
+      const g = room.game;
+      const meta = V20_GAME_META[room.game_type] || { glyph: "✦" };
+      stone.classList.add("o");
+      stone.textContent = meta.glyph || "✦";
+      if (!g || room.status === "setup") {
+        label.textContent = "多人大厅准备中";
+        return;
+      }
+      if (g.finished) {
+        label.textContent = g.winner_label || `${gameLabel()}收官`;
+        return;
+      }
+      const viewerId = getMySeatId(room);
+      const curId = g.current_turn_player_id || g.current_seat_id || "";
+      const simulPhases = ["passing", "choose_card", "choose", "decoy_pick", "voting", "decision", "simultaneous"];
+      const canAct = Boolean(
+        g.can_act
+        || (viewerId && curId && curId === viewerId)
+        || (viewerId && simulPhases.includes(g.phase)),
+      );
+      const pendingAi = Array.isArray(g.pending_ai_ids) && g.pending_ai_ids.length > 0;
+      const seatList = Array.isArray(g.players) ? g.players : (Array.isArray(g.seats) ? g.seats : []);
+      if (canAct) {
+        panel.classList.add("is-human-turn");
+      } else if (
+        pendingAi
+        || (curId && seatList.some((s) => (s.id || s.seat_id) === curId && s.is_ai))
+      ) {
+        panel.classList.add("is-thinking");
+      }
+      const rawSummary = String(g.status_text || g.summary || "").trim();
+      label.textContent = rawSummary
+        ? (rawSummary.length > 24 ? `${rawSummary.slice(0, 24).replace(/[（([【，,、：:\s]+$/, "")}…` : rawSummary)
+        : `第 ${g.round || 1} 轮进行中`;
+      return;
+    }
     if (!room.game) {
       label.textContent = statusLabel(room.status);
       return;
@@ -5402,6 +6333,7 @@
       ...V10_GAMES,
       ...V13_GAMES,
       ...V15_GAMES,
+      ...V20_ALL_GAMES,
     ].includes(room.game_type)) return;
     const primary = document.getElementById("boardHudPrimary");
     const secondary = document.getElementById("boardHudSecondary");
@@ -5607,6 +6539,7 @@
       ...V10_GAMES,
       ...V13_GAMES,
       ...V15_GAMES,
+      ...V20_ALL_GAMES,
     ].includes(room?.game_type)) return;
     animNow = now;
     resizeBoardCanvas();
@@ -6851,6 +7784,7 @@
         ...(v15GamesA?.getStartPayload?.(room.game_type) || {}),
         ...(v15GamesB?.getStartPayload?.(room.game_type) || {}),
         ...(v15GamesC?.getStartPayload?.(room.game_type) || {}),
+        ...getV20StartPayload(room.game_type),
       };
       if (!room.is_player) {
         await request("POST", "claim", { visitor_token: visitorToken, side: selectedSide, ...extraStart });
@@ -6921,6 +7855,7 @@
       ...V10_GAMES,
       ...V13_GAMES,
       ...V15_GAMES,
+      ...V20_ALL_GAMES,
     ].includes(room.game_type)) return;
     if (room.game_type === "connect4") {
       const rect = board.getBoundingClientRect();
@@ -7647,6 +8582,7 @@
       if (V15_A_GAMES.includes(room.game_type)) v15GamesA?.redrawActiveCanvas?.();
       if (V15_B_GAMES.includes(room.game_type)) v15GamesB?.redrawActiveCanvas?.();
       if (V15_C_GAMES.includes(room.game_type)) v15GamesC?.redrawActiveCanvas?.();
+      redrawActiveV20Canvas();
     }
   });
 
@@ -7675,18 +8611,26 @@
   const v4Host = {
     getRoom: () => room,
     getVisitorToken: () => visitorToken,
+    getMySeatId: () => getMySeatId(room),
     getTheme: () => currentTheme,
+    isDarkTheme: () => currentTheme !== "light",
     isLiteEffects,
     request,
+    postV20Action,
     endpoint,
     setRoom,
     loadState,
     render,
+    requestRender: () => {
+      if (room) render();
+    },
+    getStage: () => v20Stage,
     drawBoard: () => {
       drawBoard();
       renderBoardHud();
     },
     showToast,
+    playSfx,
     SoundFX,
     soundFX: SoundFX,
     celebrate: (kind = "victory") => launchCelebration(kind),
@@ -7718,6 +8662,10 @@
   v15GamesA = window.GameCompanionV15A?.createModule?.(v4Host) || window.GameCompanionV15A?.create?.(v4Host) || null;
   v15GamesB = window.GameCompanionV15B?.createModule?.(v4Host) || window.GameCompanionV15B?.create?.(v4Host) || null;
   v15GamesC = window.GameCompanionV15C?.createModule?.(v4Host) || window.GameCompanionV15C?.create?.(v4Host) || null;
+  for (const entry of V20_BUNDLES) {
+    const ns = window[entry.globalName];
+    entry.instance = ns?.createModule?.(v4Host) || ns?.create?.(v4Host) || null;
+  }
   guestBots = window.GameCompanionGuestBots?.createModule?.(v4Host) || null;
   v4Features = window.GameCompanionV4Features?.create(v4Host) || null;
 

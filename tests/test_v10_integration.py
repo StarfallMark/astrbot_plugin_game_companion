@@ -192,7 +192,7 @@ async def _get_state(
 def test_v10_registry_aliases_tool_doc_admin_console_and_strict_csp(
     tmp_path: Path,
 ) -> None:
-    assert PLUGIN_VERSION == "0.19.3"
+    assert PLUGIN_VERSION == "0.20.0"
     assert PARTY_V10_GAMES == (
         "werewolf",
         "avalon",
@@ -202,8 +202,8 @@ def test_v10_registry_aliases_tool_doc_admin_console_and_strict_csp(
         "texas_holdem",
     )
     assert PARTY_V10_GAME_TYPES == PARTY_V10_GAMES
-    assert len(SUPPORTED_GAMES) == 62
-    assert len(GAME_CATALOG) == 62
+    assert len(SUPPORTED_GAMES) == 94
+    assert len(GAME_CATALOG) == 94
     assert len(BADGE_DEFINITIONS) == 67
     assert "games_v10.js" in GameRoomServer.ASSETS
     assert "v10.css" in GameRoomServer.ASSETS
@@ -285,16 +285,16 @@ def test_v10_registry_aliases_tool_doc_admin_console_and_strict_csp(
 
     # Admin console manager.js registration check
     admin_js = (ROOT / "pages" / "游戏管理台" / "manager.js").read_text(encoding="utf-8")
-    for key, label, icon in (
-        ("werewolf", "月影狼人杀", "moon"),
-        ("avalon", "阿瓦隆", "shield"),
-        ("undercover", "谁是卧底", "eye-off"),
-        ("uno", "霓虹UNO", "flame"),
-        ("draw_relay", "灵魂画手传声筒", "brush"),
-        ("texas_holdem", "星曜德州扑克", "spade"),
+    for key, label, icon, cat in (
+        ("werewolf", "月影狼人杀", "moon", "party"),
+        ("avalon", "阿瓦隆", "shield", "party"),
+        ("undercover", "谁是卧底", "eye-off", "party"),
+        ("uno", "霓虹UNO", "flame", "cards"),
+        ("draw_relay", "灵魂画手传声筒", "brush", "party"),
+        ("texas_holdem", "星曜德州扑克", "spade", "cards"),
     ):
         assert f'["{key}", "{label}"]' in admin_js
-        assert f'{key}: {{ label: "{label}", icon: "{icon}", category: "multiplayer" }}' in admin_js
+        assert f'{key}: {{ label: "{label}", icon: "{icon}", category: "{cat}"' in admin_js
 
 
 @pytest.mark.asyncio
@@ -306,7 +306,7 @@ async def test_v10_assets_lobby_midgame_join_block_ai_fill_and_admin_settings(
 
     # Admin Console 62-game settings round-trip + invalid rejection
     snap = plugin._game_settings_snapshot()
-    assert len(snap["games"]) == 62
+    assert len(snap["games"]) == 94
     changes = plugin._validated_game_settings(
         {
             "games": {
