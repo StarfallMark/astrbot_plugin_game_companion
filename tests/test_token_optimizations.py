@@ -181,45 +181,50 @@ def test_reverse_history_pins_opening_premise_beyond_window() -> None:
 
 
 @pytest.mark.asyncio
-async def test_turtle_soup_refiner_fast_paths_and_maps_chat_to_empty_string() -> None:
+async def test_turtle_soup_room_chat_never_invokes_intent_classifier_or_game_actions() -> None:
     provider = SimpleNamespace(
-        text_chat=AsyncMock(return_value=SimpleNamespace(completion_text="chat"))
+        text_chat=AsyncMock(return_value=SimpleNamespace(completion_text="陪你随便聊～"))
     )
+    manager = RoomManager()
+    room = await manager.create_room(
+        source="private",
+        session_id="aiocqhttp:private:10001",
+        platform="aiocqhttp",
+        group_id="",
+        creator_qq="10001",
+        creator_name="玩家",
+        admin_room=False,
+        game_type="turtle_soup",
+        difficulty="normal",
+    )
+    player = await manager.join(room)
+    await manager.claim_and_start(room, player.token, "")
+    assert isinstance(room.game, TurtleSoupGame)
+    await manager.complete_turtle_soup_generation(room, room.game, make_puzzle())
+
     plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
-    plugin.context = SimpleNamespace(get_using_provider=lambda _s: provider)
-    room = make_room(game_type="turtle_soup")
-    room.status = "active"
-    game = TurtleSoupGame(difficulty="normal", max_hints=3, content_level="normal")
-    game.set_puzzle(make_puzzle())
-    room.game = game
-
-    # Explicit answer skips LLM call
-    assert (
-        await plugin._refine_turtle_chat_action(
-            room, "我猜答案：这是温室通风门。", proposed_action="soup_answer"
-        )
-        == "soup_answer"
+    plugin.manager = manager
+    plugin.context = SimpleNamespace(
+        persona_manager=None,
+        get_using_provider=lambda _s: provider,
     )
-    assert provider.text_chat.await_count == 0
 
-    # Reverse mode direct verdict after turn 0 skips LLM call
-    game.mode = "player_host"
-    game.turn_count = 1
-    assert (
-        await plugin._refine_turtle_chat_action(room, "是！", proposed_action="soup_respond")
-        == "soup_respond"
-    )
-    assert provider.text_chat.await_count == 0
+    for text in (
+        "我猜答案：这是温室通风门。",
+        "给个提示",
+        "放弃这题",
+        "这是温室吗？",
+    ):
+        player.last_chat_at = 0.0
+        res = await plugin.submit_room_chat(room, text, visitor_token=player.token)
+        assert res["action"] == "chat"
 
-    # Ambiguous question invokes compact classifier and maps "chat" -> ""
-    game.mode = "bot_host"
-    assert (
-        await plugin._refine_turtle_chat_action(
-            room, "你今天晚饭吃了吗？", proposed_action="soup_question"
-        )
-        == ""
-    )
-    assert provider.text_chat.await_count == 1
+    # Exactly 1 room-chat LLM call per message, 0 intent-classifier calls, 0 game mutations!
+    assert provider.text_chat.await_count == 4
+    assert room.game.question_count == 0
+    assert room.game.hints_used == 0
+    assert room.game.answer_attempts == 0
+    assert not room.game.finished
 
 
 @pytest.mark.asyncio
@@ -254,22 +259,40 @@ async def test_spectator_casual_question_in_turtle_soup_is_not_denied() -> None:
         get_using_provider=lambda _s: provider,
     )
 
-    result = await plugin.submit_room_chat(
+    # 2 humans in room -> default mention-only mode keeps casual unaddressed chat silent (0 LLM calls!)
+    quiet = await plugin.submit_room_chat(
         room, "你在做什么？", visitor_token=spectator.token
     )
+    assert quiet["action"] == "chat"
+    assert quiet["bot_triggered"] is False
+    assert provider.text_chat.await_count == 0
 
+    # Addressing @Bot as spectator gets a normal chat reply (1 LLM call, 0 classifier calls, NOT denied)
+    spectator.last_chat_at = 0.0
+    result = await plugin.submit_room_chat(
+        room, "@Bot 你在做什么？", visitor_token=spectator.token
+    )
     assert result == {"action": "chat", "reply": "我在陪大家玩海龟汤呢。"}
-    # Only 1 LLM call (normal room chat), 0 classifier calls!
     assert provider.text_chat.await_count == 1
     assert room.messages[-1]["message_type"] == "chat"
+    assert room.messages[-1]["reply_to"]["show"] is True
 
-    # Explicit game command from spectator is still denied!
+    # Hint phrase in Turtle Soup chat stays pure chat too (Answer Bar only!)
+    spectator.last_chat_at = 0.0
+    hint_chat = await plugin.submit_room_chat(
+        room, "@Bot 给个提示", visitor_token=spectator.token
+    )
+    assert hint_chat["action"] == "chat"
+    assert room.game.hints_used == 0
+    assert provider.text_chat.await_count == 2
+
+    # Explicit room-level command from spectator is still denied!
     spectator.last_chat_at = 0.0
     denied = await plugin.submit_room_chat(
-        room, "给个提示", visitor_token=spectator.token
+        room, "关闭房间", visitor_token=spectator.token
     )
     assert denied["action"] == "denied"
-    assert provider.text_chat.await_count == 1
+    assert provider.text_chat.await_count == 2
 
 
 @pytest.mark.asyncio

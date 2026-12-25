@@ -389,6 +389,8 @@ def _build_valid_v20_action(game_type: str, state: dict[str, Any]) -> dict[str, 
         if hint:
             card_ids = [c["id"] if isinstance(c, dict) else c for c in hint]
             return {"action": "play", "card_ids": card_ids}
+        if state.get("can_pass"):
+            return {"action": "pass"}
         must = state.get("must_include_card_id")
         if must:
             return {"action": "play", "card_ids": [must]}
@@ -1036,10 +1038,10 @@ async def test_v20_107_game_directory_menu_pngs_search_random_aliases_and_5_tool
     plugin._room_url = lambda room: f"http://127.0.0.1:6331/room/{room.access_token}"
 
     # 1) Release metadata & canonical counts (94 WebUI + 13 Chat = 107)
-    assert PLUGIN_VERSION == "0.20.0"
+    assert PLUGIN_VERSION == "0.20.1"
     metadata = yaml.safe_load((ROOT / "metadata.yaml").read_text(encoding="utf-8"))
     _PluginUpdater.validate_plugin_metadata(metadata, "metadata.yaml")
-    assert metadata["version"] == "0.20.0"
+    assert metadata["version"] == "0.20.1"
     assert "107" in metadata["desc"]
 
     assert len(V20_DUEL_GAMES) == 20

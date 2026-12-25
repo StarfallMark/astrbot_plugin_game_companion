@@ -338,3 +338,148 @@ def test_fallback_avoids_recent_signature_when_another_choice_exists() -> None:
     }
 
     assert first.signature not in choices
+
+
+@pytest.mark.asyncio
+async def test_turtle_soup_chat_is_strictly_separated_from_answer_bar() -> None:
+    provider = SimpleNamespace(
+        text_chat=AsyncMock(
+            return_value=SimpleNamespace(
+                completion_text="哈哈先别急，正式操作去左侧回答栏点就行～"
+            )
+        )
+    )
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.context = SimpleNamespace(
+        get_using_provider=lambda _session: provider,
+        persona_manager=None,
+    )
+    plugin.manager = RoomManager()
+    room, visitor, game = await make_soup_room(plugin.manager)
+    await plugin.manager.complete_turtle_soup_generation(room, game, make_puzzle())
+
+    chat_phrases = [
+        "这是温室吗？",
+        "我猜答案：这是温室的通风门，他在照料植物。",
+        "给个提示",
+        "放弃这题",
+        "看汤底",
+        "揭晓答案",
+        "结束本题",
+        "认输",
+        "你出题太难了吧",
+        "继续",
+    ]
+    for phrase in chat_phrases:
+        visitor.last_chat_at = 0.0
+        result = await plugin.submit_room_chat(
+            room, phrase, visitor_token=visitor.token
+        )
+        assert result["action"] == "chat", f"Phrase unexpectedly triggered action: {phrase}"
+
+    # Zero game state mutations from chat bar!
+    assert game.question_count == 0
+    assert game.answer_attempts == 0
+    assert game.hints_used == 0
+    assert game.entries == []
+    assert not game.finished
+    assert not game.gave_up
+    assert room.status == "active"
+
+    # System prompt clearly reminds the Bot not to act as judge/spoiler in chat bar
+    last_sys = provider.text_chat.await_args.kwargs["system_prompt"]
+    assert "回答栏" in last_sys
+    assert "聊天栏" in last_sys
+
+    # Player-host mode chat bar is also strictly separated (never triggers reverse or correct)
+    game.mode = "player_host"
+    game.turn_count = 1
+    game.last_bot_action = "guess"
+    for phrase in ("是的", "不对", "你猜对了", "答案正确", "放弃这题"):
+        visitor.last_chat_at = 0.0
+        result = await plugin.submit_room_chat(
+            room, phrase, visitor_token=visitor.token
+        )
+        assert result["action"] == "chat", f"Reverse phrase triggered action: {phrase}"
+    assert game.turn_count == 1
+    assert not game.finished
+    assert not game.bot_solved
+
+
+@pytest.mark.asyncio
+async def test_soup_answer_bar_give_up_and_mode_endpoints_enforce_permissions() -> None:
+    provider = SimpleNamespace(
+        text_chat=AsyncMock(
+            return_value=SimpleNamespace(completion_text="这题确实很有意思呢～")
+        )
+    )
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.context = SimpleNamespace(
+        get_using_provider=lambda _session: provider,
+        persona_manager=None,
+    )
+    plugin.public_base_url = ""
+    plugin.quick_tunnel = SimpleNamespace(url="", running=False)
+    plugin.manager = RoomManager()
+    room, player, game = await make_soup_room(plugin.manager)
+    await plugin.manager.complete_turtle_soup_generation(room, game, make_puzzle())
+    spectator = await plugin.manager.join(room)
+    server = GameRoomServer(
+        plugin,
+        plugin.manager,
+        host="127.0.0.1",
+        port=0,
+        web_root=Path(__file__).resolve().parents[1] / "web",
+    )
+
+    async with TestClient(TestServer(server._build_app())) as client:
+        origin = str(client.make_url("/")).rstrip("/")
+        headers = {"Origin": origin}
+
+        # Spectator cannot end the puzzle or switch mode
+        r_spec_end = await client.post(
+            f"/api/room/{room.access_token}/soup/give_up",
+            json={"visitor_token": spectator.token},
+            headers=headers,
+        )
+        assert r_spec_end.status == 403
+        assert not game.finished
+
+        r_spec_mode = await client.post(
+            f"/api/room/{room.access_token}/soup/mode",
+            json={"visitor_token": spectator.token, "mode": "player_host"},
+            headers=headers,
+        )
+        assert r_spec_mode.status == 403
+
+        # Cannot switch mode while active puzzle is unfinished
+        r_active_mode = await client.post(
+            f"/api/room/{room.access_token}/soup/mode",
+            json={"visitor_token": player.token, "mode": "player_host"},
+            headers=headers,
+        )
+        assert r_active_mode.status == 400
+
+        # Active player ends puzzle via dedicated /soup/give_up endpoint
+        r_end = await client.post(
+            f"/api/room/{room.access_token}/soup/give_up",
+            json={"visitor_token": player.token},
+            headers=headers,
+        )
+        assert r_end.status == 200
+        end_payload = await r_end.json()
+        assert end_payload["data"]["room"]["status"] == "finished"
+        assert end_payload["data"]["room"]["game"]["gave_up"] is True
+        assert end_payload["data"]["room"]["game"]["puzzle"]["solution"] == puzzle_data()["solution"]
+
+        # Once finished, player can switch mode cleanly to player_host
+        r_mode = await client.post(
+            f"/api/room/{room.access_token}/soup/mode",
+            json={"visitor_token": player.token, "mode": "player_host"},
+            headers=headers,
+        )
+        assert r_mode.status == 200
+        mode_payload = await r_mode.json()
+        assert mode_payload["data"]["mode"] == "player_host"
+        assert mode_payload["data"]["room"]["turtle_soup_mode"] == "player_host"
+        assert mode_payload["data"]["room"]["status"] == "setup"

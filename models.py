@@ -595,6 +595,12 @@ class GameRoom:
     state_seq: int = 0
     last_human_chat_seq: int = 0
     guest_bots_enabled: bool = True
+    chat_bot_mode: Literal["auto", "all", "mention"] = "auto"
+    bot_replying: bool = False
+    _pending_bot_chats: list[dict[str, Any]] = field(default_factory=list, repr=False)
+    _bot_reply_task: asyncio.Task[Any] | None = field(default=None, repr=False)
+    _bot_reply_deadline: float = field(default=0.0, repr=False)
+    _bot_reply_first_queued_at: float = field(default=0.0, repr=False)
     _state_waiters: list[asyncio.Event] = field(default_factory=list, repr=False)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     chat_lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
@@ -754,11 +760,12 @@ class GameRoom:
         bot_kind: str = "",
         bot_model_label: str = "",
         count_bot_chat: bool = False,
-    ) -> None:
+        reply_to: dict[str, object] | None = None,
+    ) -> dict[str, object] | None:
         """Append one bounded room message without exposing private identity fields."""
         cleaned = str(content or "").strip()
         if not cleaned:
-            return
+            return None
         resolved_msg_type = (
             "event"
             if role == "system" and message_type == "chat"
@@ -820,12 +827,24 @@ class GameRoom:
             entry["speaker_name"] = resolved_speaker or sender_name
             entry["bot_kind"] = resolved_bot_kind
             entry["bot_model_label"] = resolved_model_label
+        if isinstance(reply_to, dict) and int(reply_to.get("id") or 0) > 0:
+            raw_num = reply_to.get("sender_number")
+            entry["reply_to"] = {
+                "id": int(reply_to.get("id") or 0),
+                "sender_name": str(reply_to.get("sender_name") or "玩家")[:32],
+                "sender_number": int(raw_num) if raw_num is not None else None,
+                "preview": str(reply_to.get("preview") or "").strip()[:72],
+                "interleaved": bool(reply_to.get("interleaved")),
+                "batch_count": max(1, int(reply_to.get("batch_count") or 1)),
+                "show": bool(reply_to.get("show")),
+            }
         self.messages.append(entry)
         self.next_message_id += 1
         del self.messages[:-80]
         if is_human_actor and resolved_msg_type == "chat":
             self.last_human_chat_seq = entry_id
             self.notify_waiters()
+        return entry
 
     def record_chat_memory(self, visitor: Visitor, role: str, content: str) -> None:
         """Retain private per-QQ chat excerpts only for confirmed human identities."""
@@ -882,6 +901,27 @@ class GameRoom:
             for item in self.visitors.values()
             if item.is_bot_guest and item.left_at is None
         )
+
+    def active_human_count(self, *, now: float | None = None) -> int:
+        """Count active human visitors currently present in the room."""
+        current = time.time() if now is None else float(now)
+        return sum(
+            1
+            for item in self.visitors.values()
+            if not item.is_bot_guest
+            and item.left_at is None
+            and not item.is_departed(now=current)
+        )
+
+    def effective_chat_bot_mode(
+        self, *, now: float | None = None
+    ) -> Literal["all", "mention"]:
+        """Resolve whether Bot replies to every message or only when addressed."""
+        if self.chat_bot_mode == "all":
+            return "all"
+        if self.chat_bot_mode == "mention":
+            return "mention"
+        return "mention" if self.active_human_count(now=now) >= 2 else "all"
 
     def public_snapshot(self, visitor_token: str = "") -> dict[str, object]:
         """Return room state without QQ identities or management secrets."""
@@ -1149,6 +1189,10 @@ class GameRoom:
                 "answer_attempts": self.turtle_soup_stats.answer_attempts,
             },
             "messages": self.messages[-60:],
+            "bot_replying": bool(self.bot_replying),
+            "chat_bot_mode": self.chat_bot_mode,
+            "chat_effective_mode": self.effective_chat_bot_mode(now=now),
+            "online_human_count": self.active_human_count(now=now),
             "close_reason": self.close_reason,
             "guest_bots_enabled": bool(self.guest_bots_enabled),
             "guest_bot_count": self._active_guest_bot_count(),

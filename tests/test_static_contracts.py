@@ -200,7 +200,7 @@ def test_metadata_registers_default_management_page() -> None:
     # AstrBot >=4.30 resolve_market_category requires lowercase ASCII slug
     assert metadata.get("category") == "entertainment"
     assert re.fullmatch(r"[a-z0-9][a-z0-9_]*", str(metadata.get("category", "")))
-    assert metadata["version"] == "0.20.0"
+    assert metadata["version"] == "0.20.1"
 
     # Forward-compat guard: manager.js accepts both AstrBotPluginView (4.30+)
     # and AstrBotPluginPage (4.24-4.29), and main.py avoids bare request.args.
@@ -334,10 +334,25 @@ def test_webui_uses_one_room_chat_composer_for_turtle_soup_and_controls() -> Non
     styles = (ROOT / "web" / "app.css").read_text(encoding="utf-8")
 
     assert 'id="soupStage"' in page
+    assert 'id="soupActionDock"' in page
+    assert 'id="soupPlayInput"' in page
+    assert 'id="soupAskBtn"' in page
+    assert 'id="soupGuessBtn"' in page
+    assert 'id="soupHintBtn"' in page
+    assert 'id="soupGiveUpBtn"' in page
+    assert 'id="soupModeSwitch"' in page
     assert 'id="chatComposer"' in page
     assert 'id="chatInput"' in page
+    assert 'id="chatModeBar"' in page
+    assert 'id="chatModeToggle"' in page
+    assert 'id="chatMentionBtn"' in page
     assert 'id="soupSolution"' in page
     assert 'request("POST", "chat"' in script
+    assert 'request("POST", "chat/mode"' in script
+    assert "async_reply: true" in script
+    assert "message-quote" in script
+    assert ".message-quote" in styles
+    assert 'request("POST", `soup/${actionPath}`' in script
     assert '["turtle_soup", "pig_dice", "draw_guess", "blackjack"].includes(room.game_type)' in script
     assert ".side-choice[hidden] { display: none; }" in styles
     assert 'chatInput.value = "";' in script

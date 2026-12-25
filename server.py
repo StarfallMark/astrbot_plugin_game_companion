@@ -357,6 +357,8 @@ class GameRoomServer:
         app.router.add_post("/api/room/{access_token}/soup/hint", self._soup_hint)
         app.router.add_post("/api/room/{access_token}/soup/reverse", self._soup_reverse)
         app.router.add_post("/api/room/{access_token}/soup/correct", self._soup_correct)
+        app.router.add_post("/api/room/{access_token}/soup/give_up", self._soup_give_up)
+        app.router.add_post("/api/room/{access_token}/soup/mode", self._soup_mode)
         app.router.add_post(
             "/api/room/{access_token}/seat/swap/request", self._seat_swap_request
         )
@@ -368,6 +370,7 @@ class GameRoomServer:
         )
         app.router.add_post("/api/room/{access_token}/rematch", self._rematch)
         app.router.add_post("/api/room/{access_token}/chat", self._chat)
+        app.router.add_post("/api/room/{access_token}/chat/mode", self._chat_mode)
         app.router.add_post("/api/room/{access_token}/leave", self._leave)
         # Room Guest-Bot management endpoints
         app.router.add_get(
@@ -655,12 +658,39 @@ class GameRoomServer:
         room = self._room(request)
         payload = await self._payload(request)
         visitor_token = str(payload.get("visitor_token") or "")
-        result = await self.plugin.submit_room_chat(
-            room,
-            str(payload.get("text") or ""),
-            visitor_token=visitor_token,
-        )
+        text = str(payload.get("text") or "")
+        if "async_reply" in payload or "mention_bot" in payload:
+            result = await self.plugin.submit_room_chat(
+                room,
+                text,
+                visitor_token=visitor_token,
+                mention_bot=bool(payload.get("mention_bot")),
+                async_reply=bool(payload.get("async_reply")),
+            )
+        else:
+            result = await self.plugin.submit_room_chat(
+                room,
+                text,
+                visitor_token=visitor_token,
+            )
         return self._response({**result, "room": self._room_snapshot(room, visitor_token)})
+
+    async def _chat_mode(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        mode = str(payload.get("mode") or "").strip().lower()
+        chat_bot_mode, effective = await self.manager.set_chat_bot_mode(
+            room, visitor_token, mode
+        )
+        return self._response(
+            {
+                "chat_bot_mode": chat_bot_mode,
+                "chat_effective_mode": effective,
+                "room": self._room_snapshot(room, visitor_token),
+            }
+        )
 
     async def _dice_action(self, request: web.Request) -> web.Response:
         self._require_origin(request)
@@ -1517,6 +1547,29 @@ class GameRoomServer:
             room, source="web", visitor_token=visitor_token
         )
         return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _soup_give_up(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        await self.manager.give_up_turtle_soup(
+            room, source="web", visitor_token=visitor_token
+        )
+        return self._response({"room": self._room_snapshot(room, visitor_token)})
+
+    async def _soup_mode(self, request: web.Request) -> web.Response:
+        self._require_origin(request)
+        room = self._room(request)
+        payload = await self._payload(request)
+        visitor_token = str(payload.get("visitor_token") or "")
+        mode = str(payload.get("mode") or "").strip().lower()
+        await self.manager.switch_turtle_soup_mode(
+            room, mode, visitor_token=visitor_token  # type: ignore[arg-type]
+        )
+        return self._response(
+            {"mode": mode, "room": self._room_snapshot(room, visitor_token)}
+        )
 
     async def _seat_swap_request(self, request: web.Request) -> web.Response:
         self._require_origin(request)

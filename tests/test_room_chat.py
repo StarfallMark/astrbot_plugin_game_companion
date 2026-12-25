@@ -317,3 +317,223 @@ async def test_blackjack_key_events_schedule_commentary() -> None:
     assert task2 is not None
     await asyncio.wait_for(task2, timeout=2.0)
     assert len(prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_multi_human_room_defaults_to_mention_only_and_supports_mode_toggle() -> None:
+    from pathlib import Path
+    from aiohttp.test_utils import TestClient, TestServer
+    from astrbot_plugin_game_companion.server import GameRoomServer
+
+    manager = RoomManager()
+    room = await make_room(manager)
+    room.bot_name = "星璃"
+    alice = await manager.join(room)
+    await bind_visitor(manager, room, alice, qq="10002", name="小明")
+    await manager.claim_and_start(room, alice.token, "human_black")
+
+    provider = SimpleNamespace(
+        text_chat=AsyncMock(return_value=SimpleNamespace(completion_text="我在听呢～"))
+    )
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.manager = manager
+    plugin.public_base_url = ""
+    plugin.quick_tunnel = SimpleNamespace(url="", running=False)
+    plugin._background_tasks = set()
+    plugin.context = SimpleNamespace(
+        persona_manager=None,
+        get_using_provider=lambda _session_id: provider,
+    )
+
+    # 1 human -> auto-reply enabled
+    assert room.active_human_count() == 1
+    assert room.effective_chat_bot_mode() == "all"
+    r_solo = await plugin.submit_room_chat(room, "第一步走哪好？", visitor_token=alice.token)
+    assert r_solo["reply"] == "我在听呢～"
+    assert provider.text_chat.await_count == 1
+    # 1v1 without interleaving keeps quote hidden for clean bubbles
+    assert room.messages[-1]["reply_to"]["show"] is False
+
+    # 2nd human joins -> automatically switches to mention-only mode!
+    bob = await manager.join(room)
+    await bind_visitor(manager, room, bob, qq="10003", name="小红")
+    assert room.active_human_count() == 2
+    assert room.effective_chat_bot_mode() == "mention"
+
+    # Players chat freely without triggering Bot (0 extra LLM calls!)
+    alice.last_chat_at = 0.0
+    bob.last_chat_at = 0.0
+    r_a = await plugin.submit_room_chat(room, "你这步下得太阴险了", visitor_token=alice.token)
+    r_b = await plugin.submit_room_chat(room, "哈哈我就赌你没防冲四", visitor_token=bob.token)
+    assert r_a["bot_triggered"] is False
+    assert r_b["bot_triggered"] is False
+    assert provider.text_chat.await_count == 1
+
+    # Addressing Bot by @name, direct name, or mention_bot flag triggers reply with quote bar!
+    alice.last_chat_at = 0.0
+    r_at = await plugin.submit_room_chat(room, "@星璃 帮我评评理", visitor_token=alice.token)
+    assert r_at["reply"] == "我在听呢～"
+    assert provider.text_chat.await_count == 2
+    assert room.messages[-1]["reply_to"]["show"] is True
+    assert room.messages[-1]["reply_to"]["sender_number"] == alice.number
+    assert "@星璃" in str(room.messages[-1]["reply_to"]["preview"])
+
+    bob.last_chat_at = 0.0
+    r_name = await plugin.submit_room_chat(room, "星璃你觉得谁占优？", visitor_token=bob.token)
+    assert r_name["reply"] == "我在听呢～"
+    assert provider.text_chat.await_count == 3
+
+    bob.last_chat_at = 0.0
+    r_btn = await plugin.submit_room_chat(
+        room, "这一手怎么看", visitor_token=bob.token, mention_bot=True
+    )
+    assert r_btn["reply"] == "我在听呢～"
+    assert provider.text_chat.await_count == 4
+
+    # HTTP /chat/mode toggle: spectator denied (403), player allowed (200) -> switches to "all"
+    server = GameRoomServer(
+        plugin,
+        manager,
+        host="127.0.0.1",
+        port=0,
+        web_root=Path(__file__).resolve().parents[1] / "web",
+    )
+    async with TestClient(TestServer(server._build_app())) as client:
+        headers = {"Origin": str(client.make_url("/")).rstrip("/")}
+        resp_deny = await client.post(
+            f"/api/room/{room.access_token}/chat/mode",
+            json={"visitor_token": bob.token, "mode": "all"},
+            headers=headers,
+        )
+        assert resp_deny.status == 403
+
+        resp_ok = await client.post(
+            f"/api/room/{room.access_token}/chat/mode",
+            json={"visitor_token": alice.token, "mode": "all"},
+            headers=headers,
+        )
+        assert resp_ok.status == 200
+        mode_data = await resp_ok.json()
+        assert mode_data["data"]["chat_effective_mode"] == "all"
+
+    # Now unaddressed messages trigger Bot again
+    bob.last_chat_at = 0.0
+    r_all = await plugin.submit_room_chat(room, "继续聊聊局势", visitor_token=bob.token)
+    assert r_all["reply"] == "我在听呢～"
+    assert provider.text_chat.await_count == 5
+
+
+@pytest.mark.asyncio
+async def test_async_chat_never_blocks_peers_and_marks_interleaved_quote() -> None:
+    import asyncio
+
+    manager = RoomManager()
+    room = await make_room(manager)
+    room.bot_name = "星璃"
+    alice = await manager.join(room)
+    bob = await manager.join(room)
+    await bind_visitor(manager, room, alice, qq="10002", name="小明")
+    await bind_visitor(manager, room, bob, qq="10003", name="小红")
+
+    llm_started = asyncio.Event()
+    llm_release = asyncio.Event()
+
+    async def slow_text_chat(**_kwargs):
+        llm_started.set()
+        await llm_release.wait()
+        return SimpleNamespace(completion_text="昨晚睡得挺香的呀～")
+
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.manager = manager
+    plugin._background_tasks = set()
+    plugin._CHAT_REPLY_DEBOUNCE_SECONDS = 0.02
+    plugin._CHAT_REPLY_MAX_WAIT_SECONDS = 0.05
+    plugin.context = SimpleNamespace(
+        persona_manager=None,
+        get_using_provider=lambda _session_id: SimpleNamespace(text_chat=slow_text_chat),
+    )
+
+    # Alice @s Bot with async_reply=True -> returns immediately without waiting for slow LLM!
+    res_a = await plugin.submit_room_chat(
+        room, "@星璃 昨晚睡得怎么样？", visitor_token=alice.token, async_reply=True
+    )
+    assert res_a["queued"] is True
+    assert res_a["bot_triggered"] is True
+    assert room.bot_replying is True
+    alice_msg_id = int(room.messages[-1]["id"])
+
+    await asyncio.wait_for(llm_started.wait(), timeout=2.0)
+
+    # While Bot is STILL thinking, Bob & Alice continue chatting smoothly without ANY block!
+    res_b = await plugin.submit_room_chat(
+        room, "我刚吃饱", visitor_token=bob.token, async_reply=True
+    )
+    alice.last_chat_at = 0.0
+    res_a2 = await plugin.submit_room_chat(
+        room, "你这局打算走中炮吗？", visitor_token=alice.token, async_reply=True
+    )
+    assert res_b["bot_triggered"] is False
+    assert res_a2["bot_triggered"] is False
+    assert [m["content"] for m in room.messages[-2:]] == ["我刚吃饱", "你这局打算走中炮吗？"]
+
+    # Release LLM -> Bot reply lands with explicit interleaved quote pointing to Alice's original msg!
+    llm_release.set()
+    if room._bot_reply_task is not None:
+        await asyncio.wait_for(room._bot_reply_task, timeout=2.0)
+
+    assert room.bot_replying is False
+    bot_msg = room.messages[-1]
+    assert bot_msg["role"] == "bot"
+    assert bot_msg["content"] == "昨晚睡得挺香的呀～"
+    assert bot_msg["reply_to"]["id"] == alice_msg_id
+    assert bot_msg["reply_to"]["interleaved"] is True
+    assert bot_msg["reply_to"]["show"] is True
+    assert bot_msg["reply_to"]["sender_name"] == "小明"
+    assert "昨晚睡得怎么样" in str(bot_msg["reply_to"]["preview"])
+
+
+@pytest.mark.asyncio
+async def test_async_chat_coalesces_rapid_burst_into_single_bot_reply() -> None:
+    import asyncio
+
+    manager = RoomManager()
+    room = await make_room(manager)
+    alice = await manager.join(room)
+    await bind_visitor(manager, room, alice, qq="10002", name="小明")
+
+    provider = SimpleNamespace(
+        text_chat=AsyncMock(
+            return_value=SimpleNamespace(completion_text="没事没事，慢慢看就好～")
+        )
+    )
+    plugin = GameCompanionPlugin.__new__(GameCompanionPlugin)
+    plugin.manager = manager
+    plugin._background_tasks = set()
+    plugin._CHAT_REPLY_DEBOUNCE_SECONDS = 0.12
+    plugin._CHAT_REPLY_MAX_WAIT_SECONDS = 0.4
+    plugin.context = SimpleNamespace(
+        persona_manager=None,
+        get_using_provider=lambda _session_id: provider,
+    )
+
+    for line in ("等等", "我刚才点错了", "能帮我看看吗？"):
+        alice.last_chat_at = 0.0
+        res = await plugin.submit_room_chat(
+            room, line, visitor_token=alice.token, async_reply=True
+        )
+        assert res["queued"] is True
+
+    assert room._bot_reply_task is not None
+    await asyncio.wait_for(room._bot_reply_task, timeout=2.0)
+
+    # All 3 burst messages coalesced into ONE single LLM call!
+    assert provider.text_chat.await_count == 1
+    prompt = provider.text_chat.await_args.kwargs["prompt"]
+    assert "等等" in prompt
+    assert "我刚才点错了" in prompt
+    assert "能帮我看看吗？" in prompt
+    assert "共 3 条" in prompt
+    bot_msg = room.messages[-1]
+    assert bot_msg["role"] == "bot"
+    assert bot_msg["reply_to"]["batch_count"] == 3
+    assert bot_msg["reply_to"]["show"] is True

@@ -740,6 +740,14 @@
   let toastTimer = 0;
   let busy = false;
   let chatBusy = false;
+  let chatMentionActive = false;
+  let chatModeBusy = false;
+  let soupBusy = false;
+  let soupBusyLabel = "";
+  let soupGiveUpArmed = false;
+  let soupGiveUpTimer = 0;
+  let soupFeedbackState = null;
+  let soupRoundKey = "";
   let pendingMove = null;
   let pendingGomokuMoves = [];
   let gomokuDrag = null;
@@ -1546,6 +1554,7 @@
     suppressNextBoardClick = false;
     lastBoardSignature = "";
     lastSoupEntrySignature = "";
+    resetSoupTransient(true);
     lastBlackjackEventSignature = "";
     lastTurnSignature = "";
     gomokuDropAnimations = [];
@@ -2822,7 +2831,7 @@
       ) || (
         room?.game_type === "blackjack" && room.game?.phase === "dealer_turn"
       );
-      const interval = fastPolling ? 300 : 1000;
+      const interval = fastPolling ? 300 : (room?.bot_replying ? 550 : 1000);
       pollTimer = window.setTimeout(poll, interval);
     } catch (error) {
       recordConnectionFailure();
@@ -3669,13 +3678,54 @@
       : `匿名观众（${room.visitor_number || "?"}号）`;
     const bName = botDisplayName();
     const namedBot = hasNamedBot();
+    const shortBot = bName.slice(0, 6);
     const chatTitleEl = document.getElementById("chatPanelTitle");
     if (chatTitleEl) chatTitleEl.textContent = namedBot ? bName : "Bot 对话";
     const chatPanelEl = document.getElementById("chatPanel");
     if (chatPanelEl) chatPanelEl.setAttribute("aria-label", namedBot ? `和 ${bName} 对话` : "Bot 对话");
 
-    chatInput.placeholder = room.game_type === "turtle_soup"
-      ? `提问、给线索，或和 ${bName} 聊天`
+    const onlineHumans = Number(room.online_human_count || 0);
+    const effChatMode = room.chat_effective_mode === "mention" ? "mention" : "all";
+    const mentionOnly = effChatMode === "mention";
+    if (!mentionOnly) chatMentionActive = false;
+
+    const chatModeBar = document.getElementById("chatModeBar");
+    const chatModeHint = document.getElementById("chatModeHint");
+    const chatModeToggle = document.getElementById("chatModeToggle");
+    const showModeBar = onlineHumans >= 2 || (room.chat_bot_mode && room.chat_bot_mode !== "auto");
+    if (chatModeBar) {
+      chatModeBar.hidden = !showModeBar;
+      if (showModeBar) {
+        if (chatModeHint) {
+          chatModeHint.textContent = onlineHumans >= 2
+            ? (mentionOnly ? `多人畅聊（${onlineHumans}人）· 仅 @${shortBot} 回复` : `多人畅聊（${onlineHumans}人）· 全员自动回复`)
+            : (mentionOnly ? `当前已设为：仅 @${shortBot} 回复` : "当前已设为：全员自动回复");
+        }
+        if (chatModeToggle) {
+          chatModeToggle.textContent = mentionOnly ? "切为全员回复" : "切为仅@回复";
+          const hasPlayers = Boolean(room.player_numbers?.length || room.player_confirmed);
+          const canToggle = Boolean(room.is_player || !hasPlayers);
+          chatModeToggle.disabled = chatModeBusy || !canToggle;
+          chatModeToggle.title = canToggle ? "切换多人聊天栏的 Bot 回复模式" : "仅玩家席可切换聊天回复模式";
+        }
+      }
+    }
+
+    const chatMentionBtn = document.getElementById("chatMentionBtn");
+    if (chatMentionBtn) {
+      chatMentionBtn.hidden = !mentionOnly;
+      chatMentionBtn.textContent = `@${shortBot}`;
+      chatMentionBtn.classList.toggle("is-active", chatMentionActive);
+      chatMentionBtn.setAttribute("aria-pressed", chatMentionActive ? "true" : "false");
+      chatMentionBtn.disabled = chatBusy;
+    }
+
+    chatInput.placeholder = mentionOnly
+      ? (chatMentionActive
+        ? `正在 @${shortBot}，输入想问的话…`
+        : `畅聊中，点 @${shortBot} 呼叫`)
+      : room.game_type === "turtle_soup"
+      ? `和 ${bName} 闲聊（提问/猜测请用左侧回答栏）`
       : room.game_type === "twenty_questions"
       ? `和 ${bName} 闲聊或问规则（正式猜词请用左侧）`
       : room.game_type === "bomb_defusal"
@@ -3704,7 +3754,7 @@
     const typing = document.getElementById("chatTyping");
     const typingText = document.getElementById("chatTypingText");
     const chatStatus = document.getElementById("chatStatusText");
-    const botWorking = Boolean(chatBusy || room.game?.processing || room.game?.preparing);
+    const botWorking = Boolean(room.bot_replying || room.game?.processing || room.game?.preparing);
     if (typing) {
       typing.hidden = !botWorking;
       if (botWorking && typingText) {
@@ -3716,11 +3766,13 @@
           ? `${bName} 正在核对线索`
           : room.game_type === "twenty_questions" && room.game?.processing
           ? `${bName} 正在思考线索`
-          : `${bName} 正在组织回复`;
+          : `${bName} 正在回复（可继续发送消息）`;
       }
     }
     if (chatStatus) {
-      chatStatus.textContent = botWorking ? `${bName} 思考中…` : "实时伴游对话";
+      chatStatus.textContent = botWorking
+        ? `${bName} 思考中…`
+        : (onlineHumans >= 2 ? "多人实时聊天室" : "实时伴游对话");
     }
 
     const pigDice = room.game_type === "pig_dice";
@@ -4257,7 +4309,11 @@
   function renderMessages() {
     const messages = Array.isArray(room.messages) ? room.messages.slice(-60) : [];
     const bName = botDisplayName();
-    const key = `${bName}\n` + messages.map((m) => `${m.id || ""}|${m.role}|${m.speaker_name || ""}|${m.sender_name || ""}|${m.bot_kind || ""}|${m.bot_model_label || ""}|${m.message_type}|${m.content}`).join("\n");
+    const myNum = Number(room.visitor_number || 0);
+    const key = `${bName}|${myNum}\n` + messages.map((m) => {
+      const rq = m.reply_to ? `${m.reply_to.id || ""}:${m.reply_to.show ? 1 : 0}:${m.reply_to.batch_count || 1}` : "";
+      return `${m.id || ""}|${m.role}|${m.speaker_name || ""}|${m.sender_name || ""}|${m.sender_number || ""}|${m.bot_kind || ""}|${m.bot_model_label || ""}|${m.message_type}|${rq}|${m.content}`;
+    }).join("\n");
     if (key === lastMessagesKey) return;
     lastMessagesKey = key;
 
@@ -4278,7 +4334,9 @@
       const item = document.createElement("article");
       const messageId = Number(message.id || 0);
       const isNew = messageId > previousRenderedMessageId;
-      item.className = `message ${role} ${message.message_type || "chat"}${isNew ? " is-new" : ""}`;
+      const isPeer = role === "user" && Boolean(myNum && message.sender_number && Number(message.sender_number) !== myNum);
+      item.className = `message ${role}${role === "user" ? (isPeer ? " is-peer" : " is-self") : ""} ${message.message_type || "chat"}${isNew ? " is-new" : ""}`;
+      if (messageId > 0) item.dataset.msgId = String(messageId);
       if (role !== "system") {
         const meta = document.createElement("span");
         meta.className = "message-meta";
@@ -4308,6 +4366,28 @@
             : sender;
         }
         item.appendChild(meta);
+      }
+      if (role === "bot" && message.reply_to && message.reply_to.show) {
+        const rq = message.reply_to;
+        const quote = document.createElement("button");
+        quote.type = "button";
+        quote.className = "message-quote";
+        const who = rq.sender_number
+          ? `${rq.sender_name || "玩家"}（${rq.sender_number}号）`
+          : (rq.sender_name || "玩家");
+        const batchSuffix = Number(rq.batch_count || 1) > 1 ? ` 等${rq.batch_count}条` : "";
+        quote.textContent = `↪ 回复 ${who}${batchSuffix}：${rq.preview || ""}`;
+        quote.title = quote.textContent;
+        quote.addEventListener("click", () => {
+          const targetEl = list.querySelector(`.message[data-msg-id="${Number(rq.id || 0)}"]`);
+          if (!targetEl) return;
+          targetEl.scrollIntoView({
+            behavior: isLiteEffects() ? "auto" : "smooth",
+            block: "center",
+          });
+          pulse(targetEl, "is-quoted-flash", 1200);
+        });
+        item.appendChild(quote);
       }
       const content = document.createElement("p");
       content.className = "message-content";
@@ -4343,22 +4423,60 @@
     return map[entry.verdict] || { cls: "irrelevant", label: entry.response || "已回复" };
   }
 
+  function disarmSoupGiveUp() {
+    window.clearTimeout(soupGiveUpTimer);
+    soupGiveUpTimer = 0;
+    soupGiveUpArmed = false;
+  }
+
+  function resetSoupTransient(clearInput = false) {
+    disarmSoupGiveUp();
+    soupBusy = false;
+    soupBusyLabel = "";
+    soupFeedbackState = null;
+    soupRoundKey = "";
+    if (clearInput) {
+      const input = document.getElementById("soupPlayInput");
+      if (input) input.value = "";
+    }
+  }
+
   function renderTurtleSoup() {
     if (room?.game_type !== "turtle_soup") return;
     const game = room.game;
     const puzzle = game?.puzzle;
     const playerHosted = game?.mode === "player_host" || room.turtle_soup_mode === "player_host";
 
+    const nextRoundKey = `${room.room_id || ""}|${playerHosted ? "player_host" : "bot_host"}|${puzzle?.title || ""}|${Boolean(game?.preparing)}|${room.status === "setup" || room.status === "waiting" ? "idle" : "run"}`;
+    if (soupRoundKey && soupRoundKey !== nextRoundKey) {
+      disarmSoupGiveUp();
+      soupFeedbackState = null;
+    }
+    soupRoundKey = nextRoundKey;
+
     document.getElementById("soupModeTag").textContent = playerHosted ? "玩家出题 · Bot 推理" : "Bot 出题 · 协作解谜";
     document.getElementById("soupTitle").textContent = playerHosted
       ? "玩家出题 · Bot 猜"
       : puzzle?.title || "正在准备题目";
     document.getElementById("soupSurface").textContent = playerHosted
-      ? "玩家轮流提供公开线索或回答 Bot 的问题；Bot 不会提前看到隐藏汤底。"
+      ? "玩家轮流在下方回答栏提供公开线索或回答 Bot 的问题；Bot 不会提前看到隐藏汤底。"
       : puzzle?.surface || (game?.failure_reason ? "Bot 正在重新整理题目。" : "Bot 正在构思一道新的海龟汤。");
     document.getElementById("soupContentLevel").textContent = {
       all_ages: "全年龄", normal: "普通", unrestricted: "不限制",
     }[puzzle?.content_level || game?.content_level] || "普通";
+
+    const modeSwitchDisabled = Boolean(
+      !room.is_player || soupBusy || room.status === "active" || room.status === "paused"
+    );
+    document.querySelectorAll("[data-soup-mode]").forEach((btn) => {
+      const targetMode = btn.dataset.soupMode || "bot_host";
+      const isCurrent = (playerHosted && targetMode === "player_host") || (!playerHosted && targetMode === "bot_host");
+      btn.classList.toggle("is-active", isCurrent);
+      btn.disabled = modeSwitchDisabled;
+      btn.title = (room.status === "active" || room.status === "paused")
+        ? "请先点击回答栏「结束本题」后再切换出题方"
+        : (!room.is_player ? "仅玩家席可切换出题方" : "");
+    });
 
     document.getElementById("soupQuestionCount").textContent = game?.question_count ?? 0;
     document.getElementById("soupHintCount").textContent = playerHosted
@@ -4414,7 +4532,7 @@
     }
 
     const entries = Array.isArray(game?.entries) ? game.entries.slice() : [];
-    const historyKey = JSON.stringify({ entries, preparing: Boolean(game?.preparing) });
+    const historyKey = JSON.stringify({ entries, preparing: Boolean(game?.preparing), playerHosted });
     if (historyKey !== lastSoupHistoryKey) {
       lastSoupHistoryKey = historyKey;
       const history = document.getElementById("soupHistory");
@@ -4423,7 +4541,11 @@
         lastSoupEntrySignature = "";
         const empty = document.createElement("span");
         empty.className = "soup-empty";
-        empty.textContent = game?.preparing ? "题目生成并校验后会显示在这里" : "还没有公开问答，快在右侧发起第一个问题吧。";
+        empty.textContent = game?.preparing
+          ? "题目生成并校验后会显示在这里"
+          : playerHosted
+          ? "还没有公开线索，请在下方回答栏输入你的海龟汤「汤面」开始吧。"
+          : "还没有公开问答，请在下方回答栏提出第一个是非问题吧。（右侧聊天栏仅负责闲聊）";
         history.appendChild(empty);
       } else {
         const latestIndex = entries.length - 1;
@@ -4508,6 +4630,136 @@
           });
         }
       });
+    }
+
+    // Dedicated Answer Bar (回答栏) — strictly separated from right-hand Chat Bar
+    const canAct = Boolean(
+      room.is_current_player
+      && room.status === "active"
+      && game
+      && game.phase === "ready"
+      && !game.finished
+      && !game.processing
+      && !soupBusy
+    );
+    if (!canAct && soupGiveUpArmed) {
+      disarmSoupGiveUp();
+    }
+
+    const bName = botDisplayName();
+    const dockHeading = document.getElementById("soupDockHeading");
+    const dockStatus = document.getElementById("soupDockStatus");
+    const feedbackEl = document.getElementById("soupFeedback");
+    const quickBar = document.getElementById("soupQuickReplies");
+    const playInput = document.getElementById("soupPlayInput");
+    const botPrimary = document.getElementById("soupBotHostPrimary");
+    const playerPrimary = document.getElementById("soupPlayerHostPrimary");
+    const askBtn = document.getElementById("soupAskBtn");
+    const guessBtn = document.getElementById("soupGuessBtn");
+    const reverseBtn = document.getElementById("soupReverseBtn");
+    const reverseLabel = document.getElementById("soupReverseLabel");
+    const correctBtn = document.getElementById("soupCorrectBtn");
+    const hintBtn = document.getElementById("soupHintBtn");
+    const hintLabel = document.getElementById("soupHintLabel");
+    const giveUpBtn = document.getElementById("soupGiveUpBtn");
+    const giveUpLabel = document.getElementById("soupGiveUpLabel");
+
+    if (dockHeading) {
+      dockHeading.textContent = playerHosted ? "出题回答栏" : "推理回答栏";
+    }
+    if (dockStatus) {
+      let statusText = "右侧聊天栏仅负责闲聊";
+      let busyMark = false;
+      if (soupBusy) {
+        statusText = soupBusyLabel || `${bName} 处理中…`;
+        busyMark = true;
+      } else if (game?.preparing) {
+        statusText = `${bName} 正在构思并校验题目…`;
+        busyMark = true;
+      } else if (game?.processing) {
+        statusText = `${bName} 正在核对线索…`;
+        busyMark = true;
+      } else if (room.status === "finished" || game?.finished) {
+        statusText = "本题已结案，可申请再来一道或在右侧复盘闲聊";
+      } else if (room.status === "paused") {
+        statusText = "当前对局已暂停";
+      } else if (room.status === "waiting" || room.status === "setup") {
+        statusText = "请先加入对局并开始新一局";
+      } else if (!room.is_player) {
+        statusText = "观众席仅可观战或去右侧闲聊";
+      } else if (!room.is_current_player) {
+        const curName = room.current_player_name
+          ? `${room.current_player_name}（${room.current_player_number}号）`
+          : `${room.current_player_number || "?"}号玩家`;
+        statusText = `等待 ${curName} 在回答栏发言`;
+      }
+      dockStatus.textContent = statusText;
+      dockStatus.classList.toggle("is-busy", busyMark);
+    }
+
+    if (feedbackEl) {
+      if (soupFeedbackState?.text) {
+        feedbackEl.hidden = false;
+        feedbackEl.className = `soup-feedback tone-${soupFeedbackState.tone || "info"}`;
+        feedbackEl.textContent = soupFeedbackState.text;
+      } else {
+        feedbackEl.hidden = true;
+      }
+    }
+
+    if (botPrimary) botPrimary.hidden = playerHosted;
+    if (playerPrimary) playerPrimary.hidden = !playerHosted;
+    if (hintBtn) hintBtn.hidden = playerHosted;
+
+    const turnCount = Number(game?.turn_count || 0);
+    if (quickBar) {
+      quickBar.hidden = !playerHosted || turnCount <= 0;
+      quickBar.querySelectorAll("[data-soup-quick]").forEach((btn) => {
+        btn.disabled = !canAct;
+      });
+    }
+
+    if (playInput) {
+      playInput.disabled = !canAct;
+      playInput.placeholder = playerHosted
+        ? (turnCount <= 0
+          ? `先输入你的海龟汤「汤面」，让 ${bName} 开始推理（Enter 发送）…`
+          : `回复 ${bName} 的提问或补充公开线索（Enter 发送）…`)
+        : "输入是非问题（Enter 提问），或写下完整推理后点击「猜测汤底」…";
+    }
+
+    if (askBtn) askBtn.disabled = !canAct;
+    if (guessBtn) guessBtn.disabled = !canAct;
+
+    if (reverseBtn) reverseBtn.disabled = !canAct;
+    if (reverseLabel) reverseLabel.textContent = turnCount <= 0 ? "发送汤面" : "发送回复";
+    const canConfirmCorrect = canAct && game?.last_bot_action === "guess";
+    if (correctBtn) {
+      correctBtn.disabled = !canConfirmCorrect;
+      correctBtn.title = canConfirmCorrect
+        ? `确认 ${bName} 已猜中真相并结案`
+        : `等 ${bName} 发起正式猜测后可点此确认`;
+    }
+
+    const hintsUsed = Number(game?.hints_used || 0);
+    const hintLimit = Number(game?.hint_limit || 0);
+    if (hintLabel) {
+      hintLabel.textContent = hintLimit > 0
+        ? `要提示 (${hintsUsed}/${hintLimit})`
+        : "暂无提示";
+    }
+    if (hintBtn) {
+      hintBtn.disabled = !canAct || hintLimit <= 0 || hintsUsed >= hintLimit;
+    }
+
+    if (giveUpBtn) {
+      giveUpBtn.disabled = !canAct;
+      giveUpBtn.classList.toggle("is-armed", Boolean(canAct && soupGiveUpArmed));
+    }
+    if (giveUpLabel) {
+      giveUpLabel.textContent = canAct && soupGiveUpArmed
+        ? (playerHosted ? "再次点击确认结束" : "再次点击确认看汤底")
+        : "结束本题";
     }
   }
 
@@ -5659,12 +5911,186 @@
     }
   }
 
+  async function soupPost(actionPath, payload = {}, options = {}) {
+    if (soupBusy || room?.game_type !== "turtle_soup") return;
+    disarmSoupGiveUp();
+    soupBusy = true;
+    soupBusyLabel = options.busyLabel || `${botDisplayName()} 处理中…`;
+    renderTurtleSoup();
+    try {
+      const data = await request("POST", `soup/${actionPath}`, {
+        visitor_token: visitorToken,
+        ...payload,
+      });
+      if (options.clearInputOnSuccess) {
+        const input = document.getElementById("soupPlayInput");
+        if (input) input.value = "";
+      }
+      setRoom(data.room);
+      if (typeof options.onSuccess === "function") {
+        options.onSuccess(data);
+      }
+    } catch (error) {
+      try { await loadState(); } catch (_syncError) { /* polling will retry */ }
+      const message = error?.message || "操作失败，请稍后重试";
+      soupFeedbackState = { text: message, tone: "error" };
+      showToast(message);
+    } finally {
+      soupBusy = false;
+      soupBusyLabel = "";
+      render();
+    }
+  }
+
+  function submitSoupQuestion() {
+    const input = document.getElementById("soupPlayInput");
+    const text = input ? input.value.trim() : "";
+    if (!text) {
+      showToast("请先在回答栏输入一个是非问题");
+      input?.focus();
+      return;
+    }
+    soupPost("question", { text }, {
+      busyLabel: "正在裁判你的提问…",
+      clearInputOnSuccess: true,
+      onSuccess(data) {
+        SoundFX.chime();
+        const verdict = String(data?.verdict || "irrelevant");
+        const tone = verdict === "yes" ? "yes" : verdict === "no" ? "no" : verdict === "partial" ? "partial" : "info";
+        soupFeedbackState = {
+          text: String(data?.reply || data?.verdict_label || "已记录本次提问"),
+          tone,
+        };
+      },
+    });
+  }
+
+  function submitSoupAnswer() {
+    const input = document.getElementById("soupPlayInput");
+    const text = input ? input.value.trim() : "";
+    if (!text) {
+      showToast("请先在回答栏写下完整推理，再点击「猜测汤底」");
+      input?.focus();
+      return;
+    }
+    soupPost("answer", { text }, {
+      busyLabel: "正在核验你的汤底推理…",
+      clearInputOnSuccess: true,
+      onSuccess(data) {
+        if (data?.solved) SoundFX.win();
+        else SoundFX.chime();
+        soupFeedbackState = {
+          text: String(data?.reply || (data?.solved ? "推理正确，汤底已揭晓！" : "还缺少关键线索，再试试吧。")),
+          tone: data?.solved ? "yes" : "answer",
+        };
+      },
+    });
+  }
+
+  function submitSoupHint() {
+    soupPost("hint", {}, {
+      busyLabel: "正在解锁渐进提示…",
+      clearInputOnSuccess: false,
+      onSuccess(data) {
+        SoundFX.chime();
+        soupFeedbackState = {
+          text: data?.hint ? `提示：${data.hint}` : "已解锁一条新提示",
+          tone: "hint",
+        };
+      },
+    });
+  }
+
+  function submitSoupReverse(quickText = "") {
+    const input = document.getElementById("soupPlayInput");
+    const text = quickText || (input ? input.value.trim() : "");
+    if (!text) {
+      showToast("请先在回答栏输入汤面、线索或回复");
+      input?.focus();
+      return;
+    }
+    soupPost("reverse", { text }, {
+      busyLabel: `${botDisplayName()} 正在思考下一问…`,
+      clearInputOnSuccess: !quickText,
+      onSuccess(data) {
+        SoundFX.chime();
+        const prefix = data?.bot_action === "guess" ? `${botDisplayName()} 发起猜测：` : `${botDisplayName()} 追问：`;
+        soupFeedbackState = {
+          text: data?.reply ? `${prefix}${data.reply}` : "已记录本轮线索",
+          tone: data?.bot_action === "guess" ? "answer" : "partial",
+        };
+      },
+    });
+  }
+
+  function submitSoupCorrect() {
+    soupPost("correct", {}, {
+      busyLabel: "正在确认结案…",
+      clearInputOnSuccess: false,
+      onSuccess() {
+        SoundFX.win();
+        soupFeedbackState = {
+          text: `已确认 ${botDisplayName()} 猜中真相，本题结案！`,
+          tone: "yes",
+        };
+      },
+    });
+  }
+
+  function submitSoupGiveUp() {
+    if (soupBusy || room?.game_type !== "turtle_soup") return;
+    if (!soupGiveUpArmed) {
+      soupGiveUpArmed = true;
+      window.clearTimeout(soupGiveUpTimer);
+      soupGiveUpTimer = window.setTimeout(() => {
+        disarmSoupGiveUp();
+        renderTurtleSoup();
+      }, 4500);
+      renderTurtleSoup();
+      return;
+    }
+    soupPost("give_up", {}, {
+      busyLabel: "正在结束本题…",
+      clearInputOnSuccess: true,
+      onSuccess() {
+        SoundFX.chime();
+        const playerHosted = room?.game?.mode === "player_host" || room?.turtle_soup_mode === "player_host";
+        soupFeedbackState = {
+          text: playerHosted ? "本题已结束。" : "本题已结束，完整汤底已在上方揭晓。",
+          tone: "partial",
+        };
+      },
+    });
+  }
+
+  function submitSoupMode(mode) {
+    if (!mode || soupBusy || room?.game_type !== "turtle_soup") return;
+    const current = room?.game?.mode || room?.turtle_soup_mode || "bot_host";
+    if (mode === current) return;
+    soupPost("mode", { mode }, {
+      busyLabel: "正在切换出题方…",
+      clearInputOnSuccess: true,
+      onSuccess() {
+        SoundFX.chime();
+        soupRoundKey = "";
+        soupFeedbackState = {
+          text: mode === "player_host" ? "已切换为「我来出题 · Bot 猜」，点击开始新一局即可出题。" : "已切换为「Bot 出题 · 协作解谜」，点击开始新一局即可开题。",
+          tone: "info",
+        };
+      },
+    });
+  }
+
   async function submitChat(event) {
     event.preventDefault();
     if (chatBusy || !room) return;
     const text = chatInput.value.trim();
     if (!text) return;
+    const mentionBot = Boolean(chatMentionActive);
     chatBusy = true;
+    chatInput.value = "";
+    chatInput.style.height = "";
+    chatMentionActive = false;
     const optimisticId = `pending-${Date.now()}`;
     if (!Array.isArray(room.messages)) room.messages = [];
     room.messages.push({
@@ -5677,16 +6103,46 @@
     });
     render();
     try {
-      const data = await request("POST", "chat", { visitor_token: visitorToken, text });
+      const data = await request("POST", "chat", {
+        visitor_token: visitorToken,
+        text,
+        async_reply: true,
+        mention_bot: mentionBot,
+      });
       setRoom(data.room);
-      chatInput.value = "";
-      chatInput.style.height = "";
+      if (data.queued) {
+        window.clearTimeout(pollTimer);
+        pollTimer = window.setTimeout(poll, 550);
+      }
     } catch (error) {
       room.messages = room.messages.filter((message) => message.id !== optimisticId);
+      if (!chatInput.value.trim()) chatInput.value = text;
+      chatMentionActive = mentionBot;
       try { await loadState(); } catch (_syncError) { /* polling will retry */ }
       showToast(error?.message || "消息发送失败");
     } finally {
       chatBusy = false;
+      render();
+    }
+  }
+
+  async function toggleChatBotMode() {
+    if (chatModeBusy || !room) return;
+    const effMode = room.chat_effective_mode === "mention" ? "mention" : "all";
+    const nextMode = effMode === "mention" ? "all" : "mention";
+    chatModeBusy = true;
+    render();
+    try {
+      const data = await request("POST", "chat/mode", {
+        visitor_token: visitorToken,
+        mode: nextMode,
+      });
+      setRoom(data.room);
+      SoundFX.chime();
+    } catch (error) {
+      showToast(error?.message || "无法切换聊天回复模式");
+    } finally {
+      chatModeBusy = false;
       render();
     }
   }
@@ -8490,7 +8946,15 @@
   });
   document.getElementById("forgetIdentity").addEventListener("click", forgetTrustedIdentity);
   document.getElementById("chatComposer").addEventListener("submit", submitChat);
+  document.getElementById("chatMentionBtn")?.addEventListener("click", () => {
+    if (chatBusy) return;
+    chatMentionActive = !chatMentionActive;
+    render();
+    chatInput.focus();
+  });
+  document.getElementById("chatModeToggle")?.addEventListener("click", toggleChatBotMode);
   chatInput.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       document.getElementById("chatComposer").requestSubmit();
@@ -8499,6 +8963,44 @@
   chatInput.addEventListener("input", () => {
     chatInput.style.height = "auto";
     chatInput.style.height = `${Math.min(chatInput.scrollHeight, 126)}px`;
+  });
+
+  // Turtle Soup dedicated Answer Bar (回答栏) bindings
+  document.querySelectorAll("[data-soup-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => submitSoupMode(btn.dataset.soupMode || "bot_host"));
+  });
+  document.getElementById("soupPlayInput")?.addEventListener("keydown", (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (room?.game_type !== "turtle_soup") return;
+      const playerHosted = room?.game?.mode === "player_host" || room?.turtle_soup_mode === "player_host";
+      if (playerHosted) {
+        submitSoupReverse();
+      } else if (event.ctrlKey || event.metaKey) {
+        submitSoupAnswer();
+      } else {
+        submitSoupQuestion();
+      }
+    }
+  });
+  document.getElementById("soupPlayInput")?.addEventListener("input", () => {
+    if (soupGiveUpArmed) {
+      disarmSoupGiveUp();
+      renderTurtleSoup();
+    }
+  });
+  document.getElementById("soupAskBtn")?.addEventListener("click", submitSoupQuestion);
+  document.getElementById("soupGuessBtn")?.addEventListener("click", submitSoupAnswer);
+  document.getElementById("soupHintBtn")?.addEventListener("click", submitSoupHint);
+  document.getElementById("soupReverseBtn")?.addEventListener("click", () => submitSoupReverse());
+  document.getElementById("soupCorrectBtn")?.addEventListener("click", submitSoupCorrect);
+  document.getElementById("soupGiveUpBtn")?.addEventListener("click", submitSoupGiveUp);
+  document.querySelectorAll("[data-soup-quick]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const quick = btn.dataset.soupQuick || "";
+      if (quick) submitSoupReverse(quick);
+    });
   });
 
   const diceRollAction = document.getElementById("diceRollAction");

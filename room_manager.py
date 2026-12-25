@@ -477,7 +477,7 @@ class RoomManager:
     ACTIVE_PLAYER_LEAVE_GRACE_SECONDS = 8
     ACTIVE_PLAYER_HEARTBEAT_TIMEOUT_SECONDS = 30
     IDENTITY_TOKEN_TTL_SECONDS = 300
-    CHAT_COOLDOWN_SECONDS = 0.8
+    CHAT_COOLDOWN_SECONDS = 0.35
     GUEST_BOT_CHAT_COOLDOWN_SECONDS = 2.0
     MAX_CONSECUTIVE_BOT_CHATS = 3
     GUEST_BOT_CHAT_WINDOW_SECONDS = 60.0
@@ -928,14 +928,55 @@ class RoomManager:
             return visitor, cleaned, is_player, is_current_player
 
     async def add_room_chat_reply(
-        self, room: GameRoom, visitor: Visitor, text: str, *, message_type: str = "chat"
+        self,
+        room: GameRoom,
+        visitor: Visitor,
+        text: str,
+        *,
+        message_type: str = "chat",
+        reply_to: dict[str, object] | None = None,
+        extra_visitors: list[Visitor] | None = None,
     ) -> None:
-        """Publish a Bot reply and privately associate it with the addressed QQ."""
+        """Publish a Bot reply and privately associate it with the addressed QQ(s)."""
         async with room.lock:
             if room.status == "closed" or room.room_id not in self.rooms:
                 return
-            room.add_message("bot", text, message_type=message_type)
-            room.record_chat_memory(visitor, "bot", text)
+            room.add_message(
+                "bot", text, message_type=message_type, reply_to=reply_to
+            )
+            seen_qqs: set[str] = set()
+            for target_visitor in (visitor, *(extra_visitors or ())):
+                qq = str(getattr(target_visitor, "qq", "") or "")
+                if qq and qq in seen_qqs:
+                    continue
+                if qq:
+                    seen_qqs.add(qq)
+                room.record_chat_memory(target_visitor, "bot", text)
+            room.notify_waiters()
+
+    async def set_chat_bot_mode(
+        self, room: GameRoom, visitor_token: str, mode: str
+    ) -> tuple[str, str]:
+        """Toggle room chat Bot participation between auto / all / mention."""
+        target = str(mode or "auto").strip().lower()
+        if target not in {"auto", "all", "mention"}:
+            raise ValueError("不支持的聊天回复模式")
+        async with room.lock:
+            visitor = self._visitor(room, visitor_token)
+            if (
+                room.player_token or room.multiplayer.seats
+            ) and not self._is_player_token(room, visitor.token):
+                raise PermissionError("只有玩家席可以切换聊天回复模式")
+            room.chat_bot_mode = target  # type: ignore[assignment]
+            effective = room.effective_chat_bot_mode()
+            label = (
+                "仅 @Bot / 点名时回复"
+                if effective == "mention"
+                else "全员自动回复（带引用防错位）"
+            )
+            room.add_message("system", f"聊天栏回复模式已切换为：{label}。")
+            room.touch()
+            return room.chat_bot_mode, effective
 
     async def _notify_guest_bot_stop(
         self, room_id: str, visitor_token: str = ""
@@ -5957,20 +5998,29 @@ class RoomManager:
         mode: TurtleSoupMode,
         *,
         force: bool = False,
+        visitor_token: str = "",
     ) -> bool:
         """Change only the turtle-soup variant while preserving room seats."""
         if mode not in {"bot_host", "player_host"}:
             raise ValueError("不支持的海龟汤玩法")
         async with room.lock:
+            if visitor_token:
+                visitor = self._visitor(room, visitor_token)
+                if not self._is_player_token(room, visitor.token):
+                    raise PermissionError("只有玩家席可以切换海龟汤玩法")
             if room.game_type != "turtle_soup":
                 raise ValueError("当前房间不是海龟汤")
             if room.turtle_soup_mode == mode:
                 return False
             if room.status in {"active", "paused"} and not force:
-                raise ValueError("当前海龟汤尚未结束，需要明确放弃后才能切换玩法")
+                raise ValueError("当前海龟汤尚未结束，请先点击「结束本题」后再切换玩法")
             room.turtle_soup_mode = mode
             room.clear_game()
-            room.status = "setup" if room.player_token else "waiting"
+            room.status = (
+                "setup"
+                if (room.player_token or room.multiplayer.seats)
+                else "waiting"
+            )
             room.touch()
             room.add_message(
                 "system",
@@ -6194,6 +6244,32 @@ class RoomManager:
             room.touch()
         await self._finish_game(room)
 
+    async def give_up_turtle_soup(
+        self,
+        room: GameRoom,
+        *,
+        source: Literal["web", "qq"] = "web",
+        visitor_token: str = "",
+        actor_qq: str = "",
+    ) -> None:
+        """Let the current Turtle Soup player end the puzzle via the dedicated answer bar."""
+        async with room.lock:
+            game = self._turtle_soup_game(room)
+            self._require_turtle_soup_player(
+                room,
+                source=source,
+                visitor_token=visitor_token,
+                actor_qq=actor_qq,
+            )
+            if room.status != "active":
+                raise ValueError("当前没有正在进行的海龟汤")
+            if game.processing:
+                raise ValueError("Bot 正在判断上一条内容，请稍后再结束")
+            game.give_up(source=source)
+            room.multiplayer.turn_deadline = 0.0
+            room.touch()
+        await self._finish_game(room)
+
     async def request_seat_swap(
         self,
         room: GameRoom,
@@ -6380,6 +6456,12 @@ class RoomManager:
             self._access_index.pop(room.access_token, None)
             room.status = "closed"
             room.close_reason = str(reason or "房间已结束")[:200]
+            room.bot_replying = False
+            room._pending_bot_chats.clear()
+            pending_task = room._bot_reply_task
+            room._bot_reply_task = None
+            if pending_task is not None and not pending_task.done():
+                pending_task.cancel()
             room.notify_waiters()
             self._closed_access[room.access_token] = (
                 room.close_reason,

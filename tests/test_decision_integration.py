@@ -228,13 +228,7 @@ async def test_all_six_decision_sites_offload_zero_main_llm_tokens(tmp_path: Pat
     # (c) Turtle Soup puzzle validation -> 0 Main LLM tokens
     assert await plugin._validate_turtle_puzzle(room, puzzle) is True
 
-    # (d) Turtle Soup intent refiner -> 0 Main LLM tokens
-    refined = await plugin._refine_turtle_chat_action(
-        room, "你今天吃午饭了吗？", proposed_action="soup_question"
-    )
-    assert refined == ""
-
-    # (e) 20 Questions judge -> 0 Main LLM tokens, leak-safe tag & calibrated heat
+    # (d) 20 Questions judge -> 0 Main LLM tokens, leak-safe tag & calibrated heat
     room_20q = _make_room("twenty_questions")
     game_20q = TwentyQuestionsGame(mode="bot_host", max_questions=20, max_hints=3)
     game_20q.concept = TwentyQuestionsConcept(
@@ -276,9 +270,9 @@ async def test_all_six_decision_sites_offload_zero_main_llm_tokens(tmp_path: Pat
     await plugin._decide_rematch(room_rm)
     assert room_rm.difficulty == "hard"
 
-    # ZERO Main LLM calls across ALL 6 offloaded sites!
+    # ZERO Main LLM calls across ALL offloaded sites!
     assert len(spy_llm.calls) == 0
-    assert len(fake_dc.calls) == 8
+    assert len(fake_dc.calls) == 7
 
 
 @pytest.mark.asyncio
@@ -289,7 +283,6 @@ async def test_decision_unavailable_and_low_confidence_gracefully_fallback_to_ma
         [
             '{"verdict":"partial","matched_facts":[0]}',
             '{"verdict":"close","heat":70,"tag":"遮雨","reply":"很接近啦！"}',
-            "soup_question",
             '{"accept":true,"reply":"行吧，这次让你悔一步～"}',
         ]
     )
@@ -326,17 +319,12 @@ async def test_decision_unavailable_and_low_confidence_gracefully_fallback_to_ma
     assert parsed_20q["verdict"] == "close"
     assert parsed_20q["heat"] == 70
 
-    refined = await plugin._refine_turtle_chat_action(
-        room, "这把椅子每天都在吗？", proposed_action="soup_question"
-    )
-    assert refined == "soup_question"
-
     accepted, reply = await plugin._decide_ui_undo(
         room, Visitor(number=1, qq="80001", display_name="测试者", identity_confirmed=True)
     )
     assert accepted is True
     assert "悔一步" in reply
-    assert len(spy_llm.calls) == 4
+    assert len(spy_llm.calls) == 3
 
 
 @pytest.mark.asyncio
@@ -395,7 +383,6 @@ async def test_turtle_soup_give_up_no_duplicate_dry_bubble_and_health_and_secret
     assert secret_key not in json.dumps(room.public_snapshot(player.token))
     assert secret_key not in json.dumps(room.admin_snapshot())
 
-    bot_msgs_before = [m for m in room.messages if m["role"] == "bot"]
     async with TestClient(TestServer(server._build_app())) as client:
         # Ultra-fast GET /health probe contract for live latency HUD
         r_health = await client.get("/health")
@@ -406,10 +393,26 @@ async def test_turtle_soup_give_up_no_duplicate_dry_bubble_and_health_and_secret
         assert h_body["ok"] is True
         assert isinstance(h_body["ts"], (int, float))
 
-        # Give up Turtle Soup via right-hand chat -> ONLY ONE warm persona Bot bubble (no dry line!)
-        r_giveup = await client.post(
+        # Sending "放弃这题，揭晓答案吧" in right-hand chat MUST stay pure chat and NOT end the puzzle!
+        spy_llm.responses = [
+            "想放弃的话直接点左侧回答栏的「结束本题」哦～",
+            "唉，这一局确实有点烧脑呢，真相是不是很出人意料呀～",
+        ]
+        r_chat = await client.post(
             f"/api/room/{room.access_token}/chat",
             json={"visitor_token": player.token, "text": "放弃这题，揭晓答案吧"},
+            headers={"Origin": str(client.make_url("/")).rstrip("/")},
+        )
+        assert r_chat.status == 200
+        chat_body = await r_chat.json()
+        assert chat_body["data"]["action"] == "chat"
+        assert room.game.finished is False
+
+        # Give up Turtle Soup via dedicated Answer Bar endpoint -> ONLY ONE warm persona Bot bubble (no dry line!)
+        bot_msgs_before_giveup = [m for m in room.messages if m["role"] == "bot"]
+        r_giveup = await client.post(
+            f"/api/room/{room.access_token}/soup/give_up",
+            json={"visitor_token": player.token},
             headers={"Origin": str(client.make_url("/")).rstrip("/")},
         )
         assert r_giveup.status == 200
@@ -417,7 +420,7 @@ async def test_turtle_soup_give_up_no_duplicate_dry_bubble_and_health_and_secret
             await asyncio.gather(*list(plugin._background_tasks), return_exceptions=True)
 
         bot_msgs_after = [m for m in room.messages if m["role"] == "bot"]
-        assert len(bot_msgs_after) == len(bot_msgs_before) + 1
+        assert len(bot_msgs_after) == len(bot_msgs_before_giveup) + 1
         assert "好，这一题就先揭晓到这里。" not in [m["content"] for m in bot_msgs_after]
         assert "烧脑" in str(bot_msgs_after[-1]["content"])
         assert room.game.finished is True
@@ -493,12 +496,23 @@ async def test_turtle_soup_decision_hardening_unmarked_routing_no_spurious_facts
     spy_llm.calls.clear()
     spy_llm.responses = ['{"solved":false,"coverage":0.3,"matched_facts":[0]}']
 
-    # 1. Unmarked statement without ?/吗 routed via DecisionClient (0 Main LLM tokens!)
-    #    AND spurious kf_0 on verdict="no" is stripped!
-    res1 = await plugin.submit_room_chat(
+    # 1. Right-hand chat bar NEVER routes gameplay; unmarked statement stays pure chat.
+    #    Submitting that same statement via Answer Bar (submit_turtle_soup_question) uses DecisionClient
+    #    (0 Main LLM tokens!) AND strips spurious kf_0 on verdict="no"!
+    spy_llm.responses = ["嗯嗯你可以去左侧回答栏正式提问试试～"]
+    res_chat = await plugin.submit_room_chat(
         room, "我觉得老板是盲人", visitor_token=player.token
     )
-    assert res1["action"] == "soup_question"
+    assert res_chat["action"] == "chat"
+    assert room.game.entries == []
+    assert len(spy_llm.calls) == 1
+    spy_llm.calls.clear()
+    spy_llm.responses = ['{"solved":false,"coverage":0.3,"matched_facts":[0]}']
+
+    res1 = await plugin.submit_turtle_soup_question(
+        room, "我觉得老板是盲人", source="web", visitor_token=player.token
+    )
+    assert res1["verdict"] == "no"
     assert "否" in res1["reply"]
     assert room.game.discovered_facts == set()
     assert room.game.entries[-1].response == "否"

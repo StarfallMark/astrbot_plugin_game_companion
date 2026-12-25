@@ -350,7 +350,13 @@
                 </div>
                 <h2 id="soupTitle">正在准备题目</h2>
               </div>
-              <span id="soupContentLevel" class="difficulty">普通</span>
+              <div class="soup-header-tools">
+                <div id="soupModeSwitch" class="v4-seg-switch soup-mode-switch" role="group" aria-label="选择海龟汤出题方">
+                  <button type="button" data-soup-mode="bot_host" class="is-active">Bot 出题</button>
+                  <button type="button" data-soup-mode="player_host">我来出题</button>
+                </div>
+                <span id="soupContentLevel" class="difficulty">普通</span>
+              </div>
             </header>
 
             <div class="soup-surface-card">
@@ -398,9 +404,56 @@
               <ul id="soupKeyFacts" class="soup-key-facts" hidden></ul>
             </section>
 
-            <footer class="soup-chat-cue">
-              <i data-lucide="message-circle-question"></i>
-              <span>在右侧伴侣对话区直接发送问题、请求提示或提交推理答案</span>
+            <footer id="soupActionDock" class="soup-action-dock" aria-label="海龟汤回答栏">
+              <div class="soup-dock-head">
+                <span class="soup-dock-title">
+                  <i data-lucide="pen-line"></i>
+                  <strong id="soupDockHeading">回答栏</strong>
+                </span>
+                <span id="soupDockStatus" class="soup-dock-status">右侧聊天栏仅负责闲聊</span>
+              </div>
+
+              <div id="soupFeedback" class="soup-feedback" hidden role="status" aria-live="polite"></div>
+
+              <div id="soupQuickReplies" class="soup-quick-replies" hidden role="group" aria-label="快捷判定回复">
+                <button type="button" class="soup-quick-btn q-yes" data-soup-quick="是">是</button>
+                <button type="button" class="soup-quick-btn q-no" data-soup-quick="否">否</button>
+                <button type="button" class="soup-quick-btn q-partial" data-soup-quick="部分正确">部分正确</button>
+                <button type="button" class="soup-quick-btn q-irrelevant" data-soup-quick="无关">无关</button>
+              </div>
+
+              <div class="soup-dock-composer">
+                <textarea id="soupPlayInput" class="soup-play-input" rows="2" maxlength="800" placeholder="输入是非问题（Enter 提问），或写下完整推理后点击「猜测汤底」…"></textarea>
+              </div>
+
+              <div class="soup-dock-actions">
+                <div id="soupBotHostPrimary" class="soup-action-group">
+                  <button id="soupAskBtn" class="primary-action soup-btn" type="button">
+                    <i data-lucide="help-circle"></i><span>提问</span>
+                  </button>
+                  <button id="soupGuessBtn" class="secondary-action soup-btn soup-btn-guess" type="button">
+                    <i data-lucide="sparkles"></i><span>猜测汤底</span>
+                  </button>
+                </div>
+
+                <div id="soupPlayerHostPrimary" class="soup-action-group" hidden>
+                  <button id="soupReverseBtn" class="primary-action soup-btn" type="button">
+                    <i data-lucide="send"></i><span id="soupReverseLabel">发送汤面</span>
+                  </button>
+                  <button id="soupCorrectBtn" class="secondary-action soup-btn soup-btn-correct" type="button">
+                    <i data-lucide="check-circle-2"></i><span>Bot 猜中了</span>
+                  </button>
+                </div>
+
+                <div class="soup-action-group soup-action-tools">
+                  <button id="soupHintBtn" class="secondary-action soup-btn soup-btn-hint" type="button">
+                    <i data-lucide="lightbulb"></i><span id="soupHintLabel">要提示 (0/3)</span>
+                  </button>
+                  <button id="soupGiveUpBtn" class="secondary-action soup-btn danger-ghost soup-btn-end" type="button">
+                    <i data-lucide="flag"></i><span id="soupGiveUpLabel">结束本题</span>
+                  </button>
+                </div>
+              </div>
             </footer>
           </section>
 
@@ -3305,6 +3358,11 @@
           <span id="chatIdentity" class="chat-identity">匿名观众</span>
         </header>
 
+        <div id="chatModeBar" class="chat-mode-bar" hidden>
+          <span id="chatModeHint" class="chat-mode-hint">多人畅聊 · 仅 @Bot 回复</span>
+          <button id="chatModeToggle" class="chat-mode-toggle" type="button">切为全员回复</button>
+        </div>
+
         <div id="messages" class="messages" aria-live="polite"></div>
 
         <div id="chatTyping" class="chat-typing" hidden aria-live="polite">
@@ -3313,6 +3371,7 @@
         </div>
 
         <form id="chatComposer" class="chat-composer">
+          <button id="chatMentionBtn" class="chat-mention-btn" type="button" hidden aria-pressed="false" title="点亮后本条消息将呼叫 Bot 回复">@Bot</button>
           <textarea id="chatInput" rows="1" maxlength="500" placeholder="和 Bot 说点什么"></textarea>
           <button id="chatSend" class="chat-send" type="submit" title="发送消息">
             <i data-lucide="send"></i><span class="sr-only">发送消息</span>
